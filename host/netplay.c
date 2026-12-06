@@ -67,6 +67,9 @@ typedef struct {
     float pos[3], rot[9];   /* (where they are, as their last motion said) */
     int age, appeared;      /* (their look, as their last appearance said) */
     char gear[GEAR_KINDS][64];   /* (what they wear, by the game's equip slot kind; "" nothing said) */
+    uint8_t hands[NP_HANDS_MAX];   /* (what they hold: their appearance's NP_APPEAR_HANDS section; hands_n 0 none, a build without it) */
+    size_t hands_n;
+    uint32_t appears;   /* (their appearances so far) */
     uint32_t poses;
     int64_t pose_at;   /* (when the last pose came, hos_now_ns) */
     NetAnim anim;      /* (what drives their animation, as their motions keep it) */
@@ -78,6 +81,9 @@ static int my_id, ping_ms = -1;
 static uint32_t audience;   /* (the players in our scene, bit 1 << id: none, no poses sent) */
 static NetAnim anim_local;   /* (our Link's, from the game's thread: hos_netplay_anim_local, under peers_lock) */
 static char gear_local[GEAR_KINDS][64];   /* (what our Link wears, by equip slot kind: hos_netplay_gear_local, under peers_lock) */
+static uint8_t hands_local[NP_HANDS_MAX];   /* (and what he holds, as the appearance's section: hos_netplay_hands_local) */
+static size_t hands_local_n;
+static volatile LONG appear_dirty;   /* (either changed since the appearance was last looked at) */
 static uint32_t chunks_in;
 
 /* the save's shared items (NP_SV_*, host/netplay_save.c): ours queued by the game's thread and sent NP_SAVE_BATCH bytes a
@@ -88,6 +94,8 @@ static SRWLOCK save_lock = SRWLOCK_INIT;
 static uint8_t save_out[SAVE_OUT], save_in[SAVE_IN];
 static size_t save_out_n, save_in_n;
 static int save_session, save_lost;   /* (under save_lock: counts the joins; the lobby's items that found no room) */
+static int save_ask, save_seeded, save_state, rules_have;   /* (under save_lock: ASK and SEEDED to send; STATE heard; NP_RULES heard) */
+static NpRules rules_now;   /* (the lobby's) */
 #define FLAG_RING 64
 static NpFlagEvent flags_out[FLAG_RING], flags_in[FLAG_RING];   /* (one-offs: ours to send, others' to set; under save_lock) */
 static unsigned flags_out_r, flags_out_w, flags_in_r, flags_in_w;
@@ -117,6 +125,11 @@ static void settings_path(char *out, size_t cap) {
 static const char *const keys[HOS_NETPLAY_FIELDS] = {"address", "port", "lobby", "password", "name"};
 
 static int auto_connect;   /* (netplay.txt's connected: Connect sets it, Disconnect clears it; under lock) */
+/* the rules a lobby we make gets (netplay.txt: randomizer=0|1, sync_ammo, sync_bottles, sync_masks, sync_rupees, each 0|1;
+   the NetPlay tab's to come), under lock */
+static NpRules make_rules = {1, NP_LOBBY_VANILLA, 0};
+static const struct { const char *key; uint16_t bit; } rule_keys[] = {
+    {"sync_ammo", NP_SYNC_AMMO}, {"sync_bottles", NP_SYNC_BOTTLES}, {"sync_masks", NP_SYNC_MASKS}, {"sync_rupees", NP_SYNC_RUPEES}};
 
 static void load(void) {   /* (under lock) */
     snprintf(fields[HOS_NETPLAY_ADDRESS], 128, "127.0.0.1");
@@ -134,6 +147,10 @@ static void load(void) {   /* (under lock) */
         for (int i = 0; i < HOS_NETPLAY_FIELDS; i++)
             if (keys[i] && !strcmp(line, keys[i])) snprintf(fields[i], (size_t)caps[i], "%s", eq + 1);
         if (!strcmp(line, "connected")) auto_connect = atoi(eq + 1) == 1;
+        if (!strcmp(line, "randomizer")) make_rules.type = atoi(eq + 1) == 1 ? NP_LOBBY_RANDOMIZER : NP_LOBBY_VANILLA;
+        for (size_t i = 0; i < sizeof rule_keys / sizeof *rule_keys; i++)
+            if (!strcmp(line, rule_keys[i].key))
+                make_rules.sync = (uint16_t)(atoi(eq + 1) == 1 ? make_rules.sync | rule_keys[i].bit : make_rules.sync & ~rule_keys[i].bit);
     }
     fclose(f);
 }
@@ -153,6 +170,8 @@ static void save(void) {   /* (under lock) */
     for (int i = 0; i < HOS_NETPLAY_FIELDS; i++)
         if (keys[i]) fprintf(f, "%s=%s\n", keys[i], fields[i]);
     fprintf(f, "connected=%d\n", auto_connect);
+    fprintf(f, "randomizer=%d\n", make_rules.type == NP_LOBBY_RANDOMIZER);
+    for (size_t i = 0; i < sizeof rule_keys / sizeof *rule_keys; i++) fprintf(f, "%s=%d\n", rule_keys[i].key, (make_rules.sync & rule_keys[i].bit) != 0);
     fclose(f);
 }
 
@@ -244,6 +263,7 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
         if (n < NP_NAME + 2) return 0;
         AcquireSRWLockExclusive(&peers_lock), memset(peers, 0, sizeof peers), ReleaseSRWLockExclusive(&peers_lock);
         AcquireSRWLockExclusive(&save_lock), save_out_n = save_in_n = 0, save_session++, save_lost = 0;
+        save_ask = save_seeded = save_state = rules_have = 0;
         flags_out_r = flags_out_w, flags_in_r = flags_in_w;
         ReleaseSRWLockExclusive(&save_lock);
         memcpy(lobby_now, p, NP_NAME), lobby_now[NP_NAME] = 0;
@@ -290,8 +310,8 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
         if (n >= 1 + sizeof(NpAppear) && p[0] && p[0] <= NP_MAX_PLAYERS && peers[p[0]].in) {
             AcquireSRWLockExclusive(&peers_lock);
             Peer *e = &peers[p[0]];
-            e->age = p[2] ? 1 : 0, e->appeared = 1;
-            memset(e->gear, 0, sizeof e->gear);
+            e->age = p[2] ? 1 : 0, e->appeared = 1, e->appears++;
+            memset(e->gear, 0, sizeof e->gear), e->hands_n = 0;
             size_t at = 1 + sizeof(NpAppear);
             for (int k = 0; k < p[4] && at + 3 <= n; k++) {   /* (its sections: kind, length, data) */
                 const uint8_t kind = p[at];
@@ -308,6 +328,7 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
                         g += l;
                     }
                 }
+                if (kind == NP_APPEAR_HANDS && len >= 1 && len <= NP_HANDS_MAX) memcpy(e->hands, p + at, len), e->hands_n = len;
                 at += len;
             }
             ReleaseSRWLockExclusive(&peers_lock);
@@ -327,12 +348,27 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
             if (!good && said++ < 5) hos_log("netplay: an animation from %s did not read", e->name);
         }
         return 1;
-    case NP_CREATE_ASK: {   /* (no such lobby yet: made, with the password's verifier) */
-        uint8_t create[NP_NAME + 32];
-        memcpy(create, conn.join, NP_NAME), memcpy(create + NP_NAME, conn.verifier, 32);
+    case NP_CREATE_ASK: {   /* (no such lobby yet: made, with the password's verifier and our rules) */
+        uint8_t create[NP_NAME + 32 + sizeof(NpRules)];
+        AcquireSRWLockShared(&lock);
+        const NpRules r = make_rules;
+        ReleaseSRWLockShared(&lock);
+        memcpy(create, conn.join, NP_NAME), memcpy(create + NP_NAME, conn.verifier, 32), memcpy(create + NP_NAME + 32, &r, sizeof r);
         set_status(HOS_NETPLAY_CONNECTING, "Making lobby '%.*s'...", NP_NAME, (const char *)conn.join);
         return send_frame(conn.fd, NP_CREATE, create, sizeof create);
     }
+    case NP_RULES:
+        if (n == sizeof(NpRules)) {
+            AcquireSRWLockExclusive(&save_lock), memcpy(&rules_now, p, sizeof rules_now), rules_have = 1, ReleaseSRWLockExclusive(&save_lock);
+            hos_log("netplay: the lobby's rules: %s; it shares the ammo %s, the bottles' contents %s, the masks %s, the rupees %s",
+                    rules_now.type == NP_LOBBY_RANDOMIZER ? "a randomizer's" : "vanilla", rules_now.sync & NP_SYNC_AMMO ? "yes" : "no",
+                    rules_now.sync & NP_SYNC_BOTTLES ? "yes" : "no", rules_now.sync & NP_SYNC_MASKS ? "yes" : "no",
+                    rules_now.sync & NP_SYNC_RUPEES ? "yes" : "no");
+        }
+        return 1;
+    case NP_SAVE_STATE:
+        if (n == 1) AcquireSRWLockExclusive(&save_lock), save_state = p[0], ReleaseSRWLockExclusive(&save_lock);
+        return 1;
     case NP_AUDIENCE:
         if (n == 4) audience = (uint32_t)(p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24), lobby_line();
         return 1;
@@ -412,7 +448,7 @@ static DWORD WINAPI net_main(void *arg) {
     int appear_told = 0;
     static uint8_t appear_sent[NP_APPEAR_MAX];   /* (the appearance last sent: a new one only when it differs) */
     size_t appear_len = 0;
-    int64_t whole_at = 0;
+    int64_t whole_at = 0, appear_at = 0;   /* (appear_at: when the last went) */
     memset(&sent, 0, sizeof sent);
     AcquireSRWLockExclusive(&peers_lock), memset(peers, 0, sizeof peers), ReleaseSRWLockExclusive(&peers_lock);
     memset(&conn, 0, sizeof conn);
@@ -490,17 +526,21 @@ static DWORD WINAPI net_main(void *arg) {
                 scene_sent = sc, scene_told = 1;
                 hos_log("netplay: our scene: %s", sc ? map : "none (the title or a load)");
             }
-            if (alive && sc && now >= next_appear) {   /* (how we look: our age and gear; when it changed, and once on joining. Looked at
-                                                          4 times a second, as the save is: the changes of a quarter second go as one) */
+            /* (how we look: our age, gear and hands; when it changed, and once on joining. Looked at 4 times a second, as the save
+               is, and at once when the game's thread has read a change of ours (hos_netplay_gear_local, hos_netplay_hands_local) if
+               none went in the last quarter second: never more than 4 a second, and a sword drawn not a quarter second later still) */
+            if (alive && sc && (now >= next_appear || (InterlockedCompareExchange(&appear_dirty, 0, 0) && now - appear_at >= 250000000LL))) {
+                InterlockedExchange(&appear_dirty, 0);
                 next_appear = now + 250000000LL;
                 uint8_t ap[NP_APPEAR_MAX];
-                const NpAppear a = {1, (uint8_t)(oot_childhood() ? 1 : 0), 0, 1};
-                memcpy(ap, &a, sizeof a);
-                size_t len = sizeof a, sec = len;
+                size_t len = sizeof(NpAppear), sec = len;
                 ap[len] = NP_APPEAR_GEAR, len += 3, ap[len++] = 0;
                 char gear[GEAR_KINDS][64];
+                uint8_t hands[NP_HANDS_MAX];
                 AcquireSRWLockShared(&peers_lock);
                 memcpy(gear, gear_local, sizeof gear);
+                const size_t hn = hands_local_n;
+                memcpy(hands, hands_local, hn);
                 ReleaseSRWLockShared(&peers_lock);
                 for (int k = 0; k < GEAR_KINDS; k++) {
                     const size_t l = strnlen(gear[k], 63);
@@ -511,9 +551,16 @@ static DWORD WINAPI net_main(void *arg) {
                 }
                 const size_t body = len - sec - 3;
                 ap[sec + 1] = (uint8_t)body, ap[sec + 2] = (uint8_t)(body >> 8);
+                const int with_hands = hn && len + 3 + hn <= sizeof ap;
+                if (with_hands) {
+                    ap[len++] = NP_APPEAR_HANDS, ap[len++] = (uint8_t)hn, ap[len++] = (uint8_t)(hn >> 8);
+                    memcpy(ap + len, hands, hn), len += hn;
+                }
+                const NpAppear a = {1, (uint8_t)(oot_childhood() ? 1 : 0), 0, (uint8_t)(with_hands ? 2 : 1)};
+                memcpy(ap, &a, sizeof a);
                 if (!appear_told || len != appear_len || memcmp(ap, appear_sent, len)) {
                     alive = send_frame(conn.fd, NP_APPEAR, ap, len);
-                    memcpy(appear_sent, ap, len), appear_len = len, appear_told = 1;
+                    memcpy(appear_sent, ap, len), appear_len = len, appear_told = 1, appear_at = now;
                 }
             }
             NpMotion m;
@@ -554,8 +601,13 @@ static DWORD WINAPI net_main(void *arg) {
             AcquireSRWLockExclusive(&save_lock);
             while (mn < save_out_n && mn + np_sv_size(save_out[mn]) <= sizeof m) mn += np_sv_size(save_out[mn]);
             memcpy(m, save_out, mn), memmove(save_out, save_out + mn, save_out_n - mn), save_out_n -= mn;
+            const int ask = save_ask, seeded = save_seeded && !save_out_n;   /* (SEEDED after every item of the seed) */
+            if (ask) save_ask = 0;
+            if (seeded) save_seeded = 0;
             ReleaseSRWLockExclusive(&save_lock);
             if (mn) alive = send_frame(conn.fd, NP_SAVE, m, mn);
+            if (alive && ask) alive = send_frame(conn.fd, NP_SAVE_ASK, NULL, 0);
+            if (alive && seeded) alive = send_frame(conn.fd, NP_SAVE_SEEDED, NULL, 0), hos_log("netplay: our save seeded the lobby's");
         }
         if (alive && now >= next_ping) {
             next_ping = now + 2000000000LL;
@@ -621,6 +673,31 @@ int hos_netplay_save_out(int session, const uint8_t *items, size_t n) {
     ReleaseSRWLockExclusive(&save_lock);
     return ok;
 }
+/* the lobby's rules (1), 0 not heard; ASK for the lobby's save (ours loaded); SEEDED once our seed's items are sent; STATE
+   heard (NP_SAVE_SEED, NP_SAVE_ALL; 0 none yet) */
+int hos_netplay_save_rules(int session, NpRules *out) {
+    AcquireSRWLockShared(&save_lock);
+    const int has = session == save_session && rules_have;
+    if (has) *out = rules_now;
+    ReleaseSRWLockShared(&save_lock);
+    return has;
+}
+void hos_netplay_save_ask(int session) {
+    AcquireSRWLockExclusive(&save_lock);
+    if (session == save_session) save_ask = 1;
+    ReleaseSRWLockExclusive(&save_lock);
+}
+void hos_netplay_save_seeded(int session) {
+    AcquireSRWLockExclusive(&save_lock);
+    if (session == save_session) save_seeded = 1;
+    ReleaseSRWLockExclusive(&save_lock);
+}
+int hos_netplay_save_state(int session) {
+    AcquireSRWLockShared(&save_lock);
+    const int st = session == save_session ? save_state : 0;
+    ReleaseSRWLockShared(&save_lock);
+    return st;
+}
 size_t hos_netplay_save_in(int session, uint8_t *out, size_t cap, int *lost) {
     AcquireSRWLockExclusive(&save_lock);
     size_t n = 0;
@@ -656,8 +733,16 @@ void hos_netplay_anim_local(const NetAnim *a) {
 }
 void hos_netplay_gear_local(const char g[][64], int kinds) {   /* (host/netplay_puppet.c: what our Link wears now) */
     if (kinds > GEAR_KINDS) return;
+    char now[GEAR_KINDS][64] = {{0}};
+    memcpy(now, g, sizeof now[0] * (size_t)kinds);
     AcquireSRWLockExclusive(&peers_lock);
-    memset(gear_local, 0, sizeof gear_local), memcpy(gear_local, g, sizeof gear_local[0] * (size_t)kinds);
+    if (memcmp(gear_local, now, sizeof now)) memcpy(gear_local, now, sizeof now), InterlockedExchange(&appear_dirty, 1);
+    ReleaseSRWLockExclusive(&peers_lock);
+}
+void hos_netplay_hands_local(const uint8_t *body, size_t n) {   /* (host/netplay_puppet.c: what he holds now, the section's body) */
+    if (n > NP_HANDS_MAX) return;
+    AcquireSRWLockExclusive(&peers_lock);
+    if (n != hands_local_n || memcmp(hands_local, body, n)) memcpy(hands_local, body, n), hands_local_n = n, InterlockedExchange(&appear_dirty, 1);
     ReleaseSRWLockExclusive(&peers_lock);
 }
 int hos_netplay_peer_gear(int id, char out[][64], int kinds) {   /* (what a player wears, by equip slot kind) */
@@ -667,6 +752,17 @@ int hos_netplay_peer_gear(int id, char out[][64], int kinds) {   /* (what a play
     if (has) memcpy(out, peers[id].gear, sizeof(peers[id].gear[0]) * (size_t)kinds);
     ReleaseSRWLockShared(&peers_lock);
     return has;
+}
+/* what a player holds, their last appearance's NP_APPEAR_HANDS section (its length; 0 none: their build sends none), and that
+   appearance's count (seq: a new one each time one comes) */
+size_t hos_netplay_peer_hands(int id, uint8_t *out, size_t cap, uint32_t *seq) {
+    if (id < 1 || id > NP_MAX_PLAYERS) return 0;
+    AcquireSRWLockShared(&peers_lock);
+    const Peer *e = &peers[id];
+    const size_t n = e->in && e->appeared && e->hands_n <= cap ? e->hands_n : 0;
+    memcpy(out, e->hands, n), *seq = e->appears;
+    ReleaseSRWLockShared(&peers_lock);
+    return n;
 }
 int hos_netplay_peer_anim(int id, NetAnim *out) {
     if (id < 1 || id > NP_MAX_PLAYERS) return 0;
