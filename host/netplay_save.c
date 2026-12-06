@@ -44,7 +44,7 @@ int hos_netplay_flag_in(NpFlagEvent *e);
 #define ENUM_SET 0x80400980ULL
 #define ENUMS 0x240ULL
 #ifndef NETPLAY_FLAG_HUNTING
-#define NETPLAY_FLAG_HUNTING 0   /* (1 on the netplay-flag-hunting branch: netplay/lowered.txt kept) */
+#define NETPLAY_FLAG_HUNTING 1   /* (this branch: netplay/lowered.txt kept; 0 on netplay) */
 #endif
 #define PAGE 32   /* (bytes: 256 flags) */
 #define MAX_PAGES 511
