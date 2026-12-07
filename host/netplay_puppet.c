@@ -12,9 +12,10 @@
      +0x358 and +0x364.
    Read from the same game build's notes in Squadala's co-op mod (docs/puppet.md); its addresses are main + 0x80020000 here.
 
-   A puppet per player whose poses come (the server sends them only while we share a map), of their age, made 1 s after our
-   map is steady, eased toward their newest pose each frame, deleted 2 s after their poses stop. A map change takes every
-   puppet with it (the game deletes them) and they are made again in the new one.
+   A puppet per player whose poses come (the server sends them only while we share a place: its maps for either age are one
+   scene, netplay_proto.h np_place), of their age, made 1 s after our map is steady, eased toward their newest pose each
+   frame, deleted 2 s after their poses stop: a child's puppet in the adult's map and an adult's in the child's. A map change
+   takes every puppet with it (the game deletes them) and they are made again in the new one.
    HOS_NETPLAY_TEST_ACTOR=<an actor's name>: one more, of that actor, 2 m beside Link, kept there (a test of the create).
 
    The animation (minimal data): a puppet runs Link's own AS (AS/Player_<Age>.root.asb), so what it needs is what drives it:
@@ -43,25 +44,50 @@ void hos_netplay_peer_hero(int id, char *out, size_t cap);
 void hos_netplay_peer_name(int id, char *out, size_t cap);
 const char *hos_netplay_char_missing(const char *hero);   /* host/netplay_chars.c */
 void hos_netplay_game_free(uint64_t bytes);
+int hos_netplay_room_other_age(int child);   /* host/netplay_chars.c */
 void hos_save_share_say(int row, const char *text);   /* host/save_share.c: HOS_SHARE_NOTICE, the line at the foot of the screen */
 const char *hos_netplay_char_local(void);   /* host/netplay_chars.c */
 int hos_netplay_anim_wanted(void);
+int hos_netplay_skel_on(void);   /* (host/netplay_skel.c: puppets posed by their players' skeletons, not animations) */
 void hos_netplay_anim_local(const NetAnim *a);
 int hos_netplay_peer_anim(int id, NetAnim *out);
 int hos_netplay_peer_gear(int id, char out[][64], int kinds);
 void hos_netplay_gear_local(const char g[][64], int kinds);
 size_t hos_netplay_peer_hands(int id, uint8_t *out, size_t cap, uint32_t *seq);
 void hos_netplay_hands_local(const uint8_t *body, size_t n);
-void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene);   /* host/netplay_save.c */
+void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsigned variant);   /* host/netplay_save.c */
+void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsigned variant);   /* host/netplay_mobs.c */
+void hos_netplay_mobs_beat(void);   /* host/netplay_mobs_hooks.c: the frame's head, for the brain hold's table */
+void hos_netplay_mobs_hold_set(const uint64_t *components, size_t n, uint32_t and_mask, uint32_t or_mask);
 void hos_netplay_autoconnect(void);   /* host/netplay.c: connected again at the start when left connected */
 int oot_paused(void);   /* host/radial_menu_game.c: the pause menu open (or the game's own pause before or after it) */
-const char *hos_netplay_char_actor(int slot, int child, const char *hero);   /* host/netplay_chars.c */
+const char *hos_netplay_char_actor(int slot, int child, const char *hero, const NpColor *cols, int ncols);   /* host/netplay_chars.c */
 const char *hos_netplay_char_gear(const char *hero, const char *row);
+int hos_netplay_colors_local(int child, NpColor *out, int cap);
+int hos_netplay_peer_colors(int id, NpColor *out, int cap);   /* host/netplay.c */
 /* (the actor for slot's puppet of that age playing hero: its character's while that is ready, else Link's) */
 int hos_netplay_link_changed(void);
-static const char *puppet_actor(int slot, int child, const char *hero) {
+/* (the colours a slot's puppet shows: its player's, or for a loopback's puppet our own; with HOS_NETPLAY_TINT_TEST=RRGGBB[,...] (a
+   test) each loopback puppet's tunic in its own, in turn: slot 0's first, then the last slots') */
+static int slot_colors(int slot, int child, int loop_puppet, NpColor *cols) {
+    int n = loop_puppet ? hos_netplay_colors_local(child, cols, NP_LOOK_COLORS_MAX) : hos_netplay_peer_colors(slot, cols, NP_LOOK_COLORS_MAX);
+    const char *t = loop_puppet ? getenv("HOS_NETPLAY_TINT_TEST") : NULL;
+    const int k = slot == 0 ? 0 : NP_MAX_PLAYERS + 1 - slot;   /* (SLOTS - slot: the loopback puppets' order) */
+    unsigned rgb = 0;
+    for (int j = 0; t && j < k && t; j++) t = strchr(t, ',') ? strchr(t, ',') + 1 : NULL;
+    if (t && sscanf(t, "%6x", &rgb) == 1) {
+        int j = 0;
+        while (j < n && strcmp(cols[j].part, "kokiri")) j++;
+        if (j == n && n < NP_LOOK_COLORS_MAX) n++, snprintf(cols[j].part, sizeof cols[j].part, "kokiri");
+        if (j < n) cols[j].rgb[0] = (uint8_t)(rgb >> 16), cols[j].rgb[1] = (uint8_t)(rgb >> 8), cols[j].rgb[2] = (uint8_t)rgb;
+    }
+    return n;
+}
+static const char *puppet_actor(int slot, int child, const char *hero, int loop_puppet) {
     if ((!hero || !*hero) && hos_netplay_link_changed()) hero = "link";   /* (our mods change Link: his own, from the game's files) */
-    const char *a = hos_netplay_char_actor(slot, child, hero);
+    NpColor cols[NP_LOOK_COLORS_MAX];
+    const int n = slot_colors(slot, child, loop_puppet, cols);
+    const char *a = hos_netplay_char_actor(slot, child, hero, cols, n);
     return a ? a : child ? "NetPuppet_Child" : "NetPuppet_Adult";
 }
 
@@ -126,15 +152,25 @@ static const char *gear_actor(const Slot *s, const char *row) {
 }
 static char map_now[96];
 static int64_t map_since;
+static uint32_t scene_now;     /* (map_now's place's np_scene_id: the network's scene; 0 none) */
+static unsigned variant_now;   /* (and its variant of the place, np_place: a one-off is the same map's alone) */
 static volatile uint64_t placed[SLOTS][8];   /* (by player and hand slot, the sword and shield their hands put: in_table) */
 static volatile int held_any;
 static volatile uint64_t live_actor[SLOTS];   /* (by player, its puppet while it is LIVE: in_table, no_player, any thread) */
+int hos_netplay_slot_child(int slot) { return slot >= 0 && slot < SLOTS && slots[slot].age; }   /* (host/netplay_skel.c) */
+uint64_t hos_netplay_live_actor(int slot) {   /* (host/netplay_skel.c) */
+    return slot >= 0 && slot < SLOTS ? __atomic_load_n(&live_actor[slot], __ATOMIC_RELAXED) : 0;
+}
 static void let_go(int i) {   /* (a puppet's pieces left to the game again: it went, or another is made) */
     for (int k = 0; k < 8; k++) __atomic_store_n(&placed[i][k], 0, __ATOMIC_RELAXED);
 }
 static void went(int i) {   /* (a puppet gone, or about to be) */
     let_go(i);
     __atomic_store_n(&live_actor[i], 0, __ATOMIC_RELAXED);
+}
+/* (host/netplay_mobs.c: a player's puppet while it is LIVE, 0 none: the attacker a hit of theirs names when it is replayed) */
+uint64_t hos_netplay_puppet_actor(int id) {
+    return id >= 1 && id < SLOTS ? __atomic_load_n(&live_actor[id], __ATOMIC_RELAXED) : 0;
 }
 
 static int ok(uint64_t a, uint64_t n) { return a >= 0x10000 && hos_guest_range(a, n); }   /* (the image's data as well as the heap) */
@@ -612,9 +648,14 @@ int hos_netplay_hookshot_skip(Ctx *c) {
 /* an item a puppet's player holds, or has put away, as the game's own state says it for Link's: its hold component (hold_comp:
    +0x98 bits 0 and 1 set and +0x9c 1 held; +0x9c 2 put away), which the EquipmentUser's frame reads (f_8022ec80: held, it hangs
    the item in the hand), and its slot's record in the EquipmentUser (+0x4b0, 0xa8 a slot: +0xa0 bit 11, put away), which its
-   item component reads (f_8023b950: put away, back to sleep, each frame) */
+   item component reads (f_8023b950: put away, back to sleep, each frame); +0xa4 1 while held, else the piece is not drawn (its
+   player's actions set it on Link) */
 static void hold(uint64_t eu, int k, uint64_t a, int on) {
     const uint64_t hc = hold_comp(a, k), rec = eu + 0x4b0 + 0xa8 * (uint64_t)k + 0xa0;
+    if (ok(rec + 4, 4) && ld32(rec + 4) != (uint32_t)(on ? 1 : 0)) {
+        const uint32_t shown = on ? 1 : 0;
+        memcpy(GP(rec + 4), &shown, 4);
+    }
     if (hc && ok(hc + 0x98, 8)) {
         const uint8_t f = *(const uint8_t *)GP(hc + 0x98), to = on ? (uint8_t)(f | 3) : (uint8_t)(f & ~2);
         const uint32_t st = on ? 1 : 2;
@@ -724,6 +765,7 @@ void hos_netplay_frame(Ctx *c) {
     static int loop;
     if (!checked) checked = 1, test_name = getenv("HOS_NETPLAY_TEST_ACTOR"), loop = getenv("HOS_NETPLAY_LOOPBACK") && atoi(getenv("HOS_NETPLAY_LOOPBACK")) == 1,
                   ghost = getenv("HOS_NETPLAY_GHOST");   /* (=<character>: the loopback's puppet plays it, netplay_chars.c) */
+    hos_netplay_mobs_beat();
     hos_netplay_autoconnect();
     char map[96] = "";
     int event = 0, loading = 0, child = 1;
@@ -731,7 +773,10 @@ void hos_netplay_frame(Ctx *c) {
     const int64_t now = hos_now_ns();
     if (!in_map || strcmp(map, map_now)) {   /* (a new map, or none: its actors went with the old one) */
         for (int i = 0; i < SLOTS; i++) slots[i].phase = FREE, slots[i].actor = 0, went(i);
+        hos_netplay_mobs_hold_set(NULL, 0, ~0u, 0);   /* (no enemy held: their components went too) */
         snprintf(map_now, sizeof map_now, "%s", in_map ? map : "");
+        char place[96];
+        variant_now = np_place(map_now, place, sizeof place), scene_now = in_map ? np_scene_id(place) : 0;
         map_since = now;
         return;
     }
@@ -750,8 +795,9 @@ void hos_netplay_frame(Ctx *c) {
             if (!is_root && !said++) hos_log("netplay: the game's root heap is not where it was: its free memory not known");
         }
     }
-    hos_netplay_save_frame(c, event, map_since, np_scene_id(map_now));
-    if (hos_netplay_anim_wanted()) {   /* (our Link's animation, for the network's tick) */
+    hos_netplay_save_frame(c, event, map_since, scene_now, variant_now);
+    hos_netplay_mobs_frame(c, event, map_since, scene_now, variant_now);
+    if (!hos_netplay_skel_on() && hos_netplay_anim_wanted()) {   /* (our Link's animation, for the network's tick) */
         NetAnim mine;
         const uint64_t me = oot_link_actor();
         if (me && read_anim(me, child ? 1 : 0, &mine)) hos_netplay_anim_local(&mine);
@@ -790,10 +836,11 @@ void hos_netplay_frame(Ctx *c) {
             int child = 1, ev = 0, ld = 0;
             hos_oot_discord_state(&ev, &ld, &child);
             const char *hero0 = ghost ? ghost : hos_netplay_char_local();
-            const char *name = loop ? puppet_actor(i, child, hero0) : test_name;
+            const char *name = loop ? puppet_actor(i, child, hero0, 1) : test_name;
             snprintf(s->hero, sizeof s->hero, "%s", loop ? hero0 : "");
             if (loop && s->phase == LIVE && strcmp(s->made_as, name)) drop(c, s, i, "its character is ready");
             want = name && *name && now - map_since > 3000000000LL;
+            if (s->phase == FAILED && now - s->failed_at > 5000000000LL) s->phase = FREE;
             if (want && s->phase == FREE) {
                 memcpy(p.pos, link, sizeof p.pos), p.pos[0] += loop ? ghost_x[gk] : 2.0f, memcpy(p.rot, link_rot, sizeof p.rot);
                 memset(s->cmd, 0, sizeof s->cmd), memset(s->strs, 0, sizeof s->strs), memset(s->worn, 0, sizeof s->worn);
@@ -805,7 +852,7 @@ void hos_netplay_frame(Ctx *c) {
                 if (loop) {   /* (beside him wherever he goes, as he faces, and wearing and holding what he does) */
                     memcpy(s->pos, link, sizeof s->pos), s->pos[0] += ghost_x[gk], memcpy(s->rot, link_rot, sizeof s->rot);
                     s->age = child;
-                    loopback(c, s, child);
+                    if (!hos_netplay_skel_on()) loopback(c, s, child);   /* (else posed by our skeleton: host/netplay_skel.c) */
                     apply_gear(c, s, i, g);
                     if (s->phase != LIVE) continue;   /* (made again without a piece) */
                     put_hands(c, s, i, hands, hands_n, hands_seq);
@@ -822,7 +869,7 @@ void hos_netplay_frame(Ctx *c) {
         }
         char hero[NP_LOOK_ID_MAX];
         hos_netplay_peer_hero(i, hero, sizeof hero);
-        const char *as = puppet_actor(i, age, hero);
+        const char *as = puppet_actor(i, age, hero, 0);
         snprintf(s->hero, sizeof s->hero, "%s", hero);
         {   /* (a character whose mod we have not: shown as Link, and said once a player and character at the foot of the screen) */
             static char told[NP_MAX_PLAYERS + 1][NP_LOOK_ID_MAX];
@@ -839,7 +886,20 @@ void hos_netplay_frame(Ctx *c) {
         if (s->phase == LIVE && s->age != age) drop(c, s, i, "another age");
         else if (s->phase == LIVE && strcmp(s->made_as, as)) drop(c, s, i, "another character");
         if (s->phase == FAILED && now - s->failed_at > 5000000000LL) s->phase = FREE;
-        if (s->phase == FREE) {
+        if (s->phase == FREE) {   /* (one of the age we are not: only while there is room for Link's files of that age) */
+            static int told_room[NP_MAX_PLAYERS + 1];
+            if (!age != !child && !hos_netplay_room_other_age(age)) {
+                if (!told_room[i]) {
+                    char who[NP_NAME + 1], line[64];
+                    hos_netplay_peer_name(i, who, sizeof who);
+                    snprintf(line, sizeof line, "%s is not shown: too little memory free", who[0] ? who : "A player");
+                    hos_save_share_say(HOS_SHARE_NOTICE, line);
+                    hos_log("netplay: %s", line);
+                    told_room[i] = 1;
+                }
+                continue;
+            }
+            told_room[i] = 0;
             s->age = age;
             memset(s->cmd, 0, sizeof s->cmd), memset(s->strs, 0, sizeof s->strs), memset(s->worn, 0, sizeof s->worn);
             memset(s->gear_at, 0, sizeof s->gear_at), memset(s->gear_tries, 0, sizeof s->gear_tries), memset(s->off_since, 0, sizeof s->off_since);
@@ -851,7 +911,7 @@ void hos_netplay_frame(Ctx *c) {
             ease(s, p.pos, p.rot);
             put_pose(s->actor, s->pos, s->rot);
             NetAnim an;
-            if (hos_netplay_peer_anim(i, &an)) apply_anim(c, s, &an);
+            if (!hos_netplay_skel_on() && hos_netplay_peer_anim(i, &an)) apply_anim(c, s, &an);
             apply_gear(c, s, i, NULL);
             if (s->phase != LIVE) continue;
             uint8_t hb[NP_HANDS_MAX];
