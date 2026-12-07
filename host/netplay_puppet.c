@@ -49,6 +49,7 @@ void hos_save_share_say(int row, const char *text);   /* host/save_share.c: HOS_
 const char *hos_netplay_char_local(void);   /* host/netplay_chars.c */
 int hos_netplay_anim_wanted(void);
 int hos_netplay_skel_on(void);   /* (host/netplay_skel.c: puppets posed by their players' skeletons, not animations) */
+int hos_netplay_skel_bone(int slot, int bone);
 void hos_netplay_anim_local(const NetAnim *a);
 int hos_netplay_peer_anim(int id, NetAnim *out);
 int hos_netplay_peer_gear(int id, char out[][64], int kinds);
@@ -157,6 +158,9 @@ static unsigned variant_now;   /* (and its variant of the place, np_place: a one
 static volatile uint64_t placed[SLOTS][8];   /* (by player and hand slot, the sword and shield their hands put: in_table) */
 static volatile int held_any;
 static volatile uint64_t live_actor[SLOTS];   /* (by player, its puppet while it is LIVE: in_table, no_player, any thread) */
+void hos_netplay_slot_hero(int slot, char *out, size_t cap) {   /* (host/netplay_skel.c: the character its player plays, "" Link) */
+    snprintf(out, cap, "%s", slot >= 0 && slot < SLOTS ? slots[slot].hero : "");
+}
 int hos_netplay_slot_child(int slot) { return slot >= 0 && slot < SLOTS && slots[slot].age; }   /* (host/netplay_skel.c) */
 uint64_t hos_netplay_live_actor(int slot) {   /* (host/netplay_skel.c) */
     return slot >= 0 && slot < SLOTS ? __atomic_load_n(&live_actor[slot], __ATOMIC_RELAXED) : 0;
@@ -687,7 +691,9 @@ static void apply_hands(Ctx *c, Slot *s, int id, const uint8_t *b, size_t n) {
         if (h->on && same && !item && bind) __atomic_store_n(&held_any, 1, __ATOMIC_RELAXED);
         if (!item) {   /* (the sword, the shield: hung as their player's) */
             if (!h->on || !bind) continue;
-            const uint32_t was = ld32(bind), to = (uint32_t)h->bone << 16 | (was & 0xffff);
+            const int bone = hos_netplay_skel_bone(id, h->bone);   /* (their bone in its own rig, by name: another rig's numbers differ) */
+            if (bone < 0) continue;
+            const uint32_t was = ld32(bind), to = (uint32_t)bone << 16 | (was & 0xffff);
             if (was != to) memcpy(GP(bind), &to, 4);
             if (memcmp(GP(bind + 8), h->m, sizeof h->m)) memcpy(GP(bind + 8), h->m, sizeof h->m);
             continue;
@@ -716,8 +722,9 @@ static void apply_hands(Ctx *c, Slot *s, int id, const uint8_t *b, size_t n) {
         hold(eu, k, a, 1);   /* (then the EquipmentUser hangs it in the hand, as Link's) */
         const uint32_t why = ld32(a + 0x30) & 0x3ff;
         if ((why || ld32(a + 0x2c) == 6) && now - s->hand_at[k] >= 250000000LL) s->hand_at[k] = now, wake(c, s, a, why);
-        if (bind) {   /* (and from its player's bone: the hammer hangs from his other hand) */
-            const uint32_t was = ld32(bind), to = (uint32_t)h->bone << 16 | (was & 0xffff);
+        const int bone = bind ? hos_netplay_skel_bone(id, h->bone) : -1;   /* (their bone in its own rig, by name) */
+        if (bone >= 0) {   /* (and from its player's bone: the hammer hangs from his other hand) */
+            const uint32_t was = ld32(bind), to = (uint32_t)bone << 16 | (was & 0xffff);
             if (was != to) memcpy(GP(bind), &to, 4);
             if (memcmp(GP(bind + 8), h->m, sizeof h->m)) memcpy(GP(bind + 8), h->m, sizeof h->m);
         }
