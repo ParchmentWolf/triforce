@@ -2517,6 +2517,10 @@ void hos_oot_lift_player(Ctx *c, uint64_t actor) {
     const uint64_t movement = components ? recomp_load64(c, components + 800) : 0;
     if (movement < HOS_HEAP_BASE + 0x1d50 || recomp_load64(c, movement + 24) != actor ||
         !hos_oot_is_player(c, movement - 0x1d50)) return;
+    {   /* ((Triforce) his model noted for Right handed Link's mirror: host/oot_right_handed.c) */
+        void oot_rh_lift(Ctx *c, uint64_t actor);
+        oot_rh_lift(c, actor);
+    }
     void hos_oot_note_link(uint64_t components);   /* host/oot_high_fps.c: his driven body's target above 60 fps (here, in the
                                                      debug tools' block, as the player's other hooks: built on both) */
     hos_oot_note_link(components);

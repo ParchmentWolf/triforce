@@ -2268,6 +2268,37 @@ class EarlyCompile:
         self.proc = None
 
 
+def text_tweaks(out, romfs):
+    """((Triforce) the gameplay features' texts (scripts/text_tweak/texts: the team's wording alone, none of the game's): made
+    from this game's own files into <out>/text_tweak, every language; host/mods.c serves them in every mode. Without them, or
+    when they fail, the game shows its own"""
+    tool = os.path.join(ROOT, "scripts", "text_tweak", "text_tweak.py")
+    folder = os.path.join(out, "text_tweak")
+    shutil.rmtree(folder, ignore_errors=True)
+    if not os.path.exists(tool) or importlib.util.find_spec("zstandard") is None:
+        return
+    if run(PY + [tool, out, "--romfs", romfs], check=False, output=sys.stderr):
+        shutil.rmtree(folder, ignore_errors=True)
+        print("the gameplay features' texts were not made: the game shows its own", flush=True)
+    else:
+        print("the gameplay features' texts made (text_tweak/)", flush=True)
+
+
+def add_anims(out, romfs):
+    """((Triforce) animations added to Link (scripts/add_anims: the team's recipes in to_inject/, none of the game's): made from
+    this game's own clips into <out>/add_anims; host/mods.c serves them under everything else. Without them, Link plays the game's own"""
+    tool = os.path.join(ROOT, "scripts", "add_anims", "add_anims.py")
+    folder = os.path.join(out, "add_anims")
+    shutil.rmtree(folder, ignore_errors=True)
+    if not os.path.exists(tool) or importlib.util.find_spec("zstandard") is None:
+        return
+    if run(PY + [tool, out, "--romfs", romfs], check=False, output=sys.stderr):
+        shutil.rmtree(folder, ignore_errors=True)
+        print("the added animations were not made: Link plays the game's own", flush=True)
+    else:
+        print("added animations made (add_anims/)", flush=True)
+
+
 class Prompts:
     """The button prompts of other controllers (host/prompts.c): the game's icon font and textures redrawn per controller by
     nx2/prompt_assets.py, with fontTools. It took 87 s at the end of every build and every update, with nothing else
@@ -3510,6 +3541,8 @@ def main(a=None):
     # (hookshot) the button prompts of other controllers (host/prompts.c): the game's icon font redrawn per controller, with fontTools.
     # Without it the game shows its own icons. (Triforce: drawn since the game files were read, or kept: class Prompts)
     prompts.finish()
+    add_anims(out, romfs)   # (before the texts: their size tables are made over its)
+    text_tweaks(out, romfs)   # ((Triforce) the gameplay features' texts, from the prompts' text archive: after them
     icon = os.path.join(ROOT, "assets", "triforce.png")
     if LINUX and os.path.exists(icon):   # (the window's icon: host/posix/display_sdl.c)
         copy_writable(icon, os.path.join(out, "triforce.png"))   # (a second build overwrites the first's)
@@ -3529,6 +3562,15 @@ def main(a=None):
                 tag = f.readline().strip()
             if tag:
                 break
+    if not tag and os.path.isdir(os.path.join(ROOT, ".git")):
+        # ((Triforce) a build from a checkout: the release its sources are on, the latest version tag before them, so the
+        # update offer neither offers that release again nor takes the folder for the one an AppImage once built it from)
+        try:
+            r = subprocess.run(["git", "-C", ROOT, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
+                               capture_output=True, text=True, timeout=20)
+            tag = r.stdout.strip() if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            tag = ""
     if tag:
         with open(os.path.join(out, "triforce_version.txt"), "w", encoding="utf-8", newline="\n") as f:
             f.write("version=%s\n" % tag)

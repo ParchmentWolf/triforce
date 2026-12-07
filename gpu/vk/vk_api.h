@@ -22,8 +22,9 @@ extern "C" {
    at its end (the live button prompts, the Controls page's per-control reset and confirmed rebinds); MkwVkRenderer's
    jitter_sample, the camera jitter's one whole sample; MkwVkRenderer's nvn_program_created at its end, the load of a
    program at its create call (RX_VK_LOAD=create). 25: all of them together. 26: MkwVkHost's ui_world at its end (frames are being
-   made: the host tags a speech bubble's draws, host/hos_ui_tag.h) */
-#define MKWVK_API_VERSION 26
+   made: the host tags a speech bubble's draws, host/hos_ui_tag.h). 27: (Triforce) the radial menus' table (radial_menu) at
+   MkwVkRenderer's end */
+#define MKWVK_API_VERSION 27
 enum { HOS_OPT_CHEAT_HEARTS = 32, HOS_OPT_CHEAT_FLIGHT, HOS_OPT_CHEAT_ACTION, HOS_OPT_CHEAT_CAMERA };
 /* (hookshot) the Motion page's rows (host/pad_sdl.c reads them, vk_replay.cpp's option answers them): Motion controls on
    or off, the horizontal's and the vertical's sensitivity in percent, each turned around, and the deadzone (0 to 2) */
@@ -35,9 +36,10 @@ enum { HOS_OPT_DLSS_JITTER_W = 24, HOS_OPT_DLSS_JITTER_H, HOS_OPT_DLSS_JITTER_PH
    the game is told its display is HDR10 (the swapchain is one), and the peak and paper white it is told, in nits */
 /* (HOS_OPT_DISCORD, 43: the Insert menu's Discord status row, host/discord_rpc.c: 1 on) */
 /* (HOS_OPT_SPRINT, 45, and HOS_OPT_SPRINT_HOLD, 46: the Sprint button row (0 off, 1 the left stick's click, 2 B) and
-   the Sprint mode row (0 toggle, 1 hold), host/oot_sprint.c) */
+   the Sprint mode row (0 toggle, 1 hold), host/oot_sprint.c; HOS_OPT_SWORD_BUTTON, 47: the Sword button row (0 Y, 1 B),
+   host/oot_sword_button.c) */
 /* (HOS_OPT_VOLUME, 44: the Insert menu's Master volume row, host/nn_audio.c: percent of the game's own, 0 to 100) */
-enum { HOS_OPT_HDR_NATIVE = 40, HOS_OPT_HDR_PEAK, HOS_OPT_HDR_WHITE, HOS_OPT_DISCORD, HOS_OPT_VOLUME, HOS_OPT_SPRINT, HOS_OPT_SPRINT_HOLD };
+enum { HOS_OPT_HDR_NATIVE = 40, HOS_OPT_HDR_PEAK, HOS_OPT_HDR_WHITE, HOS_OPT_DISCORD, HOS_OPT_VOLUME, HOS_OPT_SPRINT, HOS_OPT_SPRINT_HOLD, HOS_OPT_SWORD_BUTTON };
 /* (Triforce) option_set only, each frame the game's own Options screen runs (host/oot_menu.c): the menu then draws its tabs
    over that screen's header, the game's own list the first of them (gpu/vk/vk_menu.cpp game_options_shown) */
 /* (Triforce) HOS_OPT_EXITING, option_set only: the process is about to exit (host/hos_relaunch.c): what must be shut
@@ -211,6 +213,11 @@ enum { HOS_MENU_SOUND_OPEN = 1, HOS_MENU_SOUND_CLOSE, HOS_MENU_SOUND_CURSOR, HOS
        /* ((Triforce, 11-25) a toggle of the settings' tabs switched On, and switched Off (the owner, in the lab: "the on
           and off SFX are incorrect"): a sound each, set by itself as the seven above are */
        HOS_MENU_SOUND_SETTINGS_ON, HOS_MENU_SOUND_SETTINGS_OFF,
+       HOS_MENU_SOUND_ITEM_EQUIP,   /* ((Triforce) an item or a gear put on the D-pad: the pause menu's equip sound) */
+       HOS_MENU_SOUND_ITEM_ERROR,   /* ((Triforce) a put on the D-pad refused: the pause menu's own */
+       HOS_MENU_SOUND_RADIAL_CURSOR, HOS_MENU_SOUND_RADIAL_SWAP,   /* ((Triforce) a radial slot picked; ZR's variant step */
+       HOS_MENU_SOUND_PAGE_LEFT, HOS_MENU_SOUND_PAGE_RIGHT,   /* ((Triforce) the N64 item menu's pages turned: the pause menu's */
+       HOS_MENU_SOUND_OVERLAY_OPEN, HOS_MENU_SOUND_OVERLAY_CLOSE,   /* ((Triforce) the N64 item menu opened, shut: the pause menu's */
        HOS_MENU_SOUND_N };
 /* (Triforce) The Mods entry under a game list's last button (host/oot_menu.c tells, gpu/vk/vk_menu.cpp draws it): the pause
    menu's System page and the title's list. Each frame such a list runs, option_set: HOS_OPT_MODS_X0 .. HOS_OPT_MODS_Y1 its
@@ -259,6 +266,8 @@ enum { HOS_OPT_ACH_TEXT = 165, HOS_OPT_ACH_ADD, HOS_OPT_ACH_COUNT, HOS_OPT_ACH_E
    185 and 186: 170 is the bench's helper test, 180 to 184 the save files) */
 enum { HOS_OPT_ACH_ON = 185, HOS_OPT_ACH_NOTICES };
 enum { HOS_ACH_EARNED = 256 };
+/* (Triforce) HOS_OPT_RIGHT_HANDED, option: the Controls tab's Right handed Link row, 1 on (host/oot_right_handed.c ma_wanted) */
+enum { HOS_OPT_RIGHT_HANDED = 175 };
 /* ((Triforce) 11-22) The benchmark's helper-thread test (host/hos_bench.c, HOS_BENCH_HELPERS=1). HOS_OPT_HELPERS_FORCE,
    option_set: 0 the replay thread alone, 1 the replay helper threads in use, -1 the tuner decides again (gpu/vk/replay_threads.h),
    each from the next present on; option: the helper threads such a test can use, 0 where it cannot (the Debug tab's row Off,
@@ -334,6 +343,21 @@ enum { HOS_OPT_RES_HELD = 431 };
    in play (the comparison opens over the game), 3 the menus did not close (it opens where it is). gpu/vk/vk_menu.cpp. No new
    function: MKWVK_API_VERSION stays */
 enum { HOS_OPT_COMPARE_PLAY = 432 };
+/* ((Triforce) HOS_OPT_SHIELD_BUTTON: the Shield button row (0 none, 1 ZR), host/oot_shield_button.c) */
+enum { HOS_OPT_SHIELD_BUTTON = 436 };
+/* ((Triforce) HOS_OPT_SHIELD_CROUCH: the Shield crouch row under it (0 off, 1 on): the shield alone crouches) */
+enum { HOS_OPT_SHIELD_CROUCH = 437 };
+/* ((Triforce) HOS_OPT_RSTICK_MODE: the R Stick Mode row (0 default, 1 C buttons: the N64's C buttons on the HUD's right) */
+enum { HOS_OPT_RSTICK_MODE = 438 };
+/* ((Triforce) HOS_OPT_DPAD: the Dpad row (0 Default, the game's own; 1 Off, none drawn or pressed in play; 2 Assignable; 3
+   Assignable+Navi) */
+enum { HOS_OPT_DPAD = 439 };
+/* ((Triforce) HOS_OPT_LEDGE_JUMP: the Ledge Jump row (0 Off, the game's own; 1 Auto: running off a ledge jumps,
+   host/oot_ledge_jump.c) */
+enum { HOS_OPT_LEDGE_JUMP = 440 };
+/* ((Triforce) HOS_OPT_AIM_VIEW: the Aim view row, with R Stick Mode C Buttons (1 First person, the default: aiming a ranged item
+   looks from Link's eyes, ZL held its third person; 0 Third person, the game's own: host/oot_first_person.c aim_fp_camera) */
+enum { HOS_OPT_AIM_VIEW = 441 };
 /* (Triforce) More rows of how the game plays (gpu/vk/vk_menu.cpp; 200 to 239 are theirs), each an option: what the row is
    set to, the game's own at its default. HOS_OPT_FOV: the System tab's Field of view row, percent of the game's own vertical
    angle in play, 50 to 150, 100 the game's own (host/oot_fov.c). HOS_OPT_TEXT_SIZE: its Text size row, 0 the game's own
@@ -355,6 +379,10 @@ enum { HOS_OPT_COMPARE_PLAY = 432 };
 enum { HOS_OPT_FOV = 200, HOS_OPT_TEXT_SIZE, HOS_OPT_CAMERA_CENTERING, HOS_OPT_DAMAGE_TAKEN, HOS_OPT_SKIP_OPENING,
        HOS_OPT_SKIP_TITLE, HOS_OPT_AUTOSAVE, HOS_OPT_CHEAT_SPEED, HOS_OPT_AUDIO_OUTPUT, HOS_OPT_MUTE_BACKGROUND,
        HOS_OPT_MIC_GAIN, HOS_OPT_AMIIBO_UNLIMITED };
+/* ((Triforce) HOS_OPT_OCARINA_STICK: the Controls tab's Ocarina style row, 1 N64: the right stick and A play the ocarina's notes
+   (host/oot_pad.c ocarina_notes). Its own number: it followed HOS_OPT_AMIIBO_UNLIMITED as 212,
+   which upstream's HOS_OPT_CAMERA_FOLLOW took, so the row read the camera's */
+enum { HOS_OPT_OCARINA_STICK = 470 };
 /* ((Triforce) 11-24) A bug capture's settings changed from the defaults (host/bug_capture.c, capture.txt; 286 to 289 the bug
    capture's). HOS_OPT_BUG_SETTINGS, option_set 1: the menu writes down its rows that are not at their defaults, as it shows
    them, "Name: value (default: value)" a line each, or one line that says none is; option: the next byte of that text,
@@ -611,11 +639,35 @@ typedef struct MkwVkRenderer {
        RX_VK_LOAD=create; without it, only RX_VK_LOG_PROGRAM_LIFE's log). Its stages' code and control sections are in the
        game's memory at this call */
     void (*nvn_program_created)(const nvn_prog *p);
+    /* (Triforce) the radial menus' table (gpu/vk/radial_menu.cpp), for the game's side (host/radial_menu_game.c) */
+    const struct MkwVkRadialMenu *(*radial_menu)(void);
     /* ((Triforce, 12-03) whether the game may run one frame ahead of the GPU now (host/nvn_native.c HOS_SYNC_AHEAD_LR): no read
        binding was given guest memory itself (no mirror, no capture: the GPU reads what the CPU holds then) in the last presents.
        Appended: 0 when absent */
     int (*nvn_ahead_ok)(void);
 } MkwVkRenderer;
+
+/* (Triforce) the radial menus (gpu/vk/radial_menu.h has what each does): the pad read's L and R open them in play */
+typedef struct MkwVkRadialMenu {
+    int (*pad)(uint64_t *buttons, int32_t left[2], int32_t right[2], int want);
+    int (*used)(int *kind, int *slot);
+    const char *(*equip)(int slot);
+    int (*open)(int *slot);
+    int (*enabled)(void);
+    const char *(*dpad_equip)(int dir);
+    void (*menu_page)(int page);
+    int (*dpad_put_item)(int dir, const char *item, int from_layout, float x, float y);
+    const char *(*dpad_gear)(int dir, const char **member);
+    int (*dpad_mode)(void);
+    const char *(*gear_member)(const char *name);
+    const char *(*gear_equip)(int slot, const char **member);
+    void (*navi_advice)(int on);   /* ((Triforce) Navi has something to say: the R Stick Mode's C buttons show her (radial_menu.cpp) */
+    void (*save_slot)(int slot, int writing);   /* ((Triforce) save slot N's progress read (loaded) or written (saved): each save's D-pad and C buttons */
+    /* ((Triforce) how far the HUD position's Screen edges has moved the HUD's D-pad (Navi's side, dx and dy) and the ZR item's side
+       (rx, ry), in the layouts' canvas units (host/oot_shield_button.c, each frame of play): the D-pad's items and the C buttons
+       are drawn there (vk_menu.cpp hud_map). All 0 while the HUD keeps its 16:9 places */
+    void (*hud_moves)(float dx, float dy, float rx, float ry);
+} MkwVkRadialMenu;
 
 /* the DLL's one export: null when Vulkan is not usable (the executable then falls back to WebGPU) */
 typedef const MkwVkRenderer *(*mkwvk_init_fn)(const MkwVkHost *host);

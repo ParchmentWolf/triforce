@@ -2077,7 +2077,7 @@ def main():
                                 if f.endswith(".h"))
     if LINUX:
         host_deps += b"".join(open(os.path.join(POSIX, f), "rb").read() for f in sorted(os.listdir(POSIX)) if f.endswith(".h"))
-        host_deps += open(os.path.join(GPU, "vk", "vk_api.h"), "rb").read()
+    host_deps += open(os.path.join(GPU, "vk", "vk_api.h"), "rb").read()   # (rx_backend.c's MKWVK_API_VERSION)
     host_deps += open(os.path.join(GPU, "vk", "dlss_math.h"), "rb").read()   # (host/rx_backend.c's DLSS jitter)
     host_blob, host_extras = host_deps, ffmpeg_version_key()
     host_roots = (HOST, gen, rt64, GPU, os.path.join(OPUS, "include"), os.path.join(kit.HERE, "..", "third_party", "zstd", "lib"))
@@ -2239,7 +2239,7 @@ def main():
                        "-DIMGUI_DISABLE_WIN32_FUNCTIONS", "-DIMGUI_DISABLE_DEMO_WINDOWS", "-DIMGUI_DISABLE_DEBUG_TOOLS"]
         imgui_deps = b"".join(open(os.path.join(d, f), "rb").read() for d in (imgui, os.path.join(imgui, "backends"), zstd)
                               for f in sorted(os.listdir(d)) if f.endswith(".h"))
-        imgui_users = ("vk_imgui.cpp", "vk_menu.cpp", "vk_salesman.cpp")   # (vk_salesman.cpp: the game's files through vk_game_font.h)
+        imgui_users = ("vk_imgui.cpp", "vk_menu.cpp", "vk_salesman.cpp", "item_names.cpp")   # (vk_salesman.cpp and the radial menus' names: the game's files through vk_game_font.h)
         for f in ("imgui.cpp", "imgui_draw.cpp", "imgui_tables.cpp", "imgui_widgets.cpp", "backends/imgui_impl_vulkan.cpp"):
             vk_jobs.append((cxx, os.path.join(imgui, *f.split("/")),
                             os.path.join(obj_dir, "vk_imgui_" + os.path.basename(f)[:-4] + ".o"), vflags + imgui_flags, imgui_deps))

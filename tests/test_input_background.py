@@ -124,11 +124,13 @@ static int player_stamps;   /* (the input the game menus' cursor hides by: the "
 static void player_used(void) { player_stamps++; }
 void hos_amiibo_poll(void) {}
 int hos_oot_mods_down(void) { return 0; }   /* ((Triforce) host/oot_menu.c: no game list's last button has the cursor here) */
+void oot_pad_read(uint64_t *buttons, int32_t stick[4], int hands) { (void)buttons; (void)stick; (void)hands; }   /* ((Triforce VR) host/vr_game.c: no headset here) */
 static void device_used(int device) { (void)device; }   /* ((Triforce) the device used last, for the button prompts: not looked at */
 static void mods_input(uint64_t *buttons, int32_t stick[4]) { (void)buttons, (void)stick; }   /* (and no Mods entry's input) */
 int hos_bench_input_only(void) { return 0; }   /* ((Triforce) host/hos_bench.c: benchmark mode off */
 /* ((Triforce) host/control.c: the control bridge off (HOS_CONTROL unset), its presses none */
 static int hos_control_input(uint64_t *buttons, int32_t stick[4]) { (void)buttons, (void)stick; return 0; }
+void radial_menu_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) { (void)c; (void)buttons; (void)stick; }   /* ((Triforce) host/radial_menu_game.c: no renderer here) */
 """
     # ((Triforce) 11-24: hold-to-toggle's rule and its state as nn_hid.c has them, beside its bindings; every row off here)
     toggle_at = hid.index("static volatile LONG toggle_reset;")

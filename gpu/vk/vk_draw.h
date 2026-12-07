@@ -116,6 +116,13 @@ bool dry_temporal_dispatch(NvnState& s);
 /// begins; and the watch on the game's programs that reach guest memory past their bindings (page table, texel buffers), counted
 /// while it is on
 bool upscale_dispatch(NvnState& s);
+/// ((Triforce) Right handed Link) a draw of what the game side mirrored (host/oot_right_handed.c): its faces turned
+bool mirror_draw_reflected(const NvnState& s);
+/// ((Scout, 11-26) right-handed Link) his mirrored center bones' frames as published by the game side (host/oot_right_handed.c
+/// mirror_frames_publish): live while it publishes; an effect's emitter frame (head: the first 48 words of its vertex c14,
+/// three copies of a 4x4 by rows) that is one of them gets the reflection of the game's own frame in to (16 words)
+bool mirror_effect_frames_live();
+bool mirror_effect_frame_fix(const float* head, float* to);
 void draw_tail_watch(bool on);
 uint64_t draw_tail_programs();
 /// (Triforce, vk_replay.cpp) While a segment is recorded whose draws the dry pass told the temporal hooks: draw() does not

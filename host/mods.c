@@ -340,11 +340,35 @@ static void mods_scan(void) {
                 "that mod's look", colors_gave_way, colors_first);
 }
 
+/* ((Triforce) text_tweak/romfs: every mode's, every language's texts (the ocarina's N64 controls: scripts/text_tweak), under
+   the mods' own (a mod's texts are its own) */
+static void all_text_scan(void) {
+    char root[MAX_PATH];
+    hos_game_path_a(root, sizeof root);
+    char *slash = (char *)last_sep(root);
+    if (!slash) return;
+    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "text_tweak\\romfs");
+    if (GetFileAttributesA(root) != INVALID_FILE_ATTRIBUTES) hos_log("mods: the texts for every mode: %d RomFS files", index_romfs(root, "", 0));
+}
+
+/* ((Triforce) add_anims/romfs: animations added to Link (scripts/add_anims, made from the game's own clips), under every other folder:
+   its size table is the one text_tweak's are made over */
+static void add_anims_scan(void) {
+    char root[MAX_PATH];
+    hos_game_path_a(root, sizeof root);
+    char *slash = (char *)last_sep(root);
+    if (!slash) return;
+    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "add_anims\\romfs");
+    if (GetFileAttributesA(root) != INVALID_FILE_ATTRIBUTES) hos_log("mods: added animations: %d RomFS files", index_romfs(root, "", 0));
+}
+
 /* hos_main.c, once the image is loaded (image_path: not used; exefs patches are applied when the game is built) */
 void hos_mods_init(const char *image_path) {
     void hos_mod_cheats_ready(void);
     (void)image_path;
     code_record_load();
+    add_anims_scan();
+    all_text_scan();
     mods_scan();
     code_patches_gone();
     hos_mod_cheats_ready();   /* (mod_cheats.c: every mod's cheat file is read) */

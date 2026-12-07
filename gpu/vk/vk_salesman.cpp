@@ -219,7 +219,7 @@ float attr_num(const Bytes& b, uint64_t at, uint32_t fmt, int c) {
     case 0x1805: case 0x1905: case 0x1705: return b.f32(at + 4 * c);
     case 0x1202: return std::max(b.s16(at + 2 * c) / 32767.0f, -1.0f);
     case 0x1201: return b.u16(at + 2 * c) / 65535.0f;
-    case 0x1205: {
+    case 0x1205: case 0x1505: {
         const uint16_t hbits = b.u16(at + 2 * c);
         const uint32_t sign = (hbits >> 15) & 1, e = (hbits >> 10) & 31, m = hbits & 1023;
         float v = e == 0 ? std::ldexp((float)m, -24) : e == 31 ? 65504.0f : std::ldexp((float)(m | 1024), (int)e - 25);

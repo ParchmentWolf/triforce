@@ -48,6 +48,7 @@
 #include "present_hold.h"  // (Triforce: the hold of the last picture, do_present)
 #include "present_smooth.h"   // (Triforce: Frame pacing on the plain present, RX_VK_PACE_SMOOTH: present_image)
 #include "present_thread.h"   // (Triforce: the present thread, RX_VK_PRESENT_THREAD: present_image)
+#include "radial_menu.h"   // (Triforce: the radial menus' table)
 #include "vk_reflex.h"
 #include "vk_antilag.h"
 #include "vk_draw.h"
@@ -11437,6 +11438,14 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_MENU_SOUND_VOLUME) return std::clamp(opts.menu_sounds, 0, 100);   // (and the Menu sounds row)
         if (id == HOS_OPT_SPRINT) return opts.sprint_button;
         if (id == HOS_OPT_SPRINT_HOLD) return opts.sprint_mode;
+        if (id == HOS_OPT_SWORD_BUTTON) return opts.sword_button;
+        if (id == HOS_OPT_SHIELD_BUTTON) return opts.shield_button;
+        if (id == HOS_OPT_SHIELD_CROUCH) return opts.shield_crouch;
+        if (id == HOS_OPT_RSTICK_MODE) return opts.rstick_mode;
+        if (id == HOS_OPT_DPAD) return opts.radial_dpad;
+        if (id == HOS_OPT_RIGHT_HANDED) return opts.right_handed != 0;
+        if (id == HOS_OPT_LEDGE_JUMP) return opts.ledge_jump;
+        if (id == HOS_OPT_AIM_VIEW) return opts.aim_view;
         if (id == HOS_OPT_DISPLAY_CAP) return fps_cap::of_display(display_refresh_mhz());   // (Monitor's rate: host/nn_vi.c fps_max)
         // ((Triforce) the HUD position and Menu sides rows as they are now: host/hos_wide_ui.c, each present)
         if (id == HOS_OPT_HUD_POSITION) return opts.wide_hud;
@@ -11480,6 +11489,7 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_CHEAT_SPEED) return menu_link_speed();   // ((Triforce) the Debug tab's Movement speed tool, host/hos_main.c)
         if (id == HOS_OPT_AUDIO_OUTPUT) return opts.audio_output;   // ((Triforce) the Audio output row now: its Mono, host/nn_audio.c audio_mono)
         if (id == HOS_OPT_MUTE_BACKGROUND) return opts.mute_background != 0;   // ((Triforce) the Mute in background row, host/nn_audio.c)
+        if (id == HOS_OPT_OCARINA_STICK) return opts.ocarina_stick != 0;   // ((Triforce) the Ocarina style row, host/oot_pad.c)
         if (id == HOS_OPT_MIC_GAIN) return std::clamp(opts.mic_gain, 25, 400);   // ((Triforce) the Microphone gain row, host/nn_audio_in.c)
         if (id == HOS_OPT_AMIIBO_UNLIMITED) return opts.amiibo_unlimited != 0;   // ((Triforce) the Unlimited amiibo uses row, host/oot_amiibo_uses.c)
         if (id == HOS_OPT_COMPARE_PLAY) return menu_compare_play();   // ((Triforce, 11-30) the ReShade comparison's way to play: host/nn_hid.c
@@ -11532,6 +11542,7 @@ void fill_replay_table(MkwVkRenderer& t) {
     t.guest_imported = memory_guest_imported;
     t.nvn_vmap_changing = vmap_changing;
     t.nvn_texture_created = texture_created_of;
+    t.radial_menu = radial_menu_table;   // (Triforce: radial_menu.cpp)
 }
 
 std::atomic<bool> par_active{false};

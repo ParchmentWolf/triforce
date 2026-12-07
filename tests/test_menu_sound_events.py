@@ -189,7 +189,9 @@ int main() {
     CHECK(sound_for(sound_of(rows(1, 0), rows(2, 0), In().tr()), false, false) == kTabRight);
     CHECK(kSettingsNavigate == kSysDecide + 1 && kSettingsSelect == kSettingsNavigate + 1 && kSettingsBack == kSettingsSelect + 1);
     CHECK(kModsNavigate == kSettingsBack + 1 && kModsSelect == kModsNavigate + 1 && kModsBack == kModsSelect + 1);
-    CHECK(kPauseBack == kModsBack + 1 && kSettingsOn == kPauseBack + 1 && kSettingsOff == kSettingsOn + 1 && kLast == kSettingsOff);
+    CHECK(kPauseBack == kModsBack + 1 && kSettingsOn == kPauseBack + 1 && kSettingsOff == kSettingsOn + 1);
+    // ((Triforce) the item menus' sounds after the settings': the radial and N64 menus', the last kOverlayClose)
+    CHECK(kItemEquip == kSettingsOff + 1 && kOverlayClose == kItemEquip + 7 && kLast == kOverlayClose);
     {   /* ((Triforce, 11-25) a toggle switched: On or Off by its value now; a row that is no toggle, another row, or no change
            keeps the sound it had; the Mods screen's and the other sounds as they are */
         State off = rows(1, 2, 0), on = rows(1, 2, 1);
@@ -215,13 +217,14 @@ int main() {
     /* ((Triforce) 11-19) the Mods entry's and screen's own: the system menu's cursor and decide, and the fanfare, are queued
        and taken as the others are (they were dropped: the entry under the title's list made no sound) */
     CHECK(kFanfare == kTabRight + 1 && kSysCursor == kFanfare + 1 && kSysDecide == kSysCursor + 1 && kLast > kSysDecide);
+    CHECK(kItemEquip == kSettingsOff + 1 && kItemError == kItemEquip + 1 && kRadialCursor == kItemError + 1 && kRadialSwap == kRadialCursor + 1 && kPageLeft == kRadialSwap + 1 && kPageRight == kPageLeft + 1 && kOverlayOpen == kPageRight + 1 && kOverlayClose == kOverlayOpen + 1);
     CHECK(q.put(kSysCursor, 1000) && q.put(kSysDecide, 1000) && q.put(kFanfare, 1000));
     CHECK(q.take(1000) == kSysCursor && q.take(1000) == kSysDecide && q.take(1000) == kFanfare);
     /* ((Triforce, 11-25) and the nine that say whose sound it is (a toggle's On and Off the last two), the last of them the
        queue's last */
     for (int s = kSettingsNavigate; s <= kSettingsOff; s++) CHECK(q.put(s, 1000));
     for (int s = kSettingsNavigate; s <= kSettingsOff; s++) CHECK(q.take(1000) == s);
-    CHECK(!q.put(kSettingsOff + 1, 1000));
+    CHECK(!q.put(kLast + 1, 1000));
     CHECK(q.take(2000) == kNone);
     CHECK(q.put(kCursor, 0) && q.put(kDecide, kStaleNs) && q.put(kCancel, kStaleNs + 10));
     CHECK(q.take(kStaleNs + 1) == kDecide);   /* (the cursor a quarter second and more ago: dropped) */
@@ -328,7 +331,11 @@ def main():
     check(tick.index("else if (press[7] && share_row(r)) share_press(") < put < tick.index("names_tick();"),
           "the sound is not told after the tick's input (and with the Menu sounds row above 0 alone)")
     check(tick.count("sound_queue.put(") == 1, "menu_tick puts a sound in more than one place")
-    check("int menu_take_sound() { return sound_queue.take(prof_now()); }" in menu, "menu_take_sound does not take from the queue")
+    # ((Triforce) a D-pad put's sound first, from the radial menus' own flag: the queue has one putter, the menu's thread)
+    take = menu[menu.find("int menu_take_sound() {"):]
+    take = take[:take.find("\n}\n")]
+    check("return sound_queue.take(prof_now());" in take and "radial_menu_take_put_sound()" in take and
+          "opts.menu_sounds > 0" in take, "menu_take_sound does not take from the queue (after a D-pad put's own sound)")
     check("if (id == HOS_OPT_MENU_SOUND) return menu_take_sound();" in replay and
           "if (id == HOS_OPT_MENU_SOUND_VOLUME) return std::clamp(opts.menu_sounds, 0, 100);" in replay,
           "the renderer does not answer the host's two options: the sounds asked for, the Menu sounds row")

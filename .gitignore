@@ -48,3 +48,5 @@ setup/out/
 build1.done
 # (Triforce) RenHDrum built by hand (scripts/renhdrum.py): the .dll is *.dll above
 third_party/renhdrum/renhdrum.so
+# ((Triforce) scripts/text_tweak: made from the game on your PC
+scripts/text_tweak/text_tweak_edits.tsv

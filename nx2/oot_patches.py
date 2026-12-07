@@ -173,6 +173,241 @@ def patch_view(source):
     return (source[:start] + body + source[end:]).replace(
         '#include "a64.h"\n', '#include "a64.h"\nextern void hos_oot_free_view(Ctx *c, uint64_t view);\n', 1)
 
+# (Triforce) the camera update's site where every path of the choice of the frame's position, target and up joins (0x804e4e50,
+# before its fcvt s17, d0: the three in d0-d2, d3-d5 and s7, s16, s6). The anchor must be found exactly once, else the function
+# is left as it is.
+CAMERA_ANCHORS = ("L_804e4e50:;\n", "L_804e4e50:; A64_POLL(c);\n")
+WORLD_HEAD = "void f_81501400(Ctx *__restrict A64_NOESC c) {\n"   # (a skeleton's world pass over bones x1..x2, the skeleton x0)
+
+
+def patch_world_pass(source):
+    """(source, 1 when the hook is in: made here or before)"""
+    if source.count(WORLD_HEAD) != 1:
+        return source, 0
+    if WORLD_HEAD + "    hos_oot_world_pass(c);\n" not in source:
+        source = source.replace(WORLD_HEAD, WORLD_HEAD + "    hos_oot_world_pass(c);\n", 1)
+    if "extern void hos_oot_world_pass(Ctx *c);" not in source:
+        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern void hos_oot_world_pass(Ctx *c);\n', 1)
+    return source, 1
+
+
+SHIELD_HEAD = "void f_81500960(Ctx *__restrict A64_NOESC c) {\n"   # (the shield's bones placed from its base matrix x1, the skeleton x0)
+
+
+def patch_shield(source):
+    """(source, 1 when the hook is in: made here or before)"""
+    if SHIELD_HEAD + "    if (hos_oot_shield_attach(c)) return;\n" in source:
+        return source, 1
+    if source.count(SHIELD_HEAD) != 1:
+        return source, 0
+    source = source.replace(SHIELD_HEAD, SHIELD_HEAD + "    if (hos_oot_shield_attach(c)) return;\n", 1)
+    if "extern int hos_oot_shield_attach(Ctx *c);" not in source:
+        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern int hos_oot_shield_attach(Ctx *c);\n', 1)
+    return source, 1
+
+
+SWORD_HEAD = "void f_81500720(Ctx *__restrict A64_NOESC c) {\n"   # (the sword's and others' bones placed from a base matrix x1)
+
+
+def patch_sword(source):
+    """(source, 1 when the hook is in: made here or before)"""
+    if SWORD_HEAD + "    if (hos_oot_sword_attach(c)) return;\n" in source:
+        return source, 1
+    if source.count(SWORD_HEAD) != 1:
+        return source, 0
+    source = source.replace(SWORD_HEAD, SWORD_HEAD + "    if (hos_oot_sword_attach(c)) return;\n", 1)
+    if "extern int hos_oot_sword_attach(Ctx *c);" not in source:
+        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern int hos_oot_sword_attach(Ctx *c);\n', 1)
+    return source, 1
+
+
+STRAFE_HOOKS = (("void f_80819d40(Ctx *__restrict A64_NOESC c) {\n", "hos_oot_strafe_yes"),   # (the strafe test)
+                ("void f_80818f30(Ctx *__restrict A64_NOESC c) {\n", "hos_oot_move_test"),   # (the move test; host/oot_pad.c)
+                ("void f_8081b860(Ctx *__restrict A64_NOESC c) {\n", "hos_oot_jump_test_a"),   # (the lock-on jumps)
+                ("void f_8081bbb0(Ctx *__restrict A64_NOESC c) {\n", "hos_oot_jump_test_b"))
+
+
+def patch_strafe(source):
+    """(source, the hooks in it: made here or before)"""
+    sites = 0
+    for head, fn in STRAFE_HOOKS:
+        call = "    if (%s(c)) return;\n" % fn
+        if head + call in source:
+            sites += 1
+            continue
+        if source.count(head) != 1:
+            continue
+        source = source.replace(head, head + call, 1)
+        if "extern int %s(Ctx *c);" % fn not in source:
+            source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern int %s(Ctx *c);\n' % fn, 1)
+        sites += 1
+    return source, sites
+
+
+# (Triforce, 12-01) the ZL split (host/oot_pad.c hos_oot_lock_button): Link's lock-on component's update, x0 the
+# component (component 43, his [components +0x158]), whose flags' bit 3 (+0x1bc) is the lock-on's button
+LOCK_HEAD = "void f_80608d00(Ctx *__restrict A64_NOESC c) {\n"
+
+
+def patch_lock_button(source):
+    """(source, 1 when the hook is in: made here or before)"""
+    call = "    if (hos_oot_lock_button(c)) return;\n"
+    if LOCK_HEAD + call in source:
+        return source, 1
+    if source.count(LOCK_HEAD) != 1:
+        return source, 0
+    source = source.replace(LOCK_HEAD, LOCK_HEAD + call, 1)
+    if "extern int hos_oot_lock_button(Ctx *c);" not in source:
+        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern int hos_oot_lock_button(Ctx *c);\n', 1)
+    return source, 1
+
+
+# (Triforce) the Shield button ZR's standing roll (host/oot_shield_button.c hos_oot_roll_query): the game's roll test, x0 the
+# actor, w2 bit 0 a force past its A check
+ROLL_HEAD = "void f_8081c350(Ctx *__restrict A64_NOESC c) {\n"
+
+
+def patch_roll_query(source):
+    """(source, 1 when the hook is in: made here or before)"""
+    call = "    if (hos_oot_roll_query(c)) return;\n"
+    if ROLL_HEAD + call in source:
+        return source, 1
+    if source.count(ROLL_HEAD) != 1:
+        return source, 0
+    source = source.replace(ROLL_HEAD, ROLL_HEAD + call, 1)
+    if "extern int hos_oot_roll_query(Ctx *c);" not in source:
+        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern int hos_oot_roll_query(Ctx *c);\n', 1)
+    return source, 1
+
+
+# (Triforce) the Ledge Jump row (host/oot_ledge_jump.c): Link's AI's child switch, f_8076cf90 (x0 the node, w1 the child), where
+# a fall is asked for
+LEDGE_HOOKS = (("void f_8076cf90(Ctx *__restrict A64_NOESC c) {\n", "hos_oot_ledge_jump"),)
+
+
+def patch_ledge_jump(source):
+    """(source, the hooks in it: made here or before)"""
+    sites = 0
+    for head, fn in LEDGE_HOOKS:
+        call = "    if (%s(c)) return;\n" % fn
+        if head + call in source:
+            sites += 1
+            continue
+        if source.count(head) != 1:
+            continue
+        source = source.replace(head, head + call, 1)
+        if "extern int %s(Ctx *c);" % fn not in source:
+            source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern int %s(Ctx *c);\n' % fn, 1)
+        sites += 1
+    return source, sites
+
+
+# ((Triforce) the ocarina's N64 controls) an option's choice labelled, f_833ef7f0 (the item in x0): Ocarina Controls' N64 chosen
+# or left (host/oot_pad.c hos_oot_option_label)
+OPTION_LABEL_HEAD = "void f_833ef7f0(Ctx *__restrict A64_NOESC c) {\n"
+
+
+# ((Triforce) the ocarina's N64 controls) the ocarina hint's five icons set, f_833db570 (GuideKeyIcon's keys in x1..x5): N64's
+# none, none, none, RS and A; the ocarina's screen kept for its songbook (host/oot_pad.c hos_oot_ocarina_keys)
+OCARINA_KEYS_HEAD = "void f_833db570(Ctx *__restrict A64_NOESC c) {\n"
+
+
+def patch_ocarina_keys(source):
+    """(source, 1 when the hook is in: made here or before)"""
+    hook = "    hos_oot_ocarina_keys(c);   /* (nx2/oot_patches.py: the ocarina's N64) */\n"
+    if OCARINA_KEYS_HEAD + hook in source:
+        return source, 1
+    if source.count(OCARINA_KEYS_HEAD) != 1:
+        return source, 0
+    source = source.replace(OCARINA_KEYS_HEAD, OCARINA_KEYS_HEAD + hook, 1)
+    if "extern void hos_oot_ocarina_keys(Ctx *c);" not in source:
+        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern void hos_oot_ocarina_keys(Ctx *c);\n', 1)
+    return source, 1
+
+
+def patch_option_label(source):
+    """(source, 1 when the hook is in: made here or before)"""
+    hook = "    hos_oot_option_label(c);   /* (nx2/oot_patches.py: the ocarina's N64) */\n"
+    if OPTION_LABEL_HEAD + hook in source:
+        return source, 1
+    if source.count(OPTION_LABEL_HEAD) != 1:
+        return source, 0
+    source = source.replace(OPTION_LABEL_HEAD, OPTION_LABEL_HEAD + hook, 1)
+    if "extern void hos_oot_option_label(Ctx *c);" not in source:
+        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern void hos_oot_option_label(Ctx *c);\n', 1)
+    return source, 1
+
+
+# (Triforce) first person on the screen and the C buttons' aims (host/oot_first_person.c hos_oot_camera) at the camera site
+def patch_camera(source):
+    start = source.find(VIEW_HEAD)
+    if start < 0:
+        return None
+    end = source.find("\n}", start)
+    if end < 0:
+        return None
+    body = source[start:end]
+    if "hos_oot_camera(c);" in body:
+        return source
+    for anchor in CAMERA_ANCHORS:
+        if body.count(anchor) == 1:
+            break
+    else:
+        return None
+    body = body.replace(anchor, anchor + "    hos_oot_camera(c);\n", 1)
+    return (source[:start] + body + source[end:]).replace(
+        '#include "a64.h"\n', '#include "a64.h"\nextern void hos_oot_camera(Ctx *c);\n', 1)
+
+
+
+# (Triforce) The radial menus (host/radial_menu_game.c): the item bar is the sequence's ShortCut.module, which pauses the game
+# (ShortCutPauseOn.module), opens its screens through the generic open-screen node (f_80c86420, ScreenName ShortCut_00 and its
+# background ShortCutBG_00), and closes them through the close-screen node (f_80ba0e60). At the start of both nodes the host is
+# asked first: with the radial menus on, the bar's screen (not its background, the paused game's blurred picture) is neither
+# opened nor closed (the node marked done as it marks itself) and a radial menu shows in its place, so the bar never exists;
+# the rest of the module, its pause with it, runs.
+RADIAL_SITES = (
+    ("radial menus' open-screen hook", "void f_80c86420(Ctx *__restrict A64_NOESC c) {\n",
+     "    if (hos_radial_screen(c, 1)) return;   /* (nx2/oot_patches.py: the radial menus) */\n",
+     "extern int hos_radial_screen(Ctx *c, int open);\n"),
+    ("radial menus' close-screen hook", "void f_80ba0e60(Ctx *__restrict A64_NOESC c) {\n",
+     "    if (hos_radial_screen(c, 0)) return;   /* (nx2/oot_patches.py: the radial menus) */\n",
+     "extern int hos_radial_screen(Ctx *c, int open);\n"),
+    # (the HUD's D-pad: its controller handed over at its setup, and its icons' Is*Visible animations, put at their end to
+    # show, kept at their start: the D-pad's own icons off while the radial menus are on)
+    ("radial menus' HUD D-pad hook", "void f_833dad80(Ctx *__restrict A64_NOESC c) {\n",
+     "    hos_radial_dpad_hud(c->x[0]);   /* (nx2/oot_patches.py: the radial menus) */\n",
+     "extern void hos_radial_dpad_hud(uint64_t hud);\n"),
+    ("radial menus' HUD D-pad icons' show", "void f_802f0f00(Ctx *__restrict A64_NOESC c) {\n",
+     "    if (hos_radial_dpad_icon(c, c->x[0])) { f_802f0fe0(c); return; }   /* (nx2/oot_patches.py: the radial menus) */\n",
+     "extern int hos_radial_dpad_icon(Ctx *c, uint64_t anim);\nvoid f_802f0fe0(Ctx *A64_NOESC);\n"),
+    ("radial menus' HUD D-pad icons' frame", "void f_802f2d90(Ctx *__restrict A64_NOESC c) {\n",
+     "    if (hos_radial_dpad_icon(c, c->x[0])) { f_802f0fe0(c); return; }   /* (nx2/oot_patches.py: the radial menus, a frame) */\n",
+     "extern int hos_radial_dpad_icon(Ctx *c, uint64_t anim);\nvoid f_802f0fe0(Ctx *A64_NOESC);\n"),
+    # (the pause menu's handler of a pane getting the focus, f_802ed660 (screen, pane): its page and the pane, for the D-pad's
+    # items put from the Items and Equipment pages)
+    ("radial menus' pause menu focus hook", "void f_802ed660(Ctx *__restrict A64_NOESC c) {\n",
+     "    hos_radial_menu_focus(c->x[0], c->x[1]);   /* (nx2/oot_patches.py: the radial menus) */\n",
+     "extern void hos_radial_menu_focus(uint64_t screen, uint64_t pane);\n"),
+)
+
+
+def patch_radial_screens(source):
+    """The radial menus' hooks (RADIAL_SITES): (source, the names of those patched here)"""
+    made = []
+    for name, head, hook, decl in RADIAL_SITES:
+        at = source.find(head)
+        if at < 0 or hook in source:
+            continue
+        at += len(head)
+        source = source[:at] + hook + source[at:]
+        for line in decl.splitlines(keepends=True):
+            if line not in source:
+                source = source.replace('#include "a64.h"\n', '#include "a64.h"\n' + line, 1)
+        made.append(name)
+    return source, made
+
+
 # Native mouse look (host/mouse_native.c): the player camera's update, f_80644c80 (a virtual method, the camera in x0), hands
 # its camera to the host before anything else, on the game's thread, once a frame; with the menu's Mouse camera on the mouse's
 # motion turns the camera's yaw (+0x1a4) and pitch (+0x18c) there, before the camera reads its input.
@@ -1263,6 +1498,75 @@ SPRINT_DECL = ("extern uint64_t hos_oot_sprint_link(Ctx *c, uint64_t link, uint6
                "extern uint64_t hos_oot_sprint_stance(Ctx *c, uint64_t link, uint64_t flags);\n")
 
 
+# (Triforce) The Sword button's put-away prompt (host/oot_sword_button.c): f_80223b70 chooses Link's A action each frame (x0 his
+# component 107, the action at +0x1850); f_80a8b060 looks a text up (x2 its file's name, x3 its label, each a pointer to the
+# string). The host runs each and sees to the A prompt's Put Away; with the Sword button Y they return 0 and run as they are.
+PUT_AWAY_HOOKS = (("void f_80223b70(Ctx *__restrict A64_NOESC c) {\n", "hos_oot_put_away_action"),
+                  ("void f_80a8b060(Ctx *__restrict A64_NOESC c) {\n", "hos_oot_put_away_text"))
+
+
+def patch_put_away(s):
+    """(s, the hooks in it: made now or before)"""
+    sites = 0
+    for head, fn in PUT_AWAY_HOOKS:
+        call = "    if (%s(c)) return;   /* (nx2/oot_patches.py: the Sword button's put-away prompt) */\n" % fn
+        if head + call in s:
+            sites += 1
+            continue
+        if s.count(head) != 1:
+            continue
+        s = s.replace(head, head + call, 1)
+        if "extern int %s(Ctx *c);" % fn not in s:
+            s = s.replace('#include "a64.h"\n', '#include "a64.h"\nextern int %s(Ctx *c);\n' % fn, 1)
+        sites += 1
+    return s, sites
+
+
+# (Triforce) The Shield button's HUD (host/oot_shield_button.c): f_833dad80 sets up the HUD's D-pad for the player's status screen,
+# whose x19 (the caller's, 0x83416308) is that screen: its layout at +0x28, where the ZR item's panes are found by name.
+# f_80156ae0 sets an actor's transform (x0 the actor, x1 its new 3x4 by rows, the place at +0xc, +0x1c, +0x2c), its speed made
+# from the move: Link's kept where he was across the crouched stab (hos_oot_stab_hold), so it does not carry him forward.
+STAB_HEAD = "void f_80156ae0(Ctx *__restrict A64_NOESC c) {\n"
+STAB_CALL = "    hos_oot_stab_hold(c);   /* (nx2/oot_patches.py: the Shield button's crouched stab) */\n"
+# f_82ea25b0, the player camera's update, takes ZL held (Link's held buttons, [component 107 +0x50] bit 2) as its Z focus:
+# the host runs it with that bit on for the lock-on alone (ZL kept from the game: hos_oot_shield_camera).
+SHIELD_CAMERA_HEAD = "void f_82ea25b0(Ctx *__restrict A64_NOESC c) {\n"
+SHIELD_CAMERA_CALL = "    if (hos_oot_shield_camera(c)) return;   /* (nx2/oot_patches.py: the Shield button's camera) */\n"
+# f_8073a4a0 copies the shield's aim into Link's component 109 (its object [x0 +0x28], component 109 at that object's +0xfe0,
+# the aim at +0x430), from which f_80609d00 turns the shield: the host runs it, then sets the shield alone's aim over it
+# (hos_oot_shield_aim)
+SHIELD_AIM_HEAD = "void f_8073a4a0(Ctx *__restrict A64_NOESC c) {\n"
+SHIELD_AIM_CALL = "    if (hos_oot_shield_aim(c)) return;   /* (nx2/oot_patches.py: the Shield button's aim) */\n"
+# f_80c225d0, Link's stance and camera update (x0 his component 107), makes his shield's animation's left and right from the aim
+# component 109 keeps: with Right handed Link (his animations mirrored) it is shown that aim reflected across his facing, for its
+# call alone, so the mirrored animation turns the shield the aim's way (hos_oot_stance_mirror)
+STANCE_MIRROR_HEAD = "void f_80c225d0(Ctx *__restrict A64_NOESC c) {\n"
+STANCE_MIRROR_CALL = "    if (hos_oot_stance_mirror(c)) return;   /* (nx2/oot_patches.py: Right handed Link's shield aim) */\n"
+STATUS_HEAD = "void f_833dad80(Ctx *__restrict A64_NOESC c) {\n"
+STATUS_CALL = "    hos_oot_status_screen(c);   /* (nx2/oot_patches.py: the Shield button's HUD) */\n"
+
+
+def patch_status_screen(s):
+    """(s, the hooks in it, of 5 (the status screen's, the camera's, the crouched stab's, the shield's aim, its mirror): made now
+    or before)"""
+    n = 0
+    for head, call, decl in ((STATUS_HEAD, STATUS_CALL, "extern void hos_oot_status_screen(Ctx *c);\n"),
+                             (SHIELD_CAMERA_HEAD, SHIELD_CAMERA_CALL, "extern int hos_oot_shield_camera(Ctx *c);\n"),
+                             (STAB_HEAD, STAB_CALL, "extern void hos_oot_stab_hold(Ctx *c);\n"),
+                             (SHIELD_AIM_HEAD, SHIELD_AIM_CALL, "extern int hos_oot_shield_aim(Ctx *c);\n"),
+                             (STANCE_MIRROR_HEAD, STANCE_MIRROR_CALL, "extern int hos_oot_stance_mirror(Ctx *c);\n")):
+        if call in s:
+            n += 1
+            continue
+        if s.count(head) != 1:
+            continue
+        s = s.replace(head, head + call, 1)
+        if decl not in s:
+            s = s.replace('#include "a64.h"\n', '#include "a64.h"\n' + decl, 1)
+        n += 1
+    return s, n
+
+
 def patch_sprint(s):
     """The sprint button's two calls: (s, how many of the two are in s, made now or before). A function whose code differs
     (another game version) is left as it is."""
@@ -2319,6 +2623,9 @@ def apply(gen, *, protect_hearts=False, required=False):
         done["player flight rotation"] = 0
         done["free camera"] = 0
         done["mouse camera"] = 0
+        done["first person camera"] = 0   # ((Triforce) without it no first person on the screen: host/oot_first_person.c)
+        for name, *_ in RADIAL_SITES:   # ((Triforce) without them the item bar shows behind a radial menu, the D-pad's icons)
+            done[name] = 0
         done["scene colour target format"] = 0   # (local, RenoDX port)
         done.update({"text draw hook": 0, "glyph hook": 0, "text layout hook": 0})   # ((Triforce) the prompts' live part)
         done.update({"world UI picture wrapper": 0, "world UI text wrapper": 0, "world UI text effects wrapper": 0})   # ((Triforce) host/hos_ui_tag.c)
@@ -2338,6 +2645,8 @@ def apply(gen, *, protect_hearts=False, required=False):
     jump_sites = velocity_sites = 0   # (patch_jump_speed, patch_takeoff_velocity: a jump's takeoff speed and its set-velocity call)
     cloth_sites = cloth_solve_sites = 0   # (patch_cloth_time, patch_cloth_solve: the cloth's setup and its solve job)
     sprint_sites = 0  # (patch_sprint: its two calls)
+    put_away_sites = 0  # (patch_put_away)
+    status_sites = 0  # (patch_status_screen)
     zstd_sites = 0   # (patch_host_zstd: its two calls, the supported build's alone)
     mod_size_sites = 0   # ((Triforce) patch_mod_sizes: its one call, the supported build's alone)
     heap_sites = [0, 0, 0, 0]   # (the GPU memory's, the two CPU buffers', the other allocations', the two reads': patch_heap_retry, the supported build only)
@@ -2345,6 +2654,15 @@ def apply(gen, *, protect_hearts=False, required=False):
     ocb_sites = 0   # ((Triforce) 11-24: patch_ocb_hold: the preload manager's choice, the supported build's alone)
     tex_ask_sites = 0   # ((Triforce) patch_tex_ask: its one test, the supported build's alone)
     shadow_step_sites = 0   # ((Triforce, 11-21, GAME-05) patch_shadow_step: the one read of a shadow map's side)
+    sword_sites = 0   # ((Triforce) patch_sword: f_81500720
+    shield_sites = 0   # ((Triforce) patch_shield: f_81500960
+    option_label_sites = 0   # ((Triforce) patch_option_label: f_833ef7f0
+    ocarina_keys_sites = 0   # ((Triforce) patch_ocarina_keys: f_833db570
+    strafe_sites = 0   # ((Triforce) patch_strafe: f_80819d40, f_80818f30
+    lock_sites = 0   # ((Triforce) patch_lock_button: f_80608d00
+    roll_sites = 0   # ((Triforce) patch_roll_query: f_8081c350
+    ledge_sites = 0   # ((Triforce) patch_ledge_jump: f_8076cf90
+    world_sites = 0   # ((Triforce) patch_world_pass: the mirrored animation's hook, in f_81501400
     shadow_res_sites = shadow_fit_sites = 0   # ((Triforce) 11-24: patch_shadow_res, patch_shadow_fit: the sun's cascades)
     fov_sites = 0   # ((Triforce) patch_fov: the Field of view row's one call)
     text_size_sites = 0   # ((Triforce) patch_text_size: the Text size row's one call)
@@ -2476,6 +2794,53 @@ def apply(gen, *, protect_hearts=False, required=False):
             out = view
             done["free camera"] += 1
             print("oot_patches: free camera in", os.path.basename(path))
+        cam = patch_camera(out) if protect_hearts else None
+        if cam is not None:
+            out = cam
+            done["first person camera"] += 1
+            print("oot_patches: first person's camera hook in", os.path.basename(path))
+        if protect_hearts:   # ((Triforce) the gameplay features' hooks: host/oot_right_handed.c, oot_pad.c, oot_ledge_jump.c...)
+            out, n = patch_sword(out)
+            if n:
+                sword_sites += n
+                print("oot_patches: the mirrored things' hook in the sword's placing in %s" % os.path.basename(path))
+            out, n = patch_shield(out)
+            if n:
+                shield_sites += n
+                print("oot_patches: the mirrored shield's hook in %s" % os.path.basename(path))
+            out, n = patch_strafe(out)
+            if n:
+                strafe_sites += n
+                print("oot_patches: %d of the strafe's hooks in %s" % (n, os.path.basename(path)))
+            out, n = patch_lock_button(out)
+            if n:
+                lock_sites += n
+                print("oot_patches: the lock-on button's hook (the ZL split) in %s" % os.path.basename(path))
+            out, n = patch_roll_query(out)
+            if n:
+                roll_sites += n
+                print("oot_patches: the standing roll's hook in the roll test in %s" % os.path.basename(path))
+            out, n = patch_ledge_jump(out)
+            if n:
+                ledge_sites += n
+                print("oot_patches: %d of the Ledge Jump's hooks in %s" % (n, os.path.basename(path)))
+            out, n = patch_ocarina_keys(out)
+            if n:
+                ocarina_keys_sites += n
+                print("oot_patches: the ocarina hint's icons hook (N64) in %s" % os.path.basename(path))
+            out, n = patch_option_label(out)
+            if n:
+                option_label_sites += n
+                print("oot_patches: the options' label hook (the ocarina's N64) in %s" % os.path.basename(path))
+            out, n = patch_world_pass(out)
+            if n:
+                world_sites += n
+                print("oot_patches: the mirrored animation's hook in the world pass in %s" % os.path.basename(path))
+        if protect_hearts:   # ((Triforce) the radial menus' hooks: host/radial_menu_game.c)
+            out, made = patch_radial_screens(out)
+            for name in made:
+                done[name] += 1
+                print("oot_patches: the %s in %s" % (name, os.path.basename(path)))
         out, sites = patch_frame_seconds(out)
         if STEP_MARK in out:   # (made now, or by an earlier run over this file)
             step_sites += out.count(STEP_MARK)
@@ -2592,6 +2957,16 @@ def apply(gen, *, protect_hearts=False, required=False):
         if sprinted != out:
             print("oot_patches: the sprint button in", os.path.basename(path))
         out = sprinted
+        prompt, found = patch_put_away(out)
+        put_away_sites += found
+        if prompt != out:
+            print("oot_patches: the Sword button's put-away prompt in", os.path.basename(path))
+        out = prompt
+        status, found = patch_status_screen(out)
+        status_sites += found
+        if status != out:
+            print("oot_patches: the Shield button's HUD in", os.path.basename(path))
+        out = status
         if protect_hearts:   # (found by address: the supported build's functions)
             zstd, found = patch_host_zstd(out)
             zstd_sites += found
@@ -2711,6 +3086,24 @@ def apply(gen, *, protect_hearts=False, required=False):
               % (record_sites, sum(n for _, n in RECORD_SITES)))
     if battle_sites != len(BATTLE_SITES):   # (without them, above 60 fps the battle music keeps playing after the last enemy)
         print("oot_patches: WARNING: Link's state steps were found at %d of %d places" % (battle_sites, len(BATTLE_SITES)))
+    if protect_hearts and sword_sites != 1:
+        print("oot_patches: WARNING: the sword placing's hook was found in %d places, not 1" % sword_sites)
+    if protect_hearts and shield_sites != 1:
+        print("oot_patches: WARNING: the shield's hook was found in %d places, not 1" % shield_sites)
+    if protect_hearts and ocarina_keys_sites != 1:
+        print("oot_patches: WARNING: the ocarina hint's icons hook was found in %d places, not 1" % ocarina_keys_sites)
+    if protect_hearts and option_label_sites != 1:
+        print("oot_patches: WARNING: the options' label hook was found in %d places, not 1" % option_label_sites)
+    if protect_hearts and strafe_sites != len(STRAFE_HOOKS):
+        print("oot_patches: WARNING: the strafe's hooks were found in %d places, not %d" % (strafe_sites, len(STRAFE_HOOKS)))
+    if protect_hearts and ledge_sites != len(LEDGE_HOOKS):   # ((Triforce) without them the Ledge Jump row does nothing)
+        print("oot_patches: WARNING: the Ledge Jump's hooks were found in %d places, not %d" % (ledge_sites, len(LEDGE_HOOKS)))
+    if protect_hearts and lock_sites != 1:   # ((Triforce) without it the ZL split does nothing: ZL locks on as before)
+        print("oot_patches: WARNING: the lock-on button's hook was found in %d places, not 1" % lock_sites)
+    if protect_hearts and roll_sites != 1:   # ((Triforce) without it A standing in the Z stance does not roll)
+        print("oot_patches: WARNING: the standing roll's hook was found in %d places, not 1" % roll_sites)
+    if protect_hearts and world_sites != 1:   # ((Triforce) without it right-handed play shows his animations unmirrored)
+        print("oot_patches: WARNING: the world pass's hook was found in %d places, not 1" % world_sites)
     if turn_sites != 1:   # (without it, above 60 fps Gohma can keep circling the ceiling)
         print("oot_patches: WARNING: the saved steering rate was found %d times, not once" % turn_sites)
     if horse_sites != 1:   # (without it, above 60 fps Epona gallops through the fences she jumps)
@@ -2729,6 +3122,10 @@ def apply(gen, *, protect_hearts=False, required=False):
         print("oot_patches: WARNING: the song playbacks' note flag was found at %d of %d places" % (cue_sites, len(SONG_CUE_SITES)))
     if sprint_sites != 2:   # (without them the Sprint button row does nothing)
         print("oot_patches: WARNING: the sprint button's calls were found at %d of 2 places" % sprint_sites)
+    if put_away_sites != len(PUT_AWAY_HOOKS):   # (without them the A prompt does not show Put Away)
+        print("oot_patches: WARNING: the put-away prompt's hooks were found at %d of %d places" % (put_away_sites, len(PUT_AWAY_HOOKS)))
+    if status_sites != 5:   # (without them the ZR item's HUD shows, ZL turns no camera, the crouched stab steps forward and the shield aims as the game's)
+        print("oot_patches: WARNING: the Shield button's hooks were found at %d of 5 places" % status_sites)
     if protect_hearts and mod_size_sites != 1:   # (without it a mod's bigger model can crash the game: host/mods.c)
         print("oot_patches: WARNING: the resource size table's lookup was found at %d of 1 place" % mod_size_sites)
     if protect_hearts and tex_compact_sites != 1:   # (without it the compaction is neither counted nor paced: host/oot_tex_compact.c)

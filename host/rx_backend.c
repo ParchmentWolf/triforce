@@ -657,6 +657,25 @@ void rx_close_asked(void) {
     void (*close_asked)(void) = (void (*)(void))(void *)GetProcAddress(vk_module, "mkwvk_close_asked");
     if (close_asked) close_asked();
 }
+/* ((Triforce) Right handed Link: the mirrored shield's turns (host/oot_right_handed.c) to the back end, which turns the faces of its draws
+   (gpu/vk/vk_draw.cpp mirror_draw_reflected); an older back end without the export: nothing */
+void hos_vk_mirror_publish(const float *turns, int n) {
+    static void (*publish)(const float *, int);
+    static HMODULE looked;
+    if (!vk_module) return;
+    if (looked != vk_module) looked = vk_module, publish = (void (*)(const float *, int))(void *)GetProcAddress(vk_module, "hos_vk_mirror_publish");
+    if (publish) publish(turns, n);
+}
+/* ((Scout, 11-26) right-handed: his mirrored center bones' frames and the reflections of the game's own (host/oot_right_handed.c
+   mirror_frames_publish) to the back end, which draws an effect laid out in one of them in the reflection (gpu/vk/vk_draw.cpp
+   mirror_effect_frame_fix); an older back end without the export: nothing */
+void hos_vk_mirror_frames_publish(const float *pairs, int n) {
+    static void (*publish)(const float *, int);
+    static HMODULE looked;
+    if (!vk_module) return;
+    if (looked != vk_module) looked = vk_module, publish = (void (*)(const float *, int))(void *)GetProcAddress(vk_module, "hos_vk_mirror_frames_publish");
+    if (publish) publish(pairs, n);
+}
 void rx_resize(int width, int height) { vk ? vk->resize(width, height) : wgr_resize(width, height); }
 const char *rx_describe(void) { return vk ? vk->describe() : wgr_describe(); }
 void rx_stats(int64_t *draws, int64_t *skipped, int64_t *pipelines) {
@@ -925,6 +944,12 @@ int rx_option(int id, int otherwise) {
 /* ((Triforce, 11-22, N64 Classic) the cursor under its TV's curve: where the game's picture under it was drawn (vk_api.h
    screen_point); as it is without the renderer's answer */
 void rx_screen_point(int *x, int *y, int w, int h) { if (vk && vk->screen_point) vk->screen_point(x, y, w, h); }
+/* (Triforce) the renderer's radial menus' table (gpu/vk/radial_menu.cpp), for host/radial_menu_game.c; NULL without one */
+const MkwVkRadialMenu *rx_radial_menu(void) {
+    static const MkwVkRadialMenu *w;
+    if (!w && vk && vk->radial_menu) w = vk->radial_menu();
+    return w;
+}
 void rx_option_set(int id, int value) { if (vk && vk->option_set) vk->option_set(id, value); }
 /* ---- (Triforce) the control bridge (host/control.c, HOS_CONTROL): the Vulkan back end's, none with WebGPU (0) ---- */
 #include "control.h"

@@ -1,3 +1,4 @@
+#include <chrono>
 // (hookshot) Dear ImGui (third_party/imgui) over the window's image (vk_imgui.h): at the window's size, after the game's picture,
 // its scaling and frame generation, in present_image. The overlays are drawn with ImGui's draw lists (vk_menu.cpp, vk_ui.h);
 // ImGui takes no input of its own: the menu keeps its keys, gamepad and mouse (vk_menu.cpp menu_tick).
@@ -831,9 +832,16 @@ void render_over(VkCommandBuffer cmd, VkImage image, VkImageView view, uint32_t 
 }
 } // namespace
 
+ImDrawList* extra_list = nullptr;
+uint64_t extra_set_at = 0;
+bool extra_drawn() {
+    const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    return extra_list && extra_list->CmdBuffer.Size && extra_list->VtxBuffer.Size && now - extra_set_at < 150000000ull;
+}
 void record_to(VkCommandBuffer cmd, VkImage image, VkImageView view, uint32_t w, uint32_t h) {
     ImGui::Render();
     ImDrawData* dd = ImGui::GetDrawData();
+    if (extra_drawn()) dd->AddDrawList(extra_list);
     presents++;
     reap(false);
     if (srgb_target) linearize(dd);
@@ -935,6 +943,7 @@ ImDrawData part_of(std::initializer_list<ImDrawList*> lists, float x, float y, u
 VkImageView record_layer(VkCommandBuffer cmd, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
     ImGui::Render();
     ImDrawData* dd = ImGui::GetDrawData();
+    if (extra_drawn()) dd->AddDrawList(extra_list);   // (its colours made as the rest's; drawn over the window by record_rest)
     presents++;
     reap(false);
     split = true, split_layer = false;
@@ -977,7 +986,7 @@ void record_rest(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) {
     ImDrawList* under = ImGui::GetBackgroundDrawList();
     ImDrawList* over = ImGui::GetForegroundDrawList();
     if (!split_layer) {   // (the options not in a layer: over the window, under the rest, as before)
-        ImDrawData d = part_of({under, over}, 0.0f, 0.0f, w, h);
+        ImDrawData d = part_of({under, over, extra_drawn() ? extra_list : nullptr}, 0.0f, 0.0f, w, h);
         if (!d.CmdLists.empty()) render_over(cmd, dev.swap_images[index], dev.swap_views[index], w, h, &d);
         return;
     }
@@ -999,6 +1008,8 @@ void record_rest(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) {
     for (ImDrawList* l : cut) d.CmdLists.push_back(l), d.TotalVtxCount += l->VtxBuffer.Size, d.TotalIdxCount += l->IdxBuffer.Size;
     if (over && over->CmdBuffer.Size && over->VtxBuffer.Size)
         d.CmdLists.push_back(over), d.TotalVtxCount += over->VtxBuffer.Size, d.TotalIdxCount += over->IdxBuffer.Size;
+    if (extra_drawn())
+        d.CmdLists.push_back(extra_list), d.TotalVtxCount += extra_list->VtxBuffer.Size, d.TotalIdxCount += extra_list->IdxBuffer.Size;
 #ifndef IMGUI_DISABLE_OBSOLETE_FUNCTIONS
     d.CmdListsCount = d.CmdLists.Size;
 #endif

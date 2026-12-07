@@ -168,6 +168,7 @@ struct Options {
     int amiibo_unlimited = 0;   // (Triforce) Unlimited amiibo uses: 0 the game's own, a figure gives its reward once a day; 1 its
                                 // once-a-day check always answers "not used today" (host/oot_amiibo_uses.c, nx2/oot_patches.py)
     int mute_background = 0;   // (Triforce) Mute in background: 1 no sound while another window has the focus (host/nn_audio.c master_volume)
+    int ocarina_stick = 0;   // (Triforce) Ocarina style: 1 N64, the right stick and A play the notes (host/oot_pad.c ocarina_notes)
     int mic_gain = 100;   // (Triforce) Microphone gain: the ocarina's microphone, percent of what it gives, 25 to 400 (host/nn_audio_in.c, host/mic_gain.h)
     int invert_cam_x = 0; // right-stick camera horizontal inversion: 0 normal, 1 inverted
     int camera_speed = 100;   // (Triforce) the right stick's camera speed, percent of the game's own (host/prompts.c build_camera)
@@ -228,7 +229,14 @@ struct Options {
     int dlssg = 0;           // (Triforce) NVIDIA DLSS frame generation, worked out from the method and multiplier: 0 off, 1 2x, 2 3x, 3 4x
     int wide_hud = 0;        // (Triforce) with Ultrawide: 0 the HUD in the middle 16:9, 1 its corner pieces at the screen's edges (host/oot_wide_hud.c)
     int sprint_button = 0;   // (Triforce) the sprint button: 0 off, 1 the left stick's click, 2 B (host/oot_sprint.h)
+    int right_handed = 0;    // (Triforce) Link right-handed: his animation mirrored, what he holds in the other hand (host/oot_right_handed.c)
+    int ledge_jump = 0;      // (Triforce) 0 Off (the game's own), 1 Auto: running off a ledge jumps (host/oot_ledge_jump.c)
     int sprint_mode = 0;     // 0 toggle (a press starts it, the next ends it), 1 hold
+    int sword_button = 0;    // (Triforce) the sword's button: 0 Y, the game's; 1 B (host/oot_sword_button.c)
+    int shield_button = 0;   // (Triforce) the shield's button: 0 none, 1 ZR (host/oot_shield_button.c)
+    int shield_crouch = 0;   // (Triforce) with it ZR: the shield alone crouches, 0 off, 1 on (host/oot_shield_button.c)
+    int aim_view = 1;        // (Triforce) with R Stick Mode C Buttons: 1 aiming looks in first person (ZL: third), 0 the game's
+    int rstick_mode = 0;     // (Triforce) the right stick: 0 the game's, 1 C buttons (the N64's, on the HUD's right: draw_c_buttons)
     // ((Triforce) 11-23) the System tab's Achievements group (host/achievements.c): whether anything is earned, and whether
     // one earned shows its notice and plays its sound. HOS_ACHIEVEMENTS=0 still turns them off whole
     int achievements = 1;
@@ -244,6 +252,8 @@ struct Options {
     // ((Triforce) 11-24) the Graphics tab's ReShade preset (reshade/fx_builtin.h): 0 Off, the default; 1 Warm, 2 Cool, 3 User (its
     // file named in the game folder's reshade/selected.txt), 4.. the others. Saved as reshade_preset
     int reshade = 0;
+    int radial_menus = 0;        // (Triforce) the Item menu overlay row: 0 the game's Item Bar, 1 Radial Menu, 2 N64 (radial_menu.cpp)
+    int radial_dpad = 0;         // (Triforce) the Dpad row: 0 Default (the game's own), 1 Off, 2 Assignable (four slots), 3 Assignable+Navi
 };
 extern Options opts;
 /// (local, RenoDX port) opts.hdr as triforce_options.ini had it at the start (menu_init), before any change in play: what

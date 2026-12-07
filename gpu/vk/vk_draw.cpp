@@ -6308,6 +6308,27 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
         const uint64_t want = used ? std::max<uint64_t>(used, 16) : std::max<uint64_t>(u.size, 16);
         const uint64_t n = std::min<uint64_t>(std::min<uint64_t>(want, u.size ? std::max<uint64_t>(u.size, 16) : want),
                                               dev.props.limits.maxUniformBufferRange);
+        {   // ((Scout, 11-26) right-handed Link: an effect drawn in the frame of one of his mirrored center bones (the sword's slash
+            // trail, WeaponBlurRenderer, lays its ribbon out in Spine_2's) has the frame of the game's own pose reflected, not the
+            // turn the mirror keeps the bone as (host/oot_right_handed.c mirror_frames_publish; mirror_effect_frame_fix). VFX3 puts an
+            // emitter's frame at the vertex stage's c14 (uniform slot 11): a 4x4 by rows (axes, then place) twice, then made
+            // apart a third time (the same to a few units in the last place); all three the reflection here)
+            if (index == 3 + 11 && st.nvn_stage == 0 && n >= 0xc0 && n <= 0x10000 && mirror_effect_frames_live()) {
+                float head[48], to[16];
+                if (ub_read(u.addr, head, sizeof head) && mirror_effect_frame_fix(head, to) && stream_reserve(n, align)) {
+                    static thread_local std::vector<float> ef;
+                    const uint64_t words = n / 4;
+                    ef.resize((size_t)words);
+                    const uint64_t base = ub_read(u.addr, ef.data(), words * 4) ? stream_alloc(n, align) : UINT64_MAX;
+                    if (base != UINT64_MAX) {
+                        for (int copy = 0; copy < 3; copy++) std::memcpy(ef.data() + copy * 16, to, sizeof to);
+                        std::memcpy(cur->mapped + base, ef.data(), words * 4);
+                        if (n > words * 4) std::memset(cur->mapped + base + words * 4, 0, n - words * 4);
+                        return {cur->stream, base, n};
+                    }
+                }
+            }
+        }
         {   // ((Triforce) the Grass distance row: grass_reach. A copy in the stream, which the per-binding reuse never keeps)
             uint16_t words[2];
             int power[2];
@@ -9216,6 +9237,9 @@ void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, Vk
     uint32_t du[kDynU];
     uint8_t db[160];
     const int nb = dyn_pack(s, at, topo, mesh, df, du, db);
+    // ((Triforce) Right handed Link: a thing the game side mirrored (host/oot_right_handed.c) has its faces turned; part of the packed state,
+    // so the fast path neither skips the turn nor carries it on to the next draw)
+    if (at.depth && mirror_draw_reflected(s)) du[24] |= 0x100u;
     if (!dump_on() && last_dyn_valid && dyn_fast.on && dyn_fast.nb == nb &&
         dyn_same(df, kDynF, du, kDynU, db, nb, dyn_fast.fp, dyn_fast.up, dyn_fast.raw)) {
         ps.wm_or |= dyn_fast.wm0, ps.wm_n = dyn_fast.wm_n;   // (the pass trace still sees the masks)
@@ -9297,6 +9321,8 @@ void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, Vk
     // The viewport is flipped (negative height), which reverses the screen-space winding, so NVN's front face maps
     // straight across: telling Vulkan the opposite is what culled every triangle (the frame was black).
     d.front = s.poly.front == NVN_FRONT_FACE_CCW ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+    if (du[24] & 0x100u)   // ((Triforce) a mirrored thing: its faces turned (above))
+        d.front = d.front == VK_FRONT_FACE_COUNTER_CLOCKWISE ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
     if (fp) d.cull = VK_CULL_MODE_NONE;
     d.topo = mesh ? VK_PRIMITIVE_TOPOLOGY_MAX_ENUM : topo;
     d.restart = !mesh && s.restart && topo != VK_PRIMITIVE_TOPOLOGY_POINT_LIST && topo != VK_PRIMITIVE_TOPOLOGY_LINE_LIST &&
@@ -18263,3 +18289,119 @@ UniformUpload uniform_upload(uint64_t size) {
     return {{cur->stream, at, size, 0}, cur->mapped + at, cur->stream_alloc};
 }
 } // namespace mkwvk
+
+namespace mkwvk {
+/// (Triforce) Right handed Link (host/oot_right_handed.c mirrors Link
+/// and what he carries as their bones go to the GPU): a draw whose bones' first matrix (a vertex storage buffer's, rows of a
+/// 3x4 after 16 bytes, as the game's skinned draws have them) turns space inside out is one of theirs, its faces turned so
+/// they are not culled from the inside
+static std::mutex mirror_mu;
+static float mirror_set[512][12];   // (the turns of what the game side mirrored lately: host/oot_right_handed.c, the shield)
+static int mirror_at, mirror_n, mirror_last_n;
+}  // namespace mkwvk
+// ((Triforce) Right handed Link: the game side's mirrored shield's turns, whose draws get their faces turned; looked up by name
+// (host/rx_backend.c hos_vk_mirror_publish))
+extern "C"
+#ifdef _WIN32
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+void hos_vk_mirror_publish(const float* turns, int n) {
+    using namespace mkwvk;
+    std::lock_guard<std::mutex> g(mirror_mu);
+    for (int i = 0; i < n; i++) {
+        memcpy(mirror_set[mirror_at], turns + i * 12, sizeof mirror_set[0]);
+        mirror_at = (mirror_at + 1) % 512;
+        if (mirror_n < 512) mirror_n++;
+    }
+    mirror_last_n = n;
+}
+namespace mkwvk {
+bool mirror_draw_reflected(const NvnState& s) {
+    // (the game side's mirrored things are drawn with their bone's world, rows, at the start of the vertex stage's uniform buffer
+    // 3: a draw with an inside-out turn there that the game side sent lately (512 kept: the renderer runs frames behind))
+    const nvn_p_bind_buf& b = s.ubo[0][3];
+    if (!b.addr || b.size < 48) return false;
+    // (a binding stays as it was set until another replaces it: a draw whose program never reads slot 3 still has the last thing's there)
+    const Shader::Info* vi = cur_program ? vertex_info(*cur_program) : nullptr;
+    if (!vi || Shader::Info::MAX_CBUFS <= 6 || vi->constant_buffer_used_sizes[6] < 48) return false;
+    float r[12];   // (as the stream sees it at this draw: the inline updates before it over the submission's capture)
+    if (!ub_read(b.addr, r, sizeof r)) return false;
+    const float det = r[0] * (r[5] * r[10] - r[6] * r[9]) - r[1] * (r[4] * r[10] - r[6] * r[8]) + r[2] * (r[4] * r[9] - r[5] * r[8]);
+    if (!(det < -0.04f)) return false;
+    std::lock_guard<std::mutex> g(mirror_mu);
+    for (int k = 0; k < mirror_n; k++) {
+        const float* t = mirror_set[k];
+        bool same = true;
+        for (int q = 0; q < 12 && same; q++) same = fabsf(r[q] - t[q]) < 2e-3f;   // (rows with their places: no other thing shares one)
+        if (!same) continue;
+        return true;
+    }
+    return false;
+}
+// ((Scout, 11-26) right-handed Link: his mirrored center bones' frames, each as the GPU will see it and as the reflection of
+// the game's own pose (host/oot_right_handed.c mirror_frames_publish: 24 words a bone, column-major 3x4s), 1024 kept: the renderer
+// runs frames behind the game)
+static std::mutex mirror_ef_mu;
+static float mirror_ef_pairs[1024][24];
+static float mirror_ef_lo[3], mirror_ef_hi[3];   // (the box round every kept frame's place: an effect elsewhere is no match at once)
+static int mirror_ef_at, mirror_ef_n;
+static std::atomic<int64_t> mirror_ef_last{0};
+static int64_t mirror_ef_now() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+bool mirror_effect_frames_live() {
+    const int64_t at = mirror_ef_last.load(std::memory_order_relaxed);
+    return at && mirror_ef_now() - at < 2000;
+}
+bool mirror_effect_frame_fix(const float* h, float* to) {
+    // (an emitter's frame: the axes' w 0 and the place's 1, the second copy the first's, the third the first's to a few units
+    // in the last place: measured, it is made apart from the other two)
+    if (h[3] != 0.0f || h[7] != 0.0f || h[11] != 0.0f || h[15] != 1.0f || std::memcmp(h, h + 16, 64)) return false;
+    for (int i = 0; i < 16; i++)
+        if (fabsf(h[32 + i] - h[i]) > 1e-5f + 1e-6f * fabsf(h[i])) return false;
+    std::lock_guard<std::mutex> g(mirror_ef_mu);
+    for (int r = 0; r < 3; r++)
+        if (!mirror_ef_n || h[12 + r] < mirror_ef_lo[r] - 0.01f || h[12 + r] > mirror_ef_hi[r] + 0.01f) return false;
+    for (int i = 0; i < mirror_ef_n; i++) {
+        const float* p = mirror_ef_pairs[i];
+        bool same = true;
+        for (int k = 3; k >= 0 && same; k--)   // (the place first: most frames are elsewhere)
+            for (int r = 0; r < 3 && same; r++) same = fabsf(h[k * 4 + r] - p[k * 3 + r]) < (k == 3 ? 2e-3f : 1e-3f);
+        if (!same) continue;
+        for (int k = 0; k < 4; k++) {
+            for (int r = 0; r < 3; r++) to[k * 4 + r] = p[12 + k * 3 + r];
+            to[k * 4 + 3] = k == 3 ? 1.0f : 0.0f;
+        }
+        static std::atomic<int> told{0};
+        if (told.fetch_add(1) < 3)
+            logf("vk: mirror: an effect in a mirrored center bone's frame (at %.2f %.2f %.2f) drawn in the reflection of the game's own",
+                 h[12], h[13], h[14]);
+        return true;
+    }
+    return false;
+}
+}  // namespace mkwvk
+// ((Scout, 11-26) right-handed: the game side's mirrored center bones' frames (mirror_effect_frame_fix); looked up by name
+// (host/rx_backend.c hos_vk_mirror_frames_publish)
+extern "C"
+#ifdef _WIN32
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+void hos_vk_mirror_frames_publish(const float* pairs, int n) {
+    using namespace mkwvk;
+    std::lock_guard<std::mutex> g(mirror_ef_mu);
+    for (int i = 0; i < n; i++) {
+        memcpy(mirror_ef_pairs[mirror_ef_at], pairs + i * 24, sizeof mirror_ef_pairs[0]);
+        mirror_ef_at = (mirror_ef_at + 1) % 1024;
+        if (mirror_ef_n < 1024) mirror_ef_n++;
+    }
+    for (int r = 0; r < 3; r++) mirror_ef_lo[r] = 1e30f, mirror_ef_hi[r] = -1e30f;
+    for (int i = 0; i < mirror_ef_n; i++)
+        for (int r = 0; r < 3; r++)
+            mirror_ef_lo[r] = std::min(mirror_ef_lo[r], mirror_ef_pairs[i][9 + r]), mirror_ef_hi[r] = std::max(mirror_ef_hi[r], mirror_ef_pairs[i][9 + r]);
+    mirror_ef_last.store(mirror_ef_now(), std::memory_order_relaxed);
+}
