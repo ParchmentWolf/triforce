@@ -94,7 +94,32 @@ enum {
        as Squadala's co-op mod shows them (docs/spawns.md): NpObjs (the map), then its count NpShot. Relayed to the whole lobby
        by every server (a kind it does not know); each game keeps those of its map */
     NP_EV_SHOT = 9,
+    /* the rocks, boulders and cracked walls broken in a map (host/netplay_breaks.c): NpObjs (the map), then its count NpBreak;
+       sent by a game that saw them break, and its whole list again when another player comes into its scene. Relayed to the
+       whole lobby by every server (a kind it does not know); each game keeps those of its map */
+    NP_EV_BREAK = 10,
+    /* what a player's Link sounds (his voice, his sword, his items, the Ocarina's notes) by the game's own asset names
+       (host/netplay_sound.c): NpObjs (the map), then its count NpSound; each game plays them on that player's puppet. Relayed
+       to the whole lobby by every server (a kind it does not know); each game keeps those of its map */
+    NP_EV_SOUND = 11,
 };
+typedef struct {
+    uint8_t len;       /* (the name's length, 1 to NP_SOUND_NAME_MOST) */
+    uint8_t flags;     /* (NP_SOUND_OCARINA: an Ocarina note, the game's "Ocarina" sound user's) */
+    char name[54];     /* (the asset's name: letters, digits and '_'; not terminated) */
+} NpSound;
+_Static_assert(sizeof(NpSound) == 56, "NpSound is sent as it is: no padding");
+enum { NP_SOUND_OCARINA = 1 };
+#define NP_SOUND_NAME_MOST 54
+#define NP_SOUNDS_EVENT_MOST 32   /* (an event's entries at most) */
+typedef struct {
+    uint64_t key;      /* (its placement's hash: the map's Banc instance, the same in every game) */
+    uint8_t flags;     /* (NP_BREAK_LISTED: from a list given again, not a break just seen) */
+    uint8_t pad[7];
+} NpBreak;
+_Static_assert(sizeof(NpBreak) == 16, "NpBreak is sent as it is: no padding");
+enum { NP_BREAK_LISTED = 1 };
+#define NP_BREAKS_EVENT_MOST 64   /* (an event's entries at most) */
 typedef struct {
     uint32_t id;       /* (the thrower's own count: with the event's sender, one thing in every game) */
     uint8_t what;      /* (NP_SHOT_BOMB, NP_SHOT_BOMBCHU, NP_SHOT_BOOMERANG) */
