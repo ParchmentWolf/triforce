@@ -17,7 +17,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define NP_PROTO_VERSION 8
+#define NP_PROTO_VERSION 9
 #define NP_DEFAULT_PORT 27620
 #define NP_MAX_PAYLOAD 8192   /* (a reliable frame's size at most) */
 #define NP_HEADER 3
@@ -64,6 +64,13 @@ enum {
     NP_SAVE_STATE = 23,   /* s->c: u8 NP_SAVE_SEED (send your whole save, then NP_SAVE_SEEDED) or NP_SAVE_ALL (the lobby's whole
                          save is sent: make yours the same, the progress past the lobby's taken back too, then send changes) */
     NP_SAVE_SEEDED = 24,  /* c->s: no payload: the seeder's whole save is sent */
+    NP_SEED = 25,     /* either way: a randomizer lobby's seed, the file OOTRR made (seed.ootrr: where the items are), so every
+                         game in it plays the same one (host/netplay_rando.c): NpSeedHead (its op: NP_SEED_*), then a PUT's or a
+                         PART's bytes. The lobby's seed is its first seed's, as its save is its first save's: the first player in
+                         it with a seed on sends it (PUT), and the server keeps it while the lobby lives. Everyone in a randomizer
+                         lobby is told the lobby's seed (HAVE: when they join, size 0 while it has none, and when it is set); a
+                         game whose own seed differs fetches it (GET, answered with PART, one part at a time) and offers the
+                         player to restart with it. Such a game asks for the lobby's save only once its seed is the lobby's */
     NP_APPEAR = 20,   /* c->s: NpAppear, then its sections; s->c: u8 sender, the same. How the player looks (body, hero, gear,
                          colours): sent when it changes and on joining; the server keeps each player's last and gives every
                          one to whoever joins, and relays it to the whole lobby (not by scene: everyone keeps it) */
@@ -102,6 +109,14 @@ enum {
        (host/netplay_sound.c): NpObjs (the map), then its count NpSound; each game plays them on that player's puppet. Relayed
        to the whole lobby by every server (a kind it does not know); each game keeps those of its map */
     NP_EV_SOUND = 11,
+    /* the bosses' groups (HOS_NETPLAY_BOSSES=1: host/netplay_bosses.h), as Squadala's co-op mod links a boss's parts to it
+       (OBJECT_GROUP: coop/protocol/messages.hpp, server/session.cpp on_object_group): c->s, the enemies' events' NpObjs (the
+       map), then its count NpObjGroup, each a part (the member) and the root it follows; an entry whose member is its root
+       says that member is on its own again. Sent right after HERE, with it: on a change and every 2 s. The server's alone
+       (never relayed): it takes a link only when the sender's HERE lists both; the member then has its root's owner, and a
+       hand-over moves the whole group. A server before relays it to the whole lobby (a kind it does not know): each game drops
+       it, and the bosses there are plain enemies (NP_OBJ_BOSS unknown) */
+    NP_EV_OBJ_GROUP = 12,
 };
 typedef struct {
     uint8_t len;       /* (the name's length, 1 to NP_SOUND_NAME_MOST) */
@@ -167,7 +182,9 @@ typedef struct {
     uint8_t pad[3];
 } NpObj;
 _Static_assert(sizeof(NpObj) == 16, "NpObj is sent as it is: no padding");
-enum { NP_OBJ_AWAKE = 1, NP_OBJ_IN_FIGHT = 2, NP_OBJ_TARGETING = 4 };   /* (HERE's flags; TARGETING from a copy: it chases our Link) */
+/* (HERE's flags; TARGETING from a copy: it chases our Link; BOSS: a boss's root, as host/netplay_bosses.h names them: the server
+   keeps its own rules for it and its group) */
+enum { NP_OBJ_AWAKE = 1, NP_OBJ_IN_FIGHT = 2, NP_OBJ_TARGETING = 4, NP_OBJ_BOSS = 8 };
 enum { NP_REMOVE_GONE = 0, NP_REMOVE_DEAD = 1 };
 enum { NP_OBJ_STATE_FIGHT = 1, NP_OBJ_STATE_ASLEEP = 4, NP_OBJ_STATE_ATTACKING = 16 };
 typedef struct {       /* how an enemy is in its owner's game (STATE, SAMPLE) */
@@ -193,12 +210,23 @@ typedef struct {       /* where it went (REMOVE) */
     uint32_t pad;
 } NpObjWhere;
 _Static_assert(sizeof(NpObjWhere) == 16, "NpObjWhere is sent as it is: no padding");
+typedef struct {       /* a boss's part and the root it follows (GROUP): each NpObj its key, kind and maker (epoch and who 0) */
+    NpObj member;
+    NpObj root;        /* (the member itself: on its own again) */
+    uint8_t flags;     /* (NP_GROUP_*) */
+    uint8_t pad[7];
+} NpObjGroup;
+_Static_assert(sizeof(NpObjGroup) == 40, "NpObjGroup is sent as it is: no padding");
+/* (BOSS: a boss's group; MANAGER: its root is Twinrova's battle manager (Enemy_KotakeKoumeBattleManager), whose group goes to
+   another only from an owner unfit to run it) */
+enum { NP_GROUP_BOSS = 1, NP_GROUP_MANAGER = 2 };
 /* an entry's size by its event's kind (0: not an enemies' event), and the most entries one event holds (the kind's 2 bytes, the
    sender's 1) */
 static inline size_t np_obj_entry(unsigned kind) {
     return kind == NP_EV_OBJ_HERE || kind == NP_EV_OBJ_OWNER || kind == NP_EV_OBJ_ASK ? sizeof(NpObj)
          : kind == NP_EV_OBJ_STATE || kind == NP_EV_OBJ_SAMPLE ? sizeof(NpObj) + sizeof(NpObjPose)
-         : kind == NP_EV_OBJ_REMOVE ? sizeof(NpObj) + sizeof(NpObjWhere) : kind == NP_EV_OBJ_DAMAGE ? sizeof(NpObj) + sizeof(NpObjHit) : 0;
+         : kind == NP_EV_OBJ_REMOVE ? sizeof(NpObj) + sizeof(NpObjWhere) : kind == NP_EV_OBJ_DAMAGE ? sizeof(NpObj) + sizeof(NpObjHit)
+         : kind == NP_EV_OBJ_GROUP ? sizeof(NpObjGroup) : 0;
 }
 #define NP_OBJS_MOST(kind) ((NP_MAX_PAYLOAD - 3 - sizeof(NpObjs)) / np_obj_entry(kind))
 
@@ -303,5 +331,25 @@ typedef struct {
 } NpRules;
 enum { NP_LOBBY_VANILLA = 0, NP_LOBBY_RANDOMIZER = 1 };
 enum { NP_SYNC_AMMO = 1, NP_SYNC_BOTTLES = 2, NP_SYNC_MASKS = 4, NP_SYNC_RUPEES = 8 };
+
+/* a randomizer lobby's seed (NP_SEED): the head of each frame, then a PUT's or a PART's bytes (NP_SEED_PART_MOST at most) */
+typedef struct {
+    uint8_t op;          /* NP_SEED_* */
+    uint8_t pad[3];
+    uint32_t size;       /* (the seed file's bytes, 1 to NP_SEED_MOST; HAVE: 0 while the lobby has none) */
+    uint32_t at;         /* (PUT, GET, PART: where the part starts in the file; HAVE: 0) */
+    uint8_t hash[32];    /* (BLAKE2b-256 of the whole file: which seed it is) */
+    char name[NP_NAME];  /* (the seed's name as its file says ("seed"), printable, NUL-padded: shown to the players only) */
+} NpSeedHead;
+_Static_assert(sizeof(NpSeedHead) == 76, "NpSeedHead is sent as it is: no padding");
+enum {
+    NP_SEED_HAVE = 1,    /* s->c: the lobby's seed (size 0: none yet) */
+    NP_SEED_PUT = 2,     /* c->s: a part of our seed, in order from 0; the server keeps it once whole and its hash matches, and
+                            tells the lobby (HAVE). Taken only while the lobby has no seed, from one sender at a time */
+    NP_SEED_GET = 3,     /* c->s: the part of the lobby's seed from `at` (size and hash: the lobby's, as HAVE said) */
+    NP_SEED_PART = 4,    /* s->c: that part */
+};
+#define NP_SEED_MOST (128u << 10)   /* (a seed file's bytes at most: OOTRR 0.9.0's with its default settings has 14 KB) */
+#define NP_SEED_PART_MOST 2048      /* (a part's bytes at most: a PUT a network tick stays well under the server's rate) */
 
 #endif

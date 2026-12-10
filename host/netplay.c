@@ -48,6 +48,14 @@ typedef int NpSock;
 #include "netplay_proto.h"
 #include "netplay_crypto.h"
 #include "netplay_anim.h"
+/* (host/netplay_rando.c: a randomizer lobby's seed, NP_SEED) */
+void hos_np_rando_joined(void);
+void hos_np_rando_rules(int rando);
+void hos_np_rando_frame(const uint8_t *p, size_t n);
+size_t hos_np_rando_next(uint8_t *out, size_t cap);
+int hos_np_rando_save_ok(int rules_heard);
+int hos_np_rando_status(int in_lobby, char *text, int cap);
+int hos_np_rando_restart(char *text, int cap);
 #define SK_TAG 0x82   /* (host/netplay_skel.c: NP_MOTION's tail a skeleton's pose, not an animation's change) */
 int hos_netplay_skel_on(void);
 size_t hos_netplay_skel_encode(uint8_t *out, size_t cap);
@@ -113,13 +121,14 @@ static NpRules rules_now;   /* (the lobby's) */
 static NpFlagEvent flags_out[FLAG_RING], flags_in[FLAG_RING];   /* (one-offs: ours to send, others' to set; under save_lock) */
 static unsigned flags_out_r, flags_out_w, flags_in_r, flags_in_w;
 /* the enemies (NP_EV_OBJ_*, host/netplay_mobs.c), under objs_lock, this join's alone (objs_session: save_session's from its
-   JOINED). Ours, each with its map: the HERE list (a whole list, the newest replacing the last), the samples (the newest of
-   each enemy, in the order they began to wait) and STATE, REMOVE and DAMAGE as they come; sent at the network tick, and
-   only while their map is the network's (scene_sent, variant_sent: another's dropped), within OBJ_RATE bytes a second and a
-   burst of OBJ_BURST (the server closes a connection past 64000 a second, all it sends counted): the samples wait for room,
-   a newer one of an enemy taking its older one's place and the oldest dropped first when the queue is full; HERE and the
-   others never wait. The others' events of the network's map alone (objs_in_scene, objs_in_variant: set before our scene
-   goes, so what the server gives on our coming in is kept), an event a slot, for the game's thread to take */
+   JOINED). Ours, each with its map: the HERE list (a whole list, the newest replacing the last), the bosses' GROUP (a whole
+   list too, made with a HERE and sent right after it: HOS_NETPLAY_BOSSES=1), the samples (the newest of each enemy, in the
+   order they began to wait) and STATE, REMOVE and DAMAGE as they come; sent at the network tick, and only while their map is
+   the network's (scene_sent, variant_sent: another's dropped), within OBJ_RATE bytes a second and a burst of OBJ_BURST (the
+   server closes a connection past 64000 a second, all it sends counted): the samples wait for room, a newer one of an enemy
+   taking its older one's place and the oldest dropped first when the queue is full; HERE, GROUP and the others never wait.
+   The others' events of the network's map alone (objs_in_scene, objs_in_variant: set before our scene goes, so what the
+   server gives on our coming in is kept), an event a slot, for the game's thread to take */
 #define OBJ_SAMPLES 512
 #define OBJ_OUT 512
 #define OBJ_IN_SLOTS 64
@@ -127,6 +136,7 @@ static unsigned flags_out_r, flags_out_w, flags_in_r, flags_in_w;
 #define OBJ_BURST 48000.0
 #define OBJ_FRAME 19        /* (a sealed frame's own bytes: length, type, MAC) */
 #define OBJ_HERE_MOST ((NP_MAX_PAYLOAD - 3 - sizeof(NpObjs)) / sizeof(NpObj))
+#define OBJ_GROUP_MOST ((NP_MAX_PAYLOAD - 3 - sizeof(NpObjs)) / sizeof(NpObjGroup))
 typedef struct {
     uint32_t scene;
     uint8_t variant, kind;
@@ -141,6 +151,13 @@ static struct {
     size_t n;
     NpObj e[OBJ_HERE_MOST];
 } objs_here;
+static struct {
+    int due;
+    uint32_t scene;
+    uint8_t variant;
+    size_t n;
+    NpObjGroup e[OBJ_GROUP_MOST];
+} objs_group;
 static ObjOut objs_samples[OBJ_SAMPLES], objs_out[OBJ_OUT];
 static unsigned objs_samples_n, objs_out_r, objs_out_w, objs_lost;
 static struct {
@@ -380,9 +397,11 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
         ReleaseSRWLockExclusive(&save_lock);
         AcquireSRWLockExclusive(&objs_lock);   /* (the enemies' of the last join: none of them is this one's) */
         objs_session = joined, objs_here.due = 0, objs_samples_n = 0, objs_out_r = objs_out_w, objs_in_r = objs_in_w, objs_lost = 0;
+        objs_group.due = 0;
         shots_out_r = shots_out_w, shots_in_r = shots_in_w, breaks_out_r = breaks_out_w, breaks_in_r = breaks_in_w;
         sounds_out_r = sounds_out_w, sounds_in_r = sounds_in_w;
         ReleaseSRWLockExclusive(&objs_lock);
+        hos_np_rando_joined();   /* (the lobby's seed: this join's, told after its rules) */
         memcpy(lobby_now, p, NP_NAME), lobby_now[NP_NAME] = 0;
         my_id = p[NP_NAME];
         const int count = p[NP_NAME + 1];
@@ -500,7 +519,11 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
                     rules_now.type == NP_LOBBY_RANDOMIZER ? "a randomizer's" : "vanilla", rules_now.sync & NP_SYNC_AMMO ? "yes" : "no",
                     rules_now.sync & NP_SYNC_BOTTLES ? "yes" : "no", rules_now.sync & NP_SYNC_MASKS ? "yes" : "no",
                     rules_now.sync & NP_SYNC_RUPEES ? "yes" : "no");
+            hos_np_rando_rules(rules_now.type == NP_LOBBY_RANDOMIZER);   /* (ours read: the lobby says its seed next) */
         }
+        return 1;
+    case NP_SEED:   /* (a randomizer lobby's seed: host/netplay_rando.c) */
+        hos_np_rando_frame(p, n);
         return 1;
     case NP_SAVE_STATE:
         if (n == 1) AcquireSRWLockExclusive(&save_lock), save_state = p[0], ReleaseSRWLockExclusive(&save_lock);
@@ -517,8 +540,10 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
             const unsigned kind = (unsigned)(p[1] | p[2] << 8);
             NpObjs h;
             memcpy(&h, p + 3, sizeof h);
-            /* (whole events alone; HERE is the server's alone: an old server relays the others' to us) */
-            if (h.version != 1 || !h.count || n != 3 + sizeof h + (size_t)h.count * np_obj_entry(kind) || kind == NP_EV_OBJ_HERE) return 1;
+            /* (whole events alone; HERE and GROUP are the server's alone: an old server relays the others' to us) */
+            if (h.version != 1 || !h.count || n != 3 + sizeof h + (size_t)h.count * np_obj_entry(kind) || kind == NP_EV_OBJ_HERE ||
+                kind == NP_EV_OBJ_GROUP)
+                return 1;
             AcquireSRWLockExclusive(&objs_lock);
             if (h.scene && h.scene == objs_in_scene && h.variant == objs_in_variant) {
                 if (objs_in_w - objs_in_r < OBJ_IN_SLOTS) {
@@ -826,13 +851,23 @@ static DWORD WINAPI net_main(void *arg) {
             AcquireSRWLockExclusive(&save_lock);
             while (mn < save_out_n && mn + np_sv_size(save_out[mn]) <= sizeof m) mn += np_sv_size(save_out[mn]);
             memcpy(m, save_out, mn), memmove(save_out, save_out + mn, save_out_n - mn), save_out_n -= mn;
-            const int ask = save_ask, seeded = save_seeded && !save_out_n;   /* (SEEDED after every item of the seed) */
+            /* ((Triforce) a randomizer lobby: its save asked for once our seed is its own, host/netplay_rando.c) */
+            const int ask = save_ask && hos_np_rando_save_ok(rules_have), seeded = save_seeded && !save_out_n;   /* (SEEDED after every item of the seed) */
             if (ask) save_ask = 0;
             if (seeded) save_seeded = 0;
             ReleaseSRWLockExclusive(&save_lock);
             if (mn) alive = send_frame(conn.fd, NP_SAVE, m, mn);
             if (alive && ask) alive = send_frame(conn.fd, NP_SAVE_ASK, NULL, 0);
             if (alive && seeded) alive = send_frame(conn.fd, NP_SAVE_SEEDED, NULL, 0), hos_log("netplay: our save seeded the lobby's");
+        }
+        if (alive && my_id) {   /* ((Triforce) a randomizer lobby's seed: a part of ours, or an ask for the lobby's next: one a network tick) */
+            static int64_t next_seed;
+            if (now >= next_seed) {
+                next_seed = now + 1000000000LL / NP_TICK_HZ;
+                uint8_t m[sizeof(NpSeedHead) + NP_SEED_PART_MOST];
+                const size_t sn = hos_np_rando_next(m, sizeof m);
+                if (sn) alive = send_frame(conn.fd, NP_SEED, m, sn);
+            }
         }
         if (alive && my_id && scene_sent && now >= next_objs) {   /* (the enemies' events of our map: a network tick's) */
             next_objs = now + 1000000000LL / NP_TICK_HZ;
@@ -918,9 +953,17 @@ static DWORD WINAPI net_main(void *arg) {
             const size_t hn = here ? objs_here.n : 0;
             const uint8_t status_now = objs_here.status;
             if (here) memcpy(entries, objs_here.e, hn * sizeof(NpObj)), objs_here.due = 0;
+            static NpObjGroup groups[OBJ_GROUP_MOST];   /* (GROUP, taken with it: never before the HERE listing its members) */
+            const size_t gn = objs_group.due && objs_group.scene == scene_sent && objs_group.variant == variant_sent ? objs_group.n : 0;
+            if (gn) memcpy(groups, objs_group.e, gn * sizeof *groups), objs_group.due = 0;
             ReleaseSRWLockExclusive(&objs_lock);
             if (alive && here) {
                 const size_t len = objs_head(m, NP_EV_OBJ_HERE, scene_sent, (uint8_t)variant_sent, status_now, hn);
+                alive = send_frame(conn.fd, NP_EVENT, m, len), objs_tokens -= (double)(len + OBJ_FRAME);
+            }
+            if (alive && gn) {
+                memcpy(entries, groups, gn * sizeof *groups);
+                const size_t len = objs_head(m, NP_EV_OBJ_GROUP, scene_sent, (uint8_t)variant_sent, 0, gn);
                 alive = send_frame(conn.fd, NP_EVENT, m, len), objs_tokens -= (double)(len + OBJ_FRAME);
             }
             const size_t es = sizeof(NpObj) + sizeof(NpObjPose), head = 2 + sizeof(NpObjs) + OBJ_FRAME;
@@ -1056,9 +1099,10 @@ int hos_netplay_flag_in(NpFlagEvent *e) {
     return has;
 }
 /* host/netplay_mobs.c, the game's thread, each for one join (session: hos_netplay_save_session's; another join's are dropped):
-   our id (0 in no lobby); our HERE, a whole list replacing the last; our events of another kind (a SAMPLE the newest of its
-   enemy, in the place its older one waited; STATE, REMOVE, DAMAGE in order) (1; 0 not taken: no room, another join); the
-   others' next event of our map (its sender, kind and entries: its count; 0 none, or the network's map is another) */
+   our id (0 in no lobby); our HERE, a whole list replacing the last; our GROUP, made with that HERE and the same (sent right
+   after it); our events of another kind (a SAMPLE the newest of its enemy, in the place its older one waited; STATE, REMOVE,
+   DAMAGE in order) (1; 0 not taken: no room, another join); the others' next event of our map (its sender, kind and entries:
+   its count; 0 none, or the network's map is another) */
 int hos_netplay_objs_self(void) { return InterlockedCompareExchange(&state, 0, 0) == HOS_NETPLAY_IN_LOBBY ? my_id : 0; }
 int hos_netplay_objs_here(int session, uint32_t scene, unsigned variant, uint8_t status, const NpObj *e, size_t n) {
     if (n > OBJ_HERE_MOST) n = OBJ_HERE_MOST;
@@ -1069,9 +1113,18 @@ int hos_netplay_objs_here(int session, uint32_t scene, unsigned variant, uint8_t
     ReleaseSRWLockExclusive(&objs_lock);
     return ok;
 }
+int hos_netplay_objs_group(int session, uint32_t scene, unsigned variant, const NpObjGroup *e, size_t n) {
+    if (n > OBJ_GROUP_MOST) n = OBJ_GROUP_MOST;
+    AcquireSRWLockExclusive(&objs_lock);
+    const int ok = session && session == objs_session && n;
+    if (ok) objs_group.due = 1, objs_group.scene = scene, objs_group.variant = (uint8_t)variant, objs_group.n = n,
+            memcpy(objs_group.e, e, n * sizeof *e);
+    ReleaseSRWLockExclusive(&objs_lock);
+    return ok;
+}
 int hos_netplay_objs_out(int session, unsigned kind, uint32_t scene, unsigned variant, const void *entries, size_t n) {
     const size_t es = np_obj_entry(kind);
-    if (!es || es > sizeof(((ObjOut *)0)->e) || kind == NP_EV_OBJ_HERE) return 0;
+    if (!es || es > sizeof(((ObjOut *)0)->e) || kind == NP_EV_OBJ_HERE || kind == NP_EV_OBJ_GROUP) return 0;
     AcquireSRWLockExclusive(&objs_lock);
     int ok = session && session == objs_session;
     for (size_t k = 0; ok && k < n; k++) {
@@ -1346,6 +1399,9 @@ int hos_netplay(int op, int field, char *text, int capacity) {
             ReleaseSRWLockShared(&lock);
         }
         break;
+    case HOS_NETPLAY_SEED:   /* ((Triforce) the Lobby's seed row: host/netplay_rando.c; its own state answered) */
+        return hos_np_rando_status(InterlockedCompareExchange(&state, 0, 0) == HOS_NETPLAY_IN_LOBBY, text, capacity);
+    case HOS_NETPLAY_SEED_GET: return hos_np_rando_restart(text, capacity);
     default: break;
     }
     return (int)InterlockedCompareExchange(&state, 0, 0);
