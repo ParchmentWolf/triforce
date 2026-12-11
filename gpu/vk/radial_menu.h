@@ -14,7 +14,7 @@ enum { RADIAL_MENU_N64 = 3, RADIAL_MENU_N64_COLS = 6, RADIAL_MENU_N64_ROWS = 4, 
 // (its Equipment page: radial_menu_open's slot 100 + its cell, three by four: the swords, the shields, the tunics, the Stone of
 // Agony and the boots; A puts a gear on, takes boots off, switches the Stone of Agony on or off)
 enum { RADIAL_MENU_N64_GEAR_COLS = 3, RADIAL_MENU_N64_GEAR = 12 };
-// ((Triforce VR) with want: the hand controllers play now, not a gamepad (their grips' icons for ZL and ZR: radial_menu_hands)
+// ((Triforce) with want: another input (hand controllers) plays now, not a gamepad (their grips' icons for ZL and ZR: radial_menu_hands)
 enum { RADIAL_MENU_HANDS = 0x100 };
 
 // A texture of the game's files: its BNTX archive in the RomFS and its name in it; gray: drawn without colour (a gear Link's
@@ -57,7 +57,7 @@ int radial_menu_child(void);                            // Link is a child now (
 // for both (-32767..32767, y up: the left thumb stays free for the D-pad). Meanwhile the game gets the held L or R alone (its
 // sequence keeps the bar open and the game paused): no stick or other button. 1 while one is open.
 int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int want);
-int radial_menu_hands(void);                  // ((Triforce VR) the last pad read's RADIAL_MENU_HANDS: the grips' icons, not ZL and ZR
+int radial_menu_hands(void);                  // ((Triforce) the last pad read's RADIAL_MENU_HANDS: the grips' icons, not ZL and ZR
 int menu_radial_menus(void);                  // the Item menu overlay row is Radial Menu (vk_menu.cpp)
 int menu_item_overlay(void);                  // the Item menu overlay row: 0 the game's item bar, 1 Radial Menu, 2 N64 (vk_menu.cpp)
 int radial_menu_n64_cell(int cell, RadialMenuSlot *out);   // the N64 item menu's cell: 1 when it holds something owned, and what it shows
@@ -98,6 +98,9 @@ int radial_menu_navi_advice_now(void);         // ((Triforce) as last told: the 
 // play): the D-pad's (dx, dy) and the ZR item's (rx, ry); and as last told (out: those four), for the D-pad's items and the C
 // buttons (vk_menu.cpp hud_map). 0 until told: the HUD's 16:9 places
 void radial_menu_hud_moves(float dx, float dy, float rx, float ry);
+/* the host's pad read, each time: the guest memory the game may be read from (the heap's range, the program image's), and
+   whether Link's update runs */
+void radial_menu_game_state(uint64_t heap_lo, uint64_t heap_hi, uint64_t image_lo, uint64_t image_hi, int link_updating);
 void radial_menu_hud_moves_now(float out[4]);
 // The pause menu's page shown now (host/radial_menu_game.c: 1 Equipment, 2 Items, 3 Collection; -1 none or another): on those the D-pad's
 // items show (vk_menu.cpp), and a D-pad press puts the item the cursor is on (its item name, the game's: "Item_DekuStick")

@@ -31,7 +31,8 @@ static void ocarina_keys_normal(int n64, int chosen) {
     static uint64_t at;
     if (now_ns() - at < 500000000ull) return;
     at = now_ns();
-    const uint64_t e = oot_data_entry((const uint8_t *)GP(0), 6, 0x38, oot_data_hash("OptionData.OcarinaKeyAssign"));
+    const OotDataMem m = oot_data_host_mem();
+    const uint64_t e = oot_data_entry(&m, 6, 0x38, oot_data_hash("OptionData.OcarinaKeyAssign"));
     uint32_t v = 0;
     if (!e || !oot_game_rd(e + 0x1c, &v, 4)) return;
     const uint32_t normal = oot_data_hash("Game");
@@ -130,7 +131,7 @@ static void ocarina_notes(uint64_t *buttons, int32_t stick[4], int hands) {
 }
 void oot_pad_read(uint64_t *buttons, int32_t stick[4], int hands) { ocarina_notes(buttons, stick, hands); }
 
-/* ---- strafing as with ZL (host/oot_shield_button.c, host/radial_menu_game.c, VR's first person): the strafe and move tests
+/* ---- strafing as with ZL (host/oot_shield_button.c, host/radial_menu_game.c, first person): the strafe and move tests
    and the side hops as with ZL held, for 100 ms from the last oot_strafe ---- */
 static volatile uint64_t strafe_at;
 void oot_strafe(void) { strafe_at = now_ns(); }

@@ -1,4 +1,4 @@
-// (Triforce VR) romfs/Mals/<language>.Product.110.sarc.zs: a SARC of MSBT files (LBL1 labels, TXT2 UTF-8 texts)
+// (Triforce) romfs/Mals/<language>.Product.110.sarc.zs: a SARC of MSBT files (LBL1 labels, TXT2 UTF-8 texts)
 #pragma once
 
 #include <cstdint>

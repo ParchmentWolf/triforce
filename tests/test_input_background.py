@@ -124,7 +124,7 @@ static int player_stamps;   /* (the input the game menus' cursor hides by: the "
 static void player_used(void) { player_stamps++; }
 void hos_amiibo_poll(void) {}
 int hos_oot_mods_down(void) { return 0; }   /* ((Triforce) host/oot_menu.c: no game list's last button has the cursor here) */
-void oot_pad_read(uint64_t *buttons, int32_t stick[4], int hands) { (void)buttons; (void)stick; (void)hands; }   /* ((Triforce VR) host/vr_game.c: no headset here) */
+void oot_pad_read(uint64_t *buttons, int32_t stick[4], int hands) { (void)buttons; (void)stick; (void)hands; }   /* ((Triforce) host/oot_pad.c: none here) */
 static void device_used(int device) { (void)device; }   /* ((Triforce) the device used last, for the button prompts: not looked at */
 static void mods_input(uint64_t *buttons, int32_t stick[4]) { (void)buttons, (void)stick; }   /* (and no Mods entry's input) */
 int hos_bench_input_only(void) { return 0; }   /* ((Triforce) host/hos_bench.c: benchmark mode off */

@@ -1,6 +1,6 @@
 # LayoutMsg/SystemOption_00.msbt
-# Every language, on the screen and in VR (vr_build.py build_all). Under each label: [New] the text of a label the game has
-# none of (made), or [Add] a line under the game's own text. Icons as in edits/.
+# Every language (text_tweak.py). Under each label: [New] the text of a label the game has none of (made), or [Add] a line
+# under the game's own text.
 
 === OcarinaKeyAssign_02 ===
 [New]
@@ -9,4 +9,3 @@ N64
 === OcarinaKeyAssign_Caption ===
 [Add]
 N64 (one-handed): [RS][A]
-

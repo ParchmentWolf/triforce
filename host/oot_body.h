@@ -12,7 +12,7 @@
 
 /* ---- the game's memory, and calls into its code ---- */
 static inline int plausible(uint64_t a, uint64_t n) {
-    /* ((Triforce VR) no wrap-around in either: a pointer of -1 (a thing half made, as at an age switch) passed the image's test) */
+    /* ((Triforce) no wrap-around in either: a pointer of -1 (a thing half made, as at an age switch) passed the image's test) */
     return (a >= HOS_HEAP_BASE && a + n > a && a + n <= (uint64_t)HOS_SPACE_END) || (a >= hos_image_base && a + n > a && a + n <= hos_image_end);
 }
 static inline float ld_f(Ctx *c, uint64_t a) {
