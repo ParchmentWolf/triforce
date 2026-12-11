@@ -19,7 +19,9 @@
      some 25 m or more from Link, 7 to 11 going); its place +0x31c and rotation's rows +0x328 (48 bytes), moved by the game's
      own setter 0x804e6580 (its vtable slot 0x218: (actor, 0); it marks bit 23 of +0x4a8 and hands the place to the physics; a
      plain write is undone within a frame); its placement's hash at [+0x3d8] + 0x88 (the map's Banc instance, the same in
-     every game; ~0 one the game made itself, not shared); components [+0x270]: its BSA +0xb0 (the brain skip bit 0 of its
+     every game; ~0 one the game made itself, not shared), its key, but a twin's (the same enemy placed twice or more at the
+     same spot, one made at a time by the map's own logic: host/netplay_mob_twins.h) is its group's, so two games that made
+     different twins of one enemy share it; components [+0x270]: its BSA +0xb0 (the brain skip bit 0 of its
      u16 +0xc4: nx2/oot_enemies.py's hold, host/netplay_mobs_hooks.c), its Life +0x2b8 (life [+0x1c10] + 8, s32, its most
      [+0x1c18] + 8; the hit record it is to take at +0x240, 38 words: its present word +0x24c, its attack header at +0x1f8, the
      amount at +0x224; the copy its step keeps of the record it took last at +0x1b20, 34 words), its AS +0x40 (the controller
@@ -64,12 +66,18 @@
    the games made it alike.
    A killing replay its game refuses (a Deku Baba still in the ground, its Life step not running while no Link is near:
    Squadala's lane NEXT5b) leaves the copy to the delete 3 s on, with no death of its own.
+   A boss's or a part's copy (the bosses on) is held by its own Life step: each frame its Life component ([+0x270] + 0x2b8)
+   goes to host/netplay_mobs_hooks.c's table (npm_lives: held, or let die once its owner's died), the hooks S, P and R of
+   nx2/oot_enemies.py read it, and each step what S cut off a hit of ours goes to the rules as ours (npm_life_cut). A copy's
+   own stun, read on its slot 0 before the owner's animation is put back each frame, is left on it and said to its owner
+   (npm_own_anim).
    Not yet: see host/netplay_mobs_sync.c (made enemies, the rolled Stalchild, packs, the bosses' minions, verbs, cutscenes and
-   heart, drops, shots, the kill gate, difficulty, the brain path, stuns, the Life step's hooks: nx2/oot_enemies.py has the
-   hold and the delete alone). */
+   heart, drops, shots, the kill gate, difficulty, the brain path, a hit given through the Life step when its replay is
+   refused). */
 #include "hos.h"
 #include "netplay_proto.h"
 #include "netplay_mobs_sync.h"
+#include "netplay_mob_twins.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,6 +99,10 @@ uint32_t hos_netplay_mobs_held_seen(void);
 uint32_t hos_netplay_mobs_hold_any(uint64_t *last, size_t cap);
 void hos_netplay_mobs_watch(int on);
 size_t hos_netplay_mobs_deletes(uint64_t *out, size_t cap);
+void hos_netplay_mobs_life_set(const uint64_t *lives, const uint8_t *die, size_t n);
+int32_t hos_netplay_mobs_life_cut(uint64_t life);
+void hos_netplay_mobs_life_forget(void);
+void hos_netplay_mobs_life_counts(uint32_t out[7]);
 
 #define MANAGER_AT 0x84eb1888ULL
 #define LISTS 0x118
@@ -240,9 +252,20 @@ static int enemy(uint64_t actor, char *out_name, size_t cap) {
         if (!strcmp(out_name, not_shared[k])) return 0;
     return 1;
 }
+/* (a twin placement's hash to its group's key, the group's smallest hash: host/netplay_mob_twins.h, ascending; else itself) */
+static uint64_t twin_key(uint64_t h) {
+    size_t lo = 0, hi = sizeof mob_twins / sizeof *mob_twins;
+    while (lo < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        if (mob_twins[mid].hash == h) return mob_twins[mid].key;
+        if (mob_twins[mid].hash < h) lo = mid + 1;
+        else hi = mid;
+    }
+    return h;
+}
 static uint64_t hash_of(uint64_t actor) {
-    const uint64_t p = ld64(actor + 0x3d8);
-    return p ? ld64(p + 0x88) : 0;
+    const uint64_t p = ld64(actor + 0x3d8), h = p ? ld64(p + 0x88) : 0;
+    return h && h != ~0ULL ? twin_key(h) : h;
 }
 static uint64_t component(uint64_t actor, uint64_t at) {
     const uint64_t comps = ld64(actor + 0x270);
@@ -344,12 +367,14 @@ static void put_pose(Ctx *c, const NpmShow *w) {
     call(c, SET_MATRIX_FN, w->actor, 0);
 }
 
-/* the owner's slot 0 put on a copy when it shows another, started at the owner's frame near its start */
-static int put_play(Ctx *c, const NpmShow *w) {
+/* the owner's slot 0 put on a copy when it shows another, started at the owner's frame near its start; the copy's own slot 0 told
+   to the rules each frame first (npm_own_anim: a stun it began on its own, said to its owner; a boss's shown a moment) */
+static int put_play(Ctx *c, const NpmShow *w, int64_t now) {
     const uint64_t ctl = as_ctl(w->actor), slot = ctl ? slot0(ctl) : 0;
     char now_name[NPM_NAME];
-    if (!slot || !w->anim[0]) return 0;
+    if (!slot) return 0;
     slot_name(slot, now_name, sizeof now_name);
+    if (npm_own_anim(&sync, w->key, now_name, now) || !w->anim[0]) return 0;   /* (its own stun, or no animation of its owner's) */
     if (!strcmp(now_name, w->anim)) return 0;   /* (it plays it already) */
     const uint64_t text = cell(w->anim), req = block + B_PLAY;
     if (!text) return 0;
@@ -535,6 +560,23 @@ static void made_walked(void) {   /* (a whole walk's end: one missed NPM_MISSED 
 
 /* host/netplay_puppet.c, the game's thread, once a frame while Link is in a steady map (event: one plays; map: when that map
    began; scene and variant: its place's np_scene_id, the map's np_place) */
+/* the bosses' copies' Life components as last published to the Life step's hooks (host/netplay_mobs_hooks.c), with their keys */
+static uint64_t lives[NPM_HELD_MOST], life_keys[NPM_HELD_MOST];
+static uint8_t life_die[NPM_HELD_MOST];
+static int n_lives;
+static void lives_publish(void) {
+    NpmActor a[NPM_HELD_MOST];
+    uint8_t die[NPM_HELD_MOST];
+    const int n = npm_lives(&sync, a, die, NPM_HELD_MOST);
+    n_lives = 0;
+    for (int i = 0; i < n; i++) {
+        const uint64_t life = is_enemy(a[i].actor, a[i].key, 1) ? component(a[i].actor, 0x2b8) : 0;
+        if (!life) continue;
+        lives[n_lives] = life, life_keys[n_lives] = a[i].key, life_die[n_lives] = die[i], n_lives++;
+    }
+    hos_netplay_mobs_life_set(lives, life_die, (size_t)n_lives);
+}
+
 void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsigned variant) {
     static int checked, share, probe, hold_mode = 0;
     if (!checked) {
@@ -563,6 +605,7 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
         const int n = npm_release_all(&sync, let, NPM_MOST);
         if (map == map_was) release(let, n);   /* (the same map: its copies let go; another map's actors went with it) */
         hos_netplay_mobs_hold_set(NULL, 0, ~0u, 0);
+        hos_netplay_mobs_life_forget(), n_lives = 0;
         npm_reset(&sync, scene, variant, (uint8_t)self), sync.verbose = probe;
         sync.bosses = bosses;
         if (map != map_was) n_probed = 0, walks = dropped = 0, n_made = n_made_order = 0;
@@ -581,7 +624,10 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
     static size_t n_held;
     static uint32_t hold_and = ~0u, hold_or;
     if (paused) {   /* (nothing in the pause menu but the copies kept held) */
-        if (session) hos_netplay_mobs_hold_set(held, n_held, hold_and, hold_or);
+        if (session) {
+            hos_netplay_mobs_hold_set(held, n_held, hold_and, hold_or);
+            hos_netplay_mobs_life_set(lives, life_die, (size_t)n_lives);
+        }
         if (!session || now < next_step) return;
     }
     if (session) {   /* (the deletes the game asked for, and the network's events of this map) */
@@ -673,6 +719,10 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
             uint8_t status = (uint8_t)((paused ? NP_PLAYER_PAUSED : 0) | (event ? NP_PLAYER_EVENT : 0));
             const uint64_t lv = !paused && link ? life_value(link, 0x1c10) : 0;
             if (lv && (int32_t)ld32(lv) <= 0) status |= NP_PLAYER_DEAD;
+            for (int i = 0; i < n_lives; i++) {   /* (what hook S cut off our hits on a boss's copy: ours, to its owner) */
+                const int32_t cut = hos_netplay_mobs_life_cut(lives[i]);
+                if (cut > 0) npm_life_cut(&sync, life_keys[i], cut, now);
+            }
             npm_tick(&sync, now, status, act, &out);
             if (out.here) hos_netplay_objs_here(session, scene, variant, out.status, out.here_e, (size_t)out.n_here);
             if (out.n_group) hos_netplay_objs_group(session, scene, variant, out.group_e, (size_t)out.n_group);   /* (after its HERE) */
@@ -695,7 +745,7 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
             if (!is_enemy(w->actor, w->key, 0)) continue;
             if (!event) {
                 put_pose(c, w);
-                if (plays && put_play(c, w)) plays--, plays_put++;
+                if (plays && put_play(c, w, now)) plays--, plays_put++;
             }
             const uint64_t bsa = component(w->actor, 0xb0);
             if (n_held < NPM_HELD_MOST && bsa && ok(bsa + 0xc4, 2)) held[n_held++] = bsa;
@@ -703,6 +753,7 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
         hold_and = hold_mode == 2 ? ~1u : ~0u, hold_or = hold_mode == 1 ? 1u : 0u;
         if (hold_mode != 1 && hold_mode != 2) n_held = 0;
         hos_netplay_mobs_hold_set(held, n_held, hold_and, hold_or);
+        lives_publish();
     }
     char notes[NPM_NOTES][NPM_NOTE];
     const int nn = npm_take_notes(&sync, notes, NPM_NOTES);
@@ -735,9 +786,17 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
         }
         off_sum = off_max = 0.0f, off_n = 0, plays_put = 0;
         if (session)
-            hos_log("netplay: enemies: sent %u samples, %u states, %u deaths, %u hits; %u hits given us; %u replays, %u raises, %u kills, "
-                    "%u deletes, %u takeovers, %u late dropped, %u HERE; %u events found no room", sync.counts.samples, sync.counts.states,
-                    sync.counts.removes, sync.counts.damages, sync.counts.damages_in, sync.counts.replays, sync.counts.raises,
-                    sync.counts.kills, sync.counts.deletes, sync.counts.takeovers, sync.counts.stale, sync.counts.heres, hos_netplay_objs_lost());
+            hos_log("netplay: enemies: sent %u samples, %u states, %u deaths, %u hits (%u stuns, %u cut by the Life step); %u hits given us; "
+                    "%u replays, %u raises, %u kills, %u deletes, %u takeovers, %u late dropped, %u HERE; %u events found no room",
+                    sync.counts.samples, sync.counts.states, sync.counts.removes, sync.counts.damages, sync.counts.stuns, sync.counts.cuts,
+                    sync.counts.damages_in, sync.counts.replays, sync.counts.raises, sync.counts.kills, sync.counts.deletes,
+                    sync.counts.takeovers, sync.counts.stale, sync.counts.heres, hos_netplay_objs_lost());
+        if (session && bosses) {
+            uint32_t lc[7];
+            hos_netplay_mobs_life_counts(lc);
+            hos_log("netplay: enemies: the Life step's hooks: %u steps seen; %d copies' Lives held now; %u held at 1, %u killed and %u "
+                    "finished as their owner's died, %u past their stops, %u revives skipped (%u again)", lc[0], n_lives, lc[1], lc[2],
+                    lc[3], lc[4], lc[5], lc[6]);
+        }
     }
 }

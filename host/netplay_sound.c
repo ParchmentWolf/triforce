@@ -7,17 +7,25 @@
      effects the game's code plays, from any of its threads (nx2/oot_patches.py hooks its head: hos_netplay_sound_emit). One on
      our Link's own sound (SLink) user ([[[link + 0x270] + 0x68] + 0x78]), or on the game's "Ocarina" user (its resource's name
      [[user + 0x58] + 0x10]: the notes are played there, not on Link's), is kept by its asset's name ([[x1]], a char *); never
-     one this file starts itself. And each frame, the events our Link's user runs (a list at user + 0x28): one not there the
+     one this file starts itself. So is one on the sound user of a piece in our Link's hand slots (his EquipmentUser's slots 0
+     to 7: host/netplay_puppet.c hos_netplay_hand_piece), with its slot (NP_SOUND_PIECE): what the game plays on the piece
+     itself, not on Link (the lab, 12-10, every item used beside another game: the Deku Stick's and the Megaton Hammer's swing
+     AttackSwing, the Slingshot's and the Bow's Draw/Charge and Release1, the Hookshot's HookAim, ShotStart and chain loops).
+     And each frame, the events our Link's user runs (a list at user + 0x28): one not there the
      frame before is a sound started, by its asset's name: the animation's own sound events (a roll, a sword swing, his voice)
      start through xlink2's trigger path and never reach searchAndEmit (the lab, 12-08).
    - Sent: each name once in 80 ms, at most 20 a second (NP_EV_SOUND: NpObjs, then NpSound).
    - Played: on the sender's puppet's own sound user, by the game's own search (main+0x43db00: the user's asset accessor
-     [[user + 0x58] + 0x18], &asset, the name) and emit; an Ocarina note (NP_SOUND_OCARINA) the puppet's user has not, on our
+     [[user + 0x58] + 0x18], &asset, the name) and emit; a piece's (NP_SOUND_PIECE) on the piece in the same hand slot of the
+     puppet (NetPlay makes what its player takes out: host/netplay_puppet.c apply_hands), none when it holds none there; an
+     Ocarina note (NP_SOUND_OCARINA) the puppet's user has not, on our
      game's "Ocarina" user (learned from our own notes, or before we play one found by the Ocarina module: Squadala's way).
      Not a name the puppet sounds itself (its animation's footsteps: learned from what its own user
      starts), nor one its user plays already. A name a user has not is not looked for again. Each sound started is stopped
      after 3 s (main+0x7cc120, &handle: a held loop's end is not sent), or sooner when its slot is wanted; a stale handle is
      left alone by the game. Received sounds wait for the frame's head (the game's thread); none while paused.
+     - Never sent nor played: the player's own system sounds (own_only: the low-health beep HeartAlert, the hearts', the Lens
+       of Truth's), which only that player hears in the solo game (Squadala's OwnOnly).
    HOS_NETPLAY_SOUNDS=0 keeps them (shared unless so); HOS_NETPLAY_SOUND_PROBE=1 logs each name's first catch and play, each
    name a puppet's user has not, what the puppets' own users emit (their animations' sounds), and a count every 10 s; =2 also
    every user and asset name pair the game starts, each once (where a sound is started), and the Ocarina modules the lookup
@@ -31,6 +39,7 @@
 int oot_paused(void);                         /* host/radial_menu_game.c */
 uint64_t oot_link_actor(void);                /* host/vr_game.c */
 uint64_t hos_netplay_puppet_actor(int id);    /* host/netplay_puppet.c */
+uint64_t hos_netplay_hand_piece(uint64_t actor, int k);
 int hos_netplay_save_session(void);           /* host/netplay.c */
 int hos_netplay_objs_self(void);
 int hos_netplay_sounds_out(int session, uint32_t scene, unsigned variant, const NpSound *e, size_t n);
@@ -194,6 +203,8 @@ static size_t asset_name(uint64_t p, char *out) {
 static volatile int share_on, probe_on;
 static volatile uint64_t watch_user, ocarina_user;   /* (our Link's sound user, set each frame; the game's "Ocarina" user, learned) */
 static volatile uint64_t puppet_users[PLAYERS];      /* (the probe's: each puppet's sound user) */
+#define HAND_SLOTS 8
+static volatile uint64_t piece_users[HAND_SLOTS];    /* (the sound users of the pieces our Link has in his hand slots, each frame) */
 static volatile int replaying;                       /* (an emit of ours on a puppet or the Ocarina user: not caught) */
 static struct {
     volatile uint32_t seq;   /* (the slot's write count + 1 once written) */
@@ -230,7 +241,19 @@ static void own_learn(int id, const char *name) {
     }
 }
 /* a name of ours into the ring (the hook's, any thread; the event watch's, the game's) */
+/* (the player's own system sounds, which only that player hears in the solo game: the low-health beep HeartAlert (the game's
+   heart check starts it on our Link's own sound user by name; in the lab, 12-10, another game played it on his puppet),
+   the hearts' gain and loss, the Lens of Truth's. Never sent, never played on a puppet (a build before this still sends them).
+   Squadala's list: lichii/hook/coop_link_sound.cpp OwnOnly, its tracker row 163) */
+static const char *const own_only[] = {"HeartAlert", "HeartRecover", "HeartReduce", "GlassTruth_On", "GlassTruth_Off",
+                                       "GlassTruth_MP_On", "GlassTruth_MP_Off", "GlassTruth_MP_Off_Equip", "GlassTruth_MP_Off_UnEquip"};
+static int is_own_only(const char *name) {
+    for (size_t i = 0; i < sizeof own_only / sizeof *own_only; i++)
+        if (!strcmp(name, own_only[i])) return 1;
+    return 0;
+}
 static void catch_name(const char *name, uint8_t flags) {
+    if (is_own_only(name)) return;
     const uint32_t w = __atomic_fetch_add(&caught_w, 1, __ATOMIC_ACQ_REL);
     const uint32_t at = w % CAUGHT_MOST;
     caught[at].flags = flags;
@@ -252,6 +275,14 @@ void hos_netplay_sound_emit(Ctx *c) {
             hos_log("netplay: sounds: the game plays its notes on user %#llx (ours was %#llx)", (unsigned long long)user, (unsigned long long)was);
         flags = NP_SOUND_OCARINA;
     } else {
+        int piece = -1;   /* (a piece in our Link's hand: the Deku Stick's swing, the hammer's, the Slingshot's pull and shot) */
+        for (int k = 0; k < HAND_SLOTS && piece < 0; k++)
+            if (user == __atomic_load_n(&piece_users[k], __ATOMIC_RELAXED)) piece = k;
+        if (piece >= 0) {
+            char name[NP_SOUND_NAME_MOST + 1];
+            if (asset_name(ld64(ld64(c->x[1])), name)) catch_name(name, NP_SOUND_PIECE_OF(piece));
+            return;
+        }
         for (int id = 1; id < PLAYERS; id++)   /* (a puppet's own: the names its animation sounds itself, learned) */
             if (user == __atomic_load_n(&puppet_users[id], __ATOMIC_RELAXED)) {
                 char own[NP_SOUND_NAME_MOST + 1];
@@ -319,7 +350,7 @@ static struct {
 static int recent_at;
 static double tokens = RATE_MOST;
 static int64_t tokens_at;
-static unsigned caught_n, sent_n, same_n, rate_n, lost_n, heard_n, played_n, missing_n, nopuppet_n, killed_n, own_skip_n, busy_n;
+static unsigned caught_n, sent_n, same_n, rate_n, lost_n, heard_n, played_n, missing_n, nopuppet_n, killed_n, own_skip_n, busy_n, nopiece_n;
 static char seen[SEEN_MOST][NP_SOUND_NAME_MOST + 1];
 static int n_seen;
 
@@ -428,21 +459,31 @@ static void play(Ctx *c, uint8_t sender, const NpSound *e, int64_t now, int prob
     memcpy(name, e->name, e->len), name[e->len] = 0;
     for (size_t i = 0; i < e->len; i++)
         if (!((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= 'A' && name[i] <= 'Z') || (name[i] >= '0' && name[i] <= '9') || name[i] == '_')) return;
+    if (is_own_only(name)) return;   /* (another player's own system sound: his alone) */
     heard_n++;
     const uint64_t puppet = hos_netplay_puppet_actor(sender), user = sound_user(puppet);
     if (!user) {
         nopuppet_n++;
         return;
     }
-    if (sender < PLAYERS && own_has(sender, name_hash(name))) {   /* (its own animation sounds it: not twice) */
+    const int piece = (e->flags & NP_SOUND_PIECE) ? (int)NP_SOUND_SLOT(e->flags) : -1;
+    uint64_t target = user;
+    if (piece >= 0) {   /* (a piece's own sound: on the piece in that hand slot of the puppet, which its player holds there) */
+        target = sound_user(hos_netplay_hand_piece(puppet, piece));
+        if (!target) {
+            nopiece_n++;
+            if (probe && first("no piece", name)) hos_log("netplay: sounds: player %u's '%s' is its piece's (hand slot %d): its puppet holds none there", sender, name, piece);
+            return;
+        }
+    } else if (sender < PLAYERS && own_has(sender, name_hash(name))) {   /* (its own animation sounds it: not twice) */
         own_skip_n++;
         return;
     }
-    if (user_plays(user, name)) {
+    if (user_plays(target, name)) {
         busy_n++;
         return;
     }
-    uint64_t target = user, asset = asset_of(c, user, name);
+    uint64_t asset = asset_of(c, target, name);
     uint64_t oc = __atomic_load_n(&ocarina_user, __ATOMIC_RELAXED);
     static int64_t looked_at;
     if (!asset && (e->flags & NP_SOUND_OCARINA) && !oc && (!looked_at || now - looked_at >= OCARINA_LOOK_NS)) {
@@ -457,8 +498,8 @@ static void play(Ctx *c, uint8_t sender, const NpSound *e, int64_t now, int prob
         missing_n++;
         if (probe && first("missing", name)) {
             char un[32];
-            user_name(user, un, sizeof un);
-            hos_log("netplay: sounds: '%s' is not in player %u's puppet's sound user ('%s')%s", name, sender, un,
+            user_name(target, un, sizeof un);
+            hos_log("netplay: sounds: '%s' is not in player %u's puppet's %s ('%s')%s", name, sender, piece >= 0 ? "piece's sound user" : "sound user", un,
                     (e->flags & NP_SOUND_OCARINA) ? (oc ? " nor in our Ocarina user" : "; our Ocarina user not known yet") : "");
         }
         return;
@@ -484,7 +525,8 @@ static void play(Ctx *c, uint8_t sender, const NpSound *e, int64_t now, int prob
     if (probe && first("played", name)) {
         char un[32];
         user_name(target, un, sizeof un);
-        hos_log("netplay: sounds: player %u's '%s' played on %s ('%s')", sender, name, target == user ? "its puppet" : "our Ocarina user", un);
+        hos_log("netplay: sounds: player %u's '%s' played on %s ('%s')", sender, name,
+                piece >= 0 ? "its puppet's piece" : target == user ? "its puppet" : "our Ocarina user", un);
     }
 }
 
@@ -507,7 +549,12 @@ static void send_caught(int session, int self, uint32_t scene, unsigned variant,
         memcpy(name, caught[at].name, sizeof name);
         const uint8_t flags = caught[at].flags;
         caught_n++;
-        if (probe && first("caught", name)) hos_log("netplay: sounds: ours '%s'%s caught", name, flags & NP_SOUND_OCARINA ? " (an Ocarina note)" : "");
+        if (probe && first("caught", name)) {
+            char what[40] = "";
+            if (flags & NP_SOUND_OCARINA) snprintf(what, sizeof what, " (an Ocarina note)");
+            else if (flags & NP_SOUND_PIECE) snprintf(what, sizeof what, " (hand slot %d's piece)", (int)NP_SOUND_SLOT(flags));
+            hos_log("netplay: sounds: ours '%s'%s caught", name, what);
+        }
         int again = 0;
         for (int i = 0; i < 16 && !again; i++) again = recent[i].at && now - recent[i].at < SAME_NS && !strcmp(recent[i].name, name);
         if (again) {
@@ -547,6 +594,10 @@ void hos_netplay_sound_frame(Ctx *c, int event, int64_t map, uint32_t scene, uns
     ran_at = now;
     const uint64_t our_user = sound_user(oot_link_actor());
     __atomic_store_n(&watch_user, our_user, __ATOMIC_RELAXED);
+    for (int k = 0; k < HAND_SLOTS; k++) {   /* (the pieces in our Link's hands: their own sounds are ours too) */
+        const uint64_t pu = sound_user(hos_netplay_hand_piece(oot_link_actor(), k));
+        __atomic_store_n(&piece_users[k], pu != our_user ? pu : 0, __ATOMIC_RELAXED);
+    }
     const uint64_t oc = __atomic_load_n(&ocarina_user, __ATOMIC_RELAXED);
     if (oc && !is_ocarina_user(oc)) __atomic_store_n(&ocarina_user, 0, __ATOMIC_RELAXED);   /* (gone: learned again) */
     static int64_t map_was = -1;
@@ -581,8 +632,8 @@ void hos_netplay_sound_frame(Ctx *c, int event, int64_t map, uint32_t scene, uns
         for (int id = 1; id < PLAYERS; id++) own += __atomic_load_n(&own_emits[id], __ATOMIC_RELAXED);
         hos_log("netplay: sounds: %u of ours caught (%u by their events), %u sent (%u the same sound again, %u over the rate, %u lost); "
                 "%u heard, %u played, %u not in the user, %u its puppet sounds itself, %u already playing, %u with no puppet, "
-                "%u stopped; %u puppets' own sounds learned; our Ocarina user %s",
+                "%u with no piece in that hand, %u stopped; %u puppets' own sounds learned; our Ocarina user %s",
                 caught_n, watched_n, sent_n, same_n, rate_n, lost_n, heard_n, played_n, missing_n, own_skip_n, busy_n, nopuppet_n,
-                killed_n, own, oc ? "known" : "not known yet");
+                nopiece_n, killed_n, own, oc ? "known" : "not known yet");
     }
 }
