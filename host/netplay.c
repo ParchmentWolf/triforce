@@ -238,6 +238,44 @@ static struct {
     NpSpawn e[NP_SPAWNS_EVENT_MOST];
 } spawns_in[SPAWN_IN_SLOTS];
 static unsigned spawns_in_r, spawns_in_w;
+/* a boss's verbs (NP_EV_BOSS_VERB, host/netplay_mobs.c, step 2 of the boss plan), as the spawns: ours waiting for the network's
+   tick, each with its map, in order; the others' of our map, an event a slot */
+#define VERB_OUT 256
+#define VERB_IN_SLOTS 32
+static struct {
+    uint32_t scene;
+    uint8_t variant;
+    NpBossVerb e;
+} verbs_out[VERB_OUT];
+static unsigned verbs_out_r, verbs_out_w;
+static struct {
+    uint8_t sender;
+    uint16_t count;
+    NpBossVerb e[NP_BOSS_VERBS_EVENT_MOST];
+} verbs_in[VERB_IN_SLOTS];
+static unsigned verbs_in_r, verbs_in_w;
+/* a boss's hatchlings (NP_EV_MINION_HATCH, host/netplay_mobs.c), as the verbs: ours waiting for the network's tick, the others' of our
+   map, an event a slot */
+#define HATCH_OUT 32
+#define HATCH_IN_SLOTS 16
+static struct {
+    uint32_t scene;
+    uint8_t variant;
+    NpHatch e;
+} hatch_out[HATCH_OUT];
+static unsigned hatch_out_r, hatch_out_w;
+static struct {
+    uint8_t sender;
+    uint16_t count;
+    NpHatch e[NP_HATCH_EVENT_MOST];
+} hatch_in[HATCH_IN_SLOTS];
+static unsigned hatch_in_r, hatch_in_w;
+/* the lobby's play (NP_EV_LOBBY_PLAY): ours as we made the lobby (the NetPlay tab's scaling rows), the lobby's as last heard; said every
+   3 s by its maker, and by a player holding it once nothing was heard for 6 s (and half a second more each player id, so one
+   speaks), so a player who joins after its maker left has it too. Under save_lock */
+static NpLobbyPlay play_now;
+static int play_have, play_making, play_maker;
+static int64_t play_heard_at, play_said_at;
 
 static void set_status(int st, const char *fmt, ...) {
     char line[sizeof status];
@@ -429,6 +467,7 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
         AcquireSRWLockExclusive(&peers_lock), memset(peers, 0, sizeof peers), ReleaseSRWLockExclusive(&peers_lock);
         AcquireSRWLockExclusive(&save_lock), save_out_n = save_in_n = 0, save_session++, save_lost = 0;
         save_ask = save_seeded = save_state = rules_have = 0;
+        play_maker = play_making, play_making = 0, play_have = play_maker, play_heard_at = play_said_at = 0;   /* (ours when we made it) */
         flags_out_r = flags_out_w, flags_in_r = flags_in_w;
         const int joined = save_session;
         ReleaseSRWLockExclusive(&save_lock);
@@ -438,6 +477,8 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
         shots_out_r = shots_out_w, shots_in_r = shots_in_w, breaks_out_r = breaks_out_w, breaks_in_r = breaks_in_w;
         sounds_out_r = sounds_out_w, sounds_in_r = sounds_in_w;
         spawns_out_r = spawns_out_w, spawns_in_r = spawns_in_w;
+        verbs_out_r = verbs_out_w, verbs_in_r = verbs_in_w;
+        hatch_out_r = hatch_out_w, hatch_in_r = hatch_in_w;
         ReleaseSRWLockExclusive(&objs_lock);
         hos_np_rando_joined();   /* (the lobby's seed: this join's, told after its rules) */
         memcpy(lobby_now, p, NP_NAME), lobby_now[NP_NAME] = 0;
@@ -556,6 +597,15 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
         if (rx_option(HOS_OPT_NP_FRIENDLY_FIRE, hos_ini_option("np_friendly_fire", 0)) == 1) r.sync |= NP_RULE_FRIENDLY_FIRE;
         r.sync |= (uint16_t)((rx_option(HOS_OPT_NP_SCALING, hos_ini_option("np_scaling", 0)) & 3) << NP_RULE_SCALING_SHIFT);
         memcpy(create, conn.join, NP_NAME), memcpy(create + NP_NAME, conn.verifier, 32), memcpy(create + NP_NAME + 32, &r, sizeof r);
+        {   /* (the lobby's play we make it with, said by us once in it) */
+            static const struct { unsigned id; const char *key; } rows[6] = {{HOS_OPT_NP_SCALING, "np_scaling"},
+                {HOS_OPT_NP_ENEMY_DAMAGE, "np_enemy_damage"}, {HOS_OPT_NP_ENEMY_SPEED, "np_enemy_speed"}, {HOS_OPT_NP_BOSS_HP, "np_boss_hp"},
+                {HOS_OPT_NP_BOSS_DAMAGE, "np_boss_damage"}, {HOS_OPT_NP_BOSS_SPEED, "np_boss_speed"}};
+            NpLobbyPlay mine;
+            memset(&mine, 0, sizeof mine), mine.version = 1;
+            for (int k = 0; k < 6; k++) mine.scaling[k] = (uint8_t)(rx_option(rows[k].id, hos_ini_option(rows[k].key, 0)) & 3);
+            AcquireSRWLockExclusive(&save_lock), play_now = mine, play_making = 1, ReleaseSRWLockExclusive(&save_lock);
+        }
         set_status(HOS_NETPLAY_CONNECTING, "Making lobby '%.*s'...", NP_NAME, (const char *)conn.join);
         return send_frame(conn.fd, NP_CREATE, create, sizeof create);
     }
@@ -583,7 +633,22 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
         if (n == 4) audience = (uint32_t)(p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24), lobby_line();
         return 1;
     case NP_EVENT:
-        if (n == 3 + sizeof(NpFlagEvent) && (p[1] | p[2] << 8) == NP_EV_FLAG) {   /* (another's one-off, in our scene) */
+        if (n == 3 + sizeof(NpLobbyPlay) && (p[1] | p[2] << 8) == NP_EV_LOBBY_PLAY) {   /* (the lobby's play: its maker's, or kept by another) */
+            NpLobbyPlay lp;
+            memcpy(&lp, p + 3, sizeof lp);
+            int changed = 0;
+            AcquireSRWLockExclusive(&save_lock);
+            if (lp.version == 1 && !play_maker) {
+                for (int k = 0; k < 6; k++) lp.scaling[k] = (uint8_t)(lp.scaling[k] <= 3 ? lp.scaling[k] : 0);
+                changed = !play_have || memcmp(play_now.scaling, lp.scaling, sizeof lp.scaling);
+                play_now = lp, play_have = 1;
+            }
+            if (lp.version == 1) play_heard_at = hos_now_ns();
+            ReleaseSRWLockExclusive(&save_lock);
+            if (changed)
+                hos_log("netplay: the lobby's scaling (player %u's): enemy HP %ux, damage %ux, speed %ux; boss HP %ux, damage %ux, speed %ux a player (0: the game's own)",
+                        (unsigned)p[0], lp.scaling[0], lp.scaling[1], lp.scaling[2], lp.scaling[3], lp.scaling[4], lp.scaling[5]);
+        } else if (n == 3 + sizeof(NpFlagEvent) && (p[1] | p[2] << 8) == NP_EV_FLAG) {   /* (another's one-off, in our scene) */
             AcquireSRWLockExclusive(&save_lock);
             if (flags_in_w - flags_in_r < FLAG_RING) memcpy(&flags_in[flags_in_w++ % FLAG_RING], p + 3, sizeof(NpFlagEvent));
             ReleaseSRWLockExclusive(&save_lock);
@@ -653,6 +718,33 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
                     const unsigned at = spawns_in_w++ % SPAWN_IN_SLOTS;
                     spawns_in[at].sender = p[0], spawns_in[at].variant = h.variant, spawns_in[at].count = h.count;
                     memcpy(spawns_in[at].e, p + 3 + sizeof h, (size_t)h.count * sizeof(NpSpawn));
+                } else objs_lost++;
+            }
+            ReleaseSRWLockExclusive(&objs_lock);
+        } else if (n >= 3 + sizeof(NpObjs) && (p[1] | p[2] << 8) == NP_EV_BOSS_VERB) {   /* (a boss's owner's verbs: kept when of our map) */
+            NpObjs h;
+            memcpy(&h, p + 3, sizeof h);
+            if (h.version != 1 || !h.count || h.count > NP_BOSS_VERBS_EVENT_MOST || n != 3 + sizeof h + (size_t)h.count * sizeof(NpBossVerb))
+                return 1;
+            AcquireSRWLockExclusive(&objs_lock);
+            if (h.scene && h.scene == objs_in_scene && h.variant == objs_in_variant) {
+                if (verbs_in_w - verbs_in_r < VERB_IN_SLOTS) {
+                    const unsigned at = verbs_in_w++ % VERB_IN_SLOTS;
+                    verbs_in[at].sender = p[0], verbs_in[at].count = h.count;
+                    memcpy(verbs_in[at].e, p + 3 + sizeof h, (size_t)h.count * sizeof(NpBossVerb));
+                } else objs_lost++;
+            }
+            ReleaseSRWLockExclusive(&objs_lock);
+        } else if (n >= 3 + sizeof(NpObjs) && (p[1] | p[2] << 8) == NP_EV_MINION_HATCH) {   /* (a boss's hatchlings: kept when of our map) */
+            NpObjs h;
+            memcpy(&h, p + 3, sizeof h);
+            if (h.version != 1 || !h.count || h.count > NP_HATCH_EVENT_MOST || n != 3 + sizeof h + (size_t)h.count * sizeof(NpHatch)) return 1;
+            AcquireSRWLockExclusive(&objs_lock);
+            if (h.scene && h.scene == objs_in_scene && h.variant == objs_in_variant) {
+                if (hatch_in_w - hatch_in_r < HATCH_IN_SLOTS) {
+                    const unsigned at = hatch_in_w++ % HATCH_IN_SLOTS;
+                    hatch_in[at].sender = p[0], hatch_in[at].count = h.count;
+                    memcpy(hatch_in[at].e, p + 3 + sizeof h, (size_t)h.count * sizeof(NpHatch));
                 } else objs_lost++;
             }
             ReleaseSRWLockExclusive(&objs_lock);
@@ -807,6 +899,8 @@ static DWORD WINAPI net_main(void *arg) {
                 objs_in_scene = sc, objs_in_variant = (uint8_t)variant, objs_in_r = objs_in_w, shots_in_r = shots_in_w, breaks_in_r = breaks_in_w;
                 sounds_in_r = sounds_in_w;
                 spawns_in_r = spawns_in_w;
+                verbs_in_r = verbs_in_w;
+                hatch_in_r = hatch_in_w;
             }
             ReleaseSRWLockExclusive(&objs_lock);
             variant_sent = variant;
@@ -929,6 +1023,19 @@ static DWORD WINAPI net_main(void *arg) {
                 if (sn) alive = send_frame(conn.fd, NP_SEED, m, sn);
             }
         }
+        if (alive && my_id) {   /* (the lobby's play: said by its maker every 3 s; by one holding it after 6 s of nothing heard) */
+            AcquireSRWLockExclusive(&save_lock);
+            const int64_t quiet = 6000000000LL + 500000000LL * (int64_t)my_id;
+            const int say_it = play_have && now - play_said_at >= 3000000000LL && (play_maker || now - play_heard_at >= quiet);
+            const NpLobbyPlay lp = play_now;
+            if (say_it) play_said_at = now, play_heard_at = play_maker ? play_heard_at : now;
+            ReleaseSRWLockExclusive(&save_lock);
+            if (say_it) {
+                uint8_t m[2 + sizeof lp] = {(uint8_t)NP_EV_LOBBY_PLAY, (uint8_t)(NP_EV_LOBBY_PLAY >> 8)};
+                memcpy(m + 2, &lp, sizeof lp);
+                alive = send_frame(conn.fd, NP_EVENT, m, sizeof m);
+            }
+        }
         if (alive && my_id && scene_sent && now >= next_objs) {   /* (the enemies' events of our map: a network tick's) */
             next_objs = now + 1000000000LL / NP_TICK_HZ;
             objs_tokens += (double)(now - objs_at) * (OBJ_RATE / 1e9), objs_at = now;
@@ -1023,6 +1130,40 @@ static DWORD WINAPI net_main(void *arg) {
                 h.scene = scene_sent, h.variant = (uint8_t)variant_sent, h.version = 1, h.count = (uint16_t)k;
                 m[0] = (uint8_t)NP_EV_SPAWN, m[1] = (uint8_t)(NP_EV_SPAWN >> 8), memcpy(m + 2, &h, sizeof h);
                 const size_t len = 2 + sizeof h + k * sizeof(NpSpawn);
+                alive = send_frame(conn.fd, NP_EVENT, m, len), objs_tokens -= (double)(len + OBJ_FRAME);
+            }
+            while (alive) {   /* (a boss's verbs, ours: each once, in order, NP_BOSS_VERBS_EVENT_MOST an event) */
+                size_t k = 0;
+                AcquireSRWLockExclusive(&objs_lock);
+                while (verbs_out_r != verbs_out_w && k < NP_BOSS_VERBS_EVENT_MOST) {
+                    const unsigned at = verbs_out_r++ % VERB_OUT;
+                    if (verbs_out[at].scene == scene_sent && verbs_out[at].variant == variant_sent)   /* (another map's: its time is past) */
+                        memcpy(entries + k * sizeof(NpBossVerb), &verbs_out[at].e, sizeof(NpBossVerb)), k++;
+                }
+                ReleaseSRWLockExclusive(&objs_lock);
+                if (!k) break;
+                NpObjs h;
+                memset(&h, 0, sizeof h);
+                h.scene = scene_sent, h.variant = (uint8_t)variant_sent, h.version = 1, h.count = (uint16_t)k;
+                m[0] = (uint8_t)NP_EV_BOSS_VERB, m[1] = (uint8_t)(NP_EV_BOSS_VERB >> 8), memcpy(m + 2, &h, sizeof h);
+                const size_t len = 2 + sizeof h + k * sizeof(NpBossVerb);
+                alive = send_frame(conn.fd, NP_EVENT, m, len), objs_tokens -= (double)(len + OBJ_FRAME);
+            }
+            while (alive) {   /* (a boss's hatchlings, ours: each once, NP_HATCH_EVENT_MOST an event) */
+                size_t k = 0;
+                AcquireSRWLockExclusive(&objs_lock);
+                while (hatch_out_r != hatch_out_w && k < NP_HATCH_EVENT_MOST) {
+                    const unsigned at = hatch_out_r++ % HATCH_OUT;
+                    if (hatch_out[at].scene == scene_sent && hatch_out[at].variant == variant_sent)   /* (another map's: its time is past) */
+                        memcpy(entries + k * sizeof(NpHatch), &hatch_out[at].e, sizeof(NpHatch)), k++;
+                }
+                ReleaseSRWLockExclusive(&objs_lock);
+                if (!k) break;
+                NpObjs h;
+                memset(&h, 0, sizeof h);
+                h.scene = scene_sent, h.variant = (uint8_t)variant_sent, h.version = 1, h.count = (uint16_t)k;
+                m[0] = (uint8_t)NP_EV_MINION_HATCH, m[1] = (uint8_t)(NP_EV_MINION_HATCH >> 8), memcpy(m + 2, &h, sizeof h);
+                const size_t len = 2 + sizeof h + k * sizeof(NpHatch);
                 alive = send_frame(conn.fd, NP_EVENT, m, len), objs_tokens -= (double)(len + OBJ_FRAME);
             }
             AcquireSRWLockExclusive(&objs_lock);   /* (HERE: the newest list, once its map is the network's; before the samples) */
@@ -1341,6 +1482,65 @@ size_t hos_netplay_spawns_in(int session, uint32_t scene, uint8_t *sender, uint8
         if (spawns_in[at].count <= cap)
             *sender = spawns_in[at].sender, *variant = spawns_in[at].variant, memcpy(out, spawns_in[at].e, spawns_in[at].count * sizeof *out),
             n = spawns_in[at].count;
+    }
+    ReleaseSRWLockExclusive(&objs_lock);
+    return n;
+}
+/* the lobby's play now (1; 0 none yet: the game's own everywhere): its six scaling rows, NP_PLAY_* (host/netplay_mobs.c) */
+int hos_netplay_lobby_play(uint8_t out[6]) {
+    AcquireSRWLockShared(&save_lock);
+    const int have = play_have && InterlockedCompareExchange(&state, 0, 0) == HOS_NETPLAY_IN_LOBBY;
+    if (have) memcpy(out, play_now.scaling, 6);
+    ReleaseSRWLockShared(&save_lock);
+    return have;
+}
+/* host/netplay_mobs.c, the game's thread, as the spawns': a boss's verbs our game set and asked, for the network's tick, in order
+   (1; 0 not all taken); the others' next event of our map (its sender and entries: its count; 0 none) */
+int hos_netplay_boss_verbs_out(int session, uint32_t scene, unsigned variant, const NpBossVerb *e, size_t n) {
+    AcquireSRWLockExclusive(&objs_lock);
+    int ok = session && session == objs_session;
+    for (size_t k = 0; ok && k < n; k++) {
+        if (verbs_out_w - verbs_out_r >= VERB_OUT) {
+            ok = 0, objs_lost++;
+            break;
+        }
+        const unsigned at = verbs_out_w++ % VERB_OUT;
+        verbs_out[at].scene = scene, verbs_out[at].variant = (uint8_t)variant, verbs_out[at].e = e[k];
+    }
+    ReleaseSRWLockExclusive(&objs_lock);
+    return ok;
+}
+size_t hos_netplay_boss_verbs_in(int session, uint32_t scene, uint8_t *sender, NpBossVerb *out, size_t cap) {
+    size_t n = 0;
+    AcquireSRWLockExclusive(&objs_lock);
+    if (session && session == objs_session && scene && scene == objs_in_scene && verbs_in_r != verbs_in_w) {
+        const unsigned at = verbs_in_r++ % VERB_IN_SLOTS;
+        if (verbs_in[at].count <= cap)
+            *sender = verbs_in[at].sender, memcpy(out, verbs_in[at].e, verbs_in[at].count * sizeof *out), n = verbs_in[at].count;
+    }
+    ReleaseSRWLockExclusive(&objs_lock);
+    return n;
+}
+/* host/netplay_mobs.c, the game's thread, as the verbs: a boss's hatchling our game made, for the network's tick (1; 0 not taken);
+   the others' next event of our map (its sender and entries: its count; 0 none) */
+int hos_netplay_hatch_out(int session, uint32_t scene, unsigned variant, const NpHatch *e) {
+    AcquireSRWLockExclusive(&objs_lock);
+    int ok = session && session == objs_session;
+    if (ok && hatch_out_w - hatch_out_r >= HATCH_OUT) ok = 0, objs_lost++;
+    if (ok) {
+        const unsigned at = hatch_out_w++ % HATCH_OUT;
+        hatch_out[at].scene = scene, hatch_out[at].variant = (uint8_t)variant, hatch_out[at].e = *e;
+    }
+    ReleaseSRWLockExclusive(&objs_lock);
+    return ok;
+}
+size_t hos_netplay_hatch_in(int session, uint32_t scene, uint8_t *sender, NpHatch *out, size_t cap) {
+    size_t n = 0;
+    AcquireSRWLockExclusive(&objs_lock);
+    if (session && session == objs_session && scene && scene == objs_in_scene && hatch_in_r != hatch_in_w) {
+        const unsigned at = hatch_in_r++ % HATCH_IN_SLOTS;
+        if (hatch_in[at].count <= cap)
+            *sender = hatch_in[at].sender, memcpy(out, hatch_in[at].e, hatch_in[at].count * sizeof *out), n = hatch_in[at].count;
     }
     ReleaseSRWLockExclusive(&objs_lock);
     return n;

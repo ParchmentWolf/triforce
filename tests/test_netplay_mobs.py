@@ -1037,7 +1037,7 @@ def check_source():
           '"Enemy_Dekubaba"' in sets and "return in_dungeon && !boss && !counted(actor) && !never_set(name);" in sets,
           "netplay_mobs.c: a set has a boss, an enemy a locked room counts, a Beamos, a Gold Skulltula or a Deku Baba (Amber: never)")
     check("if (session && in_set(name, a, boss)) r.maker = (uint8_t)self, r.placed = key, key = npm_set_key(key, (uint8_t)self);" in frame and
-          "npm_walk_seen(&sync, k->key, k->actor, k->name, &r, now);" in frame and "if (act && in_dungeon) set_copies_step(c, now, probe);" in frame,
+          "npm_walk_seen(&sync, k->key, k->actor, k->name, &r, now);" in frame and "if (act && in_dungeon) set_copies_step(c, now, probe), hatch_step(c, session, scene, now, probe);" in frame,
           "netplay_mobs.c: our set not keyed as ours, our copies of the others' not walked, or made in the pause menu or an event")
     check("in_dungeon = dungeon_map();" in frame and "if (set_copies[i].phase == SC_LIVE && alive(set_copies[i].actor, 1)) call(c, DELETE_FN, set_copies[i].actor, 0);" in frame,
           "netplay_mobs.c: a dungeon not read at a new map, or our copies of the others' sets kept past another join in the same map")
@@ -1045,7 +1045,7 @@ def check_source():
           "netplay_mobs.c: ours in our set or our copy of another's not told an enemy (not placed, played, held or deleted)")
     own = block(mobs, "static void own_read(const NpmShow *w, int64_t now) {")
     check("} else\n                own_read(w, now);" in frame and "sync.o[i].boss == NPB_NONE) return;" in own and
-          "if (npm_event_anim(now_name)) npm_own_anim(&sync, w->key, now_name, now);" in own and "put_pose" not in own and
+          "if (!npm_event_anim(now_name)) return;" in own and "npm_own_anim(&sync, w->key, now_name, now);" in own and "put_pose" not in own and
           "PLAY_FN" not in own, "netplay_mobs.c: in our own event a boss copy's own intro is not told to the rules, or is written")
     check("npm_walk_seen(&sync, key, a, name, &r, now)" in frame and "if (!key || key == ~0ULL) continue;" in frame and
           "if (!r.has_life && !boss) continue;" in frame and "const int boss = bosses ? npb_kind(name) : NPB_NONE;" in frame,

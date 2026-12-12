@@ -405,6 +405,88 @@ static void set_copy_drop(uint64_t a) {
     for (int i = 0; a && i < NPM_SET_COPIES; i++)
         if (set_copies[i].phase == SC_LIVE && set_copies[i].actor == a) set_copies[i].phase = SC_FREE;
 }
+/* (one of our copies of the others' sets, or one the create just gave for one and not yet taken) */
+static int set_copy_actor(uint64_t a) {
+    for (int i = 0; a && i < NPM_SET_COPIES; i++) {
+        const SetCopy *k = &set_copies[i];
+        if (k->phase == SC_LIVE && k->actor == a) return 1;
+        if (k->phase == SC_ASKED && set_blocks) {
+            const uint64_t req = ld64(set_blocks + SET_BLOCK * (uint64_t)i + SB_HANDLE);
+            if (req && (ld32(req) & 0xffff) == 3 && ld64(req + 8) == a) return 1;
+        }
+    }
+    return 0;
+}
+
+/* ---- (12-11, Amber: "making the larva duplicate a set per player and syncing all of them") a boss's hatchlings as each
+   player's set (host/netplay_bosses.h npb_set_minion): ours are the ones our game's boss made (its eggs hatched: a copy of the
+   boss lays its own on its owner's verbs), each keyed by our own count (npb_minion_key) and listed as a dungeon set's enemy of
+   ours; the others' are made here as copies, as a set's are, by the name their key holds ---- */
+int hos_netplay_hatch_out(int session, uint32_t scene, unsigned variant, const NpHatch *e);   /* host/netplay.c */
+size_t hos_netplay_hatch_in(int session, uint32_t scene, uint8_t *sender, NpHatch *out, size_t cap);
+#define MINIONS_MOST 32
+typedef struct {
+    uint64_t actor, placed;
+    uint32_t actor_id;
+    int seen, from_hatch;   /* (from_hatch: made here on another's hatch, never said) */
+} Minion;
+static Minion minions[MINIONS_MOST];
+static int n_minions;
+static uint64_t minion_count;   /* (ours keyed: from the clock at a new map, so no key of ours is given twice) */
+static unsigned minions_ours;
+/* (the ones of ours made on another's hatch (NP_EV_MINION_HATCH): asked of the game's create, then live a moment, till the walk took them) */
+#define HATCH_MAKES 8
+#define HATCH_LIVE_NS 2000000000LL
+enum { HM_FREE, HM_ASKED, HM_LIVE };
+static struct {
+    int phase;
+    uint64_t actor;
+    int64_t at;
+} hatch_makes[HATCH_MAKES];
+static uint64_t hatch_blocks;
+static unsigned hatch_said, hatch_heard, hatch_made, hatch_failed, hatch_far;
+static int hatch_made_is(uint64_t a) {
+    for (int i = 0; a && i < HATCH_MAKES; i++) {
+        if (hatch_makes[i].phase == HM_LIVE && hatch_makes[i].actor == a) return 1;
+        if (hatch_makes[i].phase == HM_ASKED && hatch_blocks) {
+            const uint64_t req = ld64(hatch_blocks + SET_BLOCK * (uint64_t)i + SB_HANDLE);
+            if (req && (ld32(req) & 0xffff) == 3 && ld64(req + 8) == a) return 1;
+        }
+    }
+    return 0;
+}
+static uint64_t minion_ours(uint64_t a, int k, int *fresh, int *from_hatch) {   /* (its key, a new one given at first; 0 no room) */
+    const uint32_t id = ld32(a + 0x458);
+    *fresh = 0;
+    for (int i = 0; i < n_minions; i++)
+        if (minions[i].actor == a && minions[i].actor_id == id) return *from_hatch = minions[i].from_hatch, minions[i].seen = 1, minions[i].placed;
+    if (n_minions == MINIONS_MOST) return 0;
+    Minion *m = &minions[n_minions++];
+    m->actor = a, m->actor_id = id, m->seen = 1, m->placed = npb_minion_key(k, ++minion_count), minions_ours++;
+    *fresh = 1, *from_hatch = m->from_hatch = hatch_made_is(a);
+    return m->placed;
+}
+/* (a boss of that minion's ours: the first root of its rule, a boss we run) */
+static int minion_boss_ours(const char *name) {
+    const NpbRule *rule = npb_root_rule(name);
+    for (int i = 0; rule && i < sync.n; i++)
+        if (sync.o[i].boss == NPB_ROOT && sync.o[i].role == NPM_OWNER && !strcmp(sync.o[i].name, rule->roots[0])) return 1;
+    return 0;
+}
+static void minions_walked(void) {   /* (off the walk: forgotten) */
+    for (int i = 0; i < n_minions;) {
+        if (!minions[i].seen) {
+            minions[i] = minions[--n_minions];
+            continue;
+        }
+        minions[i++].seen = 0;
+    }
+}
+static int minion_is(uint64_t a, uint64_t key) {
+    for (int i = 0; i < n_minions; i++)
+        if (minions[i].actor == a && npm_set_key(minions[i].placed, sync.self) == key) return ld32(a + 0x458) == minions[i].actor_id;
+    return 0;
+}
 
 /* (still that enemy: alive and its placement's (or, with no placement, the part of ours its key was given, or our copy of
    another's set enemy; ours in a dungeon's set under our key): an address the walk saw may be another actor's by now) */
@@ -412,7 +494,7 @@ static int is_enemy(uint64_t a, uint64_t key, int asleep) {
     if (!alive(a, asleep)) return 0;
     const uint64_t h = hash_of(a);
     return h == key || (in_dungeon && h && h != ~0ULL && npm_set_key(h, sync.self) == key) || set_copy_is(a, key) ||
-           (n_made && (!h || h == ~0ULL) && made_is(a, key));
+           (n_made && (!h || h == ~0ULL) && made_is(a, key)) || (n_minions && (!h || h == ~0ULL) && minion_is(a, key));
 }
 static uint64_t as_ctl(uint64_t actor) {
     const uint64_t as = component(actor, 0x40), inner = as ? ld64(as + 0x18) : 0, ctl = inner ? ld64(inner + 0x18) : 0;
@@ -487,12 +569,24 @@ static void put_pose(Ctx *c, const NpmShow *w) {
 
 /* the owner's slot 0 put on a copy when it shows another, started at the owner's frame near its start; the copy's own slot 0 told
    to the rules each frame first (npm_own_anim: a stun it began on its own, said to its owner; a boss's shown a moment) */
+static int boss_verbs_take(uint64_t key);   /* (below: a boss copy taking its owner's verbs) */
+static void boss_intro_seen(uint64_t key);  /* (below: a boss copy's own intro plays in our event) */
+static int verbs_probe;                     /* (HOS_NETPLAY_MOB_PROBE=1: the bosses' verbs logged) */
 static int put_play(Ctx *c, const NpmShow *w, int64_t now) {
     const uint64_t ctl = as_ctl(w->actor), slot = ctl ? slot0(ctl) : 0;
     char now_name[NPM_NAME];
     if (!slot) return 0;
     slot_name(slot, now_name, sizeof now_name);
     if (npm_own_anim(&sync, w->key, now_name, now) || !w->anim[0]) return 0;   /* (its own stun, or no animation of its owner's) */
+    if (boss_verbs_take(w->key)) {   /* (a boss copy taking its owner's verbs: its own actions play the moves) */
+        static uint64_t said_key;
+        static char said_anim[NPM_NAME];
+        if (verbs_probe && (said_key != w->key || strcmp(said_anim, now_name))) {   /* (the probe's: its own next to its owner's) */
+            said_key = w->key, snprintf(said_anim, sizeof said_anim, "%s", now_name);
+            hos_log("netplay: bosses: %016llx, our copy's own '%s' (its owner's '%s')", (unsigned long long)w->key, now_name, w->anim);
+        }
+        return 0;
+    }
     if (!strcmp(now_name, w->anim)) return 0;   /* (it plays it already) */
     const uint64_t text = cell(w->anim), req = block + B_PLAY;
     if (!text) return 0;
@@ -515,7 +609,9 @@ static void own_read(const NpmShow *w, int64_t now) {
     char now_name[NPM_NAME];
     if (!slot) return;
     slot_name(slot, now_name, sizeof now_name);
-    if (npm_event_anim(now_name)) npm_own_anim(&sync, w->key, now_name, now);   /* (its intro alone: no stun judged in an event) */
+    if (!npm_event_anim(now_name)) return;
+    npm_own_anim(&sync, w->key, now_name, now);   /* (its intro alone: no stun judged in an event) */
+    boss_intro_seen(w->key);   /* (its own intro plays here: ready once our event is over) */
 }
 
 static uint64_t resolve(uint64_t handle, uint32_t id) {   /* (the actor a hit's attacker handle names, as the Life step finds it) */
@@ -725,10 +821,9 @@ static uint64_t call5(Ctx *c, uint64_t fn, uint64_t x0, uint64_t x1, uint64_t x2
 }
 /* (one asked of the game's create, upright at its maker's place (its pose comes with its samples), as host/netplay_spawns.c
    asks: 1 asked; 0 no room for its request) */
-static int set_ask(Ctx *c, int slot, const char *name, const float pos[3]) {
+static int create_ask(Ctx *c, uint64_t b, const char *name, const float pos[3]) {   /* (b: its request's block, SET_BLOCK bytes) */
     const uint64_t manager = ld64(MANAGER_AT), dflt = ld64(DEFAULT_STRING_AT);
-    if (!manager || (!set_blocks && !(set_blocks = hos_region_alloc(SET_BLOCK * NPM_SET_COPIES, 0x1000)))) return 0;
-    const uint64_t b = set_blocks + SET_BLOCK * (uint64_t)slot;
+    if (!manager) return 0;
     const float rows[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, scale[3] = {1, 1, 1};
     memset(GP(b), 0, SET_BLOCK);
     memcpy(GP(b + SB_ARG + 0x0), pos, 12), memcpy(GP(b + SB_ARG + 0xc), rows, 36), memcpy(GP(b + SB_ARG + 0x30), scale, 12);
@@ -739,6 +834,10 @@ static int set_ask(Ctx *c, int slot, const char *name, const float pos[3]) {
     memcpy(GP(b + SB_NAME), &text, 8), memcpy(GP(b + SB_NAME + 8), &cap, 8);
     call5(c, CREATE_FN, manager, b + SB_NAME, b + SB_ARG, b + SB_HANDLE, 1);
     return 1;
+}
+static int set_ask(Ctx *c, int slot, const char *name, const float pos[3]) {
+    if (!set_blocks && !(set_blocks = hos_region_alloc(SET_BLOCK * NPM_SET_COPIES, 0x1000))) return 0;
+    return create_ask(c, set_blocks + SET_BLOCK * (uint64_t)slot, name, pos);
 }
 static int set_off(uint64_t key) {   /* (its creates failed SET_FAILS_OFF times in this map: not asked again) */
     for (int i = 0; i < n_set_fails; i++)
@@ -785,7 +884,11 @@ static void set_copies_step(Ctx *c, int64_t now, int probe) {
             if (set_copies[i].phase != SC_FREE && set_copies[i].key == w[j].key) have = 1;
             if (set_copies[i].phase == SC_FREE && slot < 0) slot = i;
         }
-        const char *name = have || slot < 0 || set_off(w[j].key) || !placed_here(w[j].placed, now, SCAN_NS * 4) ? NULL : name_for(w[j].placed);
+        const char *name = NULL;
+        if (!have && slot >= 0 && !set_off(w[j].key)) {
+            if ((name = name_for(w[j].placed)) && !placed_here(w[j].placed, now, SCAN_NS * 4)) name = NULL;
+            else if (!name && bosses) name = npb_set_minion_name(npb_minion_of(w[j].placed));   /* (a boss's hatchling of another's set) */
+        }
         if (!name) continue;   /* (one asked or live already, no room, failed, or our own of its placement not on our walk now) */
         SetCopy *k = &set_copies[slot];
         memset(k, 0, sizeof *k);
@@ -794,9 +897,474 @@ static void set_copies_step(Ctx *c, int64_t now, int probe) {
         if (set_ask(c, slot, name, w[j].pos)) k->phase = SC_ASKED, asks++;
     }
 }
+/* (12-11) the creates asked on the others' hatches taken or failed; then the others' hatches of our map (NP_EV_MINION_HATCH):
+   one of our own made at each, of our set (the walk lists it, never said again), when our Link is within its boss's reach */
+static void hatch_step(Ctx *c, int session, uint32_t scene, int64_t now, int probe) {
+    for (int i = 0; hatch_blocks && i < HATCH_MAKES; i++) {
+        if (hatch_makes[i].phase == HM_LIVE && now - hatch_makes[i].at > HATCH_LIVE_NS) hatch_makes[i].phase = HM_FREE;
+        if (hatch_makes[i].phase != HM_ASKED) continue;
+        const uint64_t b = hatch_blocks + SET_BLOCK * (uint64_t)i, req = ld64(b + SB_HANDLE);
+        const uint32_t st = req ? ld32(req) & 0xffff : 0;
+        if (st == 3) {
+            hatch_makes[i].actor = ld64(req + 8);
+            call5(c, TAKE_FN, req, 1, 0, 0, 0);
+            memset(GP(b + SB_HANDLE), 0, 8);
+            if (probe) hos_log("netplay: bosses: a hatchling of our own made on another's hatch after %lld ms", (long long)((now - hatch_makes[i].at) / 1000000));
+            hatch_makes[i].phase = HM_LIVE, hatch_makes[i].at = now, hatch_made++;
+        } else if (st == 4 || st == 5 || st == 6 || now - hatch_makes[i].at > SET_ASK_NS) {
+            if (st == 4) call5(c, DROP_FN, req, 0, 0, 0, 0);
+            hatch_makes[i].phase = HM_FREE, hatch_failed++;
+            hos_log("netplay: bosses: a hatchling of our own not made on another's hatch (request state %u)", (unsigned)st);
+        }
+    }
+    NpHatch e[NP_HATCH_EVENT_MOST];
+    uint8_t sender = 0;
+    const uint64_t link = oot_link_actor();
+    const float at[3] = {link ? ldf(link + 0x31c) : 0.0f, link ? ldf(link + 0x320) : 0.0f, link ? ldf(link + 0x324) : 0.0f};
+    size_t n;
+    for (int k = 0; k < 8 && (n = hos_netplay_hatch_in(session, scene, &sender, e, NP_HATCH_EVENT_MOST)); k++)
+        for (size_t j = 0; j < n; j++) {
+            const char *name = npb_set_minion_name(e[j].minion);
+            int slot = -1;
+            hatch_heard++;
+            if (!name || !link || !(npb_d2(e[j].pos, at) <= NPB_SUMMONED * NPB_SUMMONED)) {   /* (not one we know, or our Link far from it) */
+                hatch_far++;
+                continue;
+            }
+            for (int i = 0; i < HATCH_MAKES && slot < 0; i++)
+                if (hatch_makes[i].phase == HM_FREE) slot = i;
+            if (slot < 0 || (!hatch_blocks && !(hatch_blocks = hos_region_alloc(SET_BLOCK * HATCH_MAKES, 0x1000)))) {
+                hatch_failed++;
+                continue;
+            }
+            if (create_ask(c, hatch_blocks + SET_BLOCK * (uint64_t)slot, name, e[j].pos)) hatch_makes[slot].phase = HM_ASKED, hatch_makes[slot].at = now;
+            if (probe) hos_log("netplay: bosses: player %u's boss made a %s at %.1f %.1f %.1f: one of our own asked", (unsigned)sender, name, e[j].pos[0], e[j].pos[1], e[j].pos[2]);
+        }
+}
 
-void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsigned variant) {
-    static int checked, share, probe, hold_mode = 0;
+/* ---- the bosses' verbs (step 2 of the boss plan: host/netplay_boss_verbs.c, NP_EV_BOSS_VERB) ----
+   A boss we own: each brain verb set and action verb asked (the hooks tell them) is said once, in order, with its seq in this
+   run of it (its epoch). A copy: once its owner's first verbs come, its own are skipped by the hooks (but its reactions to our
+   hits: Interrupt), and the owner's are put in here each frame through the same two functions: every brain verb, then one
+   action a frame (the game takes one request per action slot a frame), asked with the copy's own asking node for that verb
+   (its own skipped asks name it; the owner's node is no pointer of ours), its plug and its places' kind (Squadala's rows 177
+   and 222). While our own event plays, or 2 s from its own reaction, the copy runs its own (its event's verbs, its stun) and
+   the owner's wait; after, the owner's state is put in again (its brain verb, then its last action). A copy that takes verbs
+   is no longer played the owner's animation (its own actions play the moves), only placed where the owner's is. */
+#define BOSS_VERBS_MOST 16
+#define BV_QUEUE 128
+#define BV_NODES 24
+#define BV_OWN_NS 2000000000LL           /* (a copy's own reaction runs this long: its stun, played out here) */
+#define BV_STATE_NS 2000000000LL         /* (ours: its state said again this often: a copy that came late, or missed some, takes it) */
+#define BSA_BRAIN_VERB 0x28u             /* (the BSA's brain verb now, s32) */
+#define BSA_ACTION_VERBS 0x54u           /* (its five action slots' verbs now, s32 each) */
+#define BRAIN_VERB_FN 0x806933b0ULL      /* (main+0x6733b0) */
+#define ACTION_VERB_FN 0x800e08f0ULL     /* (main+0xc08f0) */
+enum { VR_NONE = 0, VR_OURS = 1, VR_COPY = 2, VR_COPY_OWN = 3 };
+void hos_netplay_boss_verbs_set(const uint64_t *bsa, const uint8_t *role, size_t n);   /* host/netplay_boss_verbs.c */
+void hos_netplay_boss_verbs_putting(uint64_t bsa);
+size_t hos_netplay_boss_verbs_ours(uint64_t *bsa, NpBossVerb *out, size_t cap, uint32_t *lost);
+size_t hos_netplay_boss_verbs_asks(uint64_t *bsa, int32_t *verb, uint64_t *node, uint64_t *plug, uint8_t *has_plug, uint32_t *kind,
+                                   uint8_t *reaction, size_t cap);
+void hos_netplay_boss_verbs_counts(uint32_t out[5]);
+int hos_netplay_boss_verbs_out(int session, uint32_t scene, unsigned variant, const NpBossVerb *e, size_t n);   /* host/netplay.c */
+size_t hos_netplay_boss_verbs_in(int session, uint32_t scene, uint8_t *sender, NpBossVerb *out, size_t cap);
+typedef struct {
+    uint64_t key, bsa;               /* (the boss's; its BSA this frame) */
+    uint8_t role;                    /* (VR_* this frame) */
+    uint8_t seen;                    /* (a copy: its owner's verbs came) */
+    uint8_t intro, ready;            /* (a copy: its own intro played in our event; then ready: its own are skipped from then,
+                                        the owner's put in: before, its own AI runs and its owner's pose is put on it, as before) */
+    uint8_t owner, resync;           /* (the owner its verbs are of; the owner's state to be put in again) */
+    uint16_t epoch, epoch_out;       /* (the run its queued verbs are of; ours: the run our said ones are of) */
+    uint32_t seq_in, seq_out;        /* (a copy: the newest of its owner's taken; ours: the verbs of it said in this run) */
+    NpBossVerb q[BV_QUEUE], brain, action;
+    uint8_t qn, has_brain, has_action;
+    int64_t own_until;               /* (a copy: its own reaction runs until) */
+    int64_t state_at;                /* (ours: its brain verb and last action said again then, for a copy that missed them) */
+    uint32_t already;                /* (the probe's: the owner's put in as it was already) */
+    struct {
+        int32_t verb;
+        uint64_t node, plug;
+        uint32_t kind;
+        uint8_t has_plug;
+    } nodes[BV_NODES];
+    uint8_t n_nodes, next_node;
+    uint64_t any_node;               /* (the asking node of its own last ask of any verb) */
+    uint32_t put, waited, refused, busy, dropped, repeats, most;   /* (the probe's: put in; an action with no node of ours yet;
+                                     refused by the game; its slot taken that frame; dropped from a full queue; ours not said again,
+                                     as the one before; the most queued) */
+} BossVerbs;
+static BossVerbs bv[BOSS_VERBS_MOST];
+static int n_bv, verbs_on = -1;
+static uint64_t verb_block;          /* (the action request we put in: 0x60 bytes of the game's memory) */
+static uint32_t verbs_said, verbs_taken, verbs_lost;
+
+static BossVerbs *bv_of(uint64_t key, int make) {
+    for (int i = 0; i < n_bv; i++)
+        if (bv[i].key == key) return &bv[i];
+    if (!make || n_bv == BOSS_VERBS_MOST) return NULL;
+    BossVerbs *b = &bv[n_bv++];
+    memset(b, 0, sizeof *b);
+    b->key = key;
+    return b;
+}
+static BossVerbs *bv_bsa(uint64_t bsa) {
+    for (int i = 0; bsa && i < n_bv; i++)
+        if (bv[i].bsa == bsa) return &bv[i];
+    return NULL;
+}
+/* (a copy whose own actions play its moves now: the owner's animation not put on it) */
+static int boss_verbs_take(uint64_t key) {
+    const BossVerbs *b = verbs_on == 1 ? bv_of(key, 0) : NULL;
+    return b && b->seen && b->ready && b->role != VR_OURS;
+}
+static void boss_intro_seen(uint64_t key) {
+    BossVerbs *b = bv_of(key, 0);
+    if (b) b->intro = 1;
+}
+static void bv_forget(void) {
+    memset(bv, 0, sizeof bv), n_bv = 0;
+    hos_netplay_boss_verbs_set(NULL, NULL, 0);
+}
+
+/* (an action's slot, as its request names it: 0 to 4; one put a frame each) */
+static int verb_slot(const NpBossVerb *v) {
+    int32_t s;
+    memcpy(&s, v->request + 0x48, 4);
+    return s >= 0 && s < 5 ? s : 0;
+}/* one of the owner's changes put into our copy (1 done or not to be done again; 0 to try again next frame: no node yet, or
+   its slot took a request this frame) */
+static int boss_put(Ctx *c, BossVerbs *b, const NpBossVerb *v) {
+    if (!b->bsa) return 1;
+    /* (one unforced, unchanged, that the copy is in already: not put again (Squadala's state now: only when it is not so) */
+    if (!v->arg && (int32_t)ld32(b->bsa + (v->what == NP_VERB_BRAIN ? BSA_BRAIN_VERB : BSA_ACTION_VERBS + 4u * (unsigned)verb_slot(v))) == v->verb) {
+        b->already++;
+        return 1;
+    }
+    if (v->what == NP_VERB_BRAIN) {
+        hos_netplay_boss_verbs_putting(b->bsa);
+        call5(c, BRAIN_VERB_FN, b->bsa, (uint64_t)(uint32_t)v->verb, v->arg, 0, 0);
+        hos_netplay_boss_verbs_putting(0);
+        b->put++;
+        return 1;
+    }
+    uint64_t node = 0, plug = 0;
+    uint32_t kind;
+    uint8_t has_plug = 0;
+    memcpy(&kind, v->request + 0x34, 4);
+    for (int i = 0; i < b->n_nodes && !node; i++)
+        if (b->nodes[i].verb == v->verb) node = b->nodes[i].node, plug = b->nodes[i].plug, has_plug = b->nodes[i].has_plug, kind = b->nodes[i].kind;
+    if (!node) node = b->any_node;
+    if (!node) {
+        b->waited++;
+        return 0;
+    }
+    if (!verb_block && !(verb_block = hos_region_alloc(0x100, 0x1000))) return 1;
+    memcpy(GP(verb_block), v->request, sizeof v->request);
+    memcpy(GP(verb_block + 0x58), &node, 8), memcpy(GP(verb_block + 0x38), &plug, 8), memcpy(GP(verb_block + 0x34), &kind, 4);
+    memcpy(GP(verb_block + 0x40), &has_plug, 1);
+    hos_netplay_boss_verbs_putting(b->bsa);
+    const uint64_t r = call5(c, ACTION_VERB_FN, b->bsa, verb_block, v->arg, 0, 0);
+    hos_netplay_boss_verbs_putting(0);
+    if (r == 3) {   /* (its slot took a request this frame) */
+        b->busy++;
+        return 0;
+    }
+    if (r) b->refused++;
+    else b->put++;
+    return 1;
+}
+
+/* (one of ours the same as the one said before it: a brain verb set again unforced, an action asked again with nothing
+   changed, its slot, verb and flags as before; not said again (Squadala's repeated asks)) */
+static int verb_repeat(const BossVerbs *b, const NpBossVerb *v) {
+    if (v->what == NP_VERB_BRAIN) return b->has_brain && !v->arg && !b->brain.arg && b->brain.verb == v->verb;
+    return b->has_action && !v->arg && b->action.verb == v->verb && verb_slot(&b->action) == verb_slot(v) &&
+           !memcmp(b->action.request + 0x50, v->request + 0x50, 2);
+}
+
+/* each frame, the game's thread, in a lobby (event: our own plays) */
+static void boss_verbs_frame(Ctx *c, int session, int event, uint32_t scene, unsigned variant, int64_t now, int probe) {
+    if (verbs_on < 0) {
+        verbs_on = bosses && (!getenv("HOS_NETPLAY_BOSS_VERBS") || atoi(getenv("HOS_NETPLAY_BOSS_VERBS")) != 0);   /* (on unless =0) */
+        hos_log("netplay: bosses: their verbs %s (HOS_NETPLAY_BOSS_VERBS=0: not)", verbs_on ? "shared" : "not shared");
+    }
+    if (!verbs_on) return;
+    verbs_probe = probe;
+    /* (the bosses of our map this frame, each's BSA and what it is to us) */
+    uint64_t bsas[BOSS_VERBS_MOST];
+    uint8_t roles[BOSS_VERBS_MOST];
+    int n = 0;
+    for (int i = 0; i < n_bv; i++) bv[i].bsa = 0, bv[i].role = VR_NONE;
+    for (int i = 0; i < sync.n && n < BOSS_VERBS_MOST; i++) {
+        const NpmObj *o = &sync.o[i];
+        if (o->boss != NPB_ROOT || !o->actor || o->away_until || o->dead_at || !(o->role == NPM_OWNER || o->role == NPM_COPY)) continue;
+        const uint64_t bsa = is_enemy(o->actor, o->key, 0) ? component(o->actor, 0x188) : 0;
+        BossVerbs *b = bsa ? bv_of(o->key, 1) : NULL;
+        if (!b) continue;
+        b->bsa = bsa;
+        if (o->role == NPM_OWNER) {
+            b->role = VR_OURS, b->seen = 0;
+            if (b->epoch_out != o->epoch) b->epoch_out = o->epoch, b->seq_out = 0;
+        } else if (!b->seen || !b->ready) {   /* (its owner's verbs not come, or its own intro not played here: its own run) */
+            b->role = VR_NONE;
+            if (b->seen && b->intro && !event) {   /* (its own intro over: ready, the owner's state put in) */
+                b->ready = 1, b->resync = 1;
+                if (probe) hos_log("netplay: bosses: %016llx: its own intro played here: it takes its owner's verbs from now", (unsigned long long)b->key);
+            }
+        } else {
+            const int own = event || now < b->own_until;
+            b->role = own ? VR_COPY_OWN : VR_COPY;
+            if (own) b->resync = 1;
+        }
+        bsas[n] = bsa, roles[n] = b->role, n++;
+    }
+    hos_netplay_boss_verbs_set(bsas, roles, (size_t)n);
+    /* (ours, said in order; its state said again every 2 s) */
+    for (int i = 0; i < n_bv; i++) {
+        BossVerbs *b = &bv[i];
+        if (b->role != VR_OURS || now < b->state_at) continue;
+        b->state_at = now + BV_STATE_NS;
+        NpBossVerb st[2];
+        int ns = 0;
+        if (b->has_brain) st[ns] = b->brain, st[ns].arg = 0, ns++;
+        if (b->has_action) st[ns] = b->action, st[ns].arg = 0, ns++;
+        for (int k = 0; k < ns; k++) {
+            st[k].epoch = b->epoch_out, st[k].seq = ++b->seq_out;
+            if (hos_netplay_boss_verbs_out(session, scene, variant, &st[k], 1)) verbs_said++;
+        }
+    }
+    uint64_t from[64];
+    NpBossVerb vs[64];
+    for (size_t got; (got = hos_netplay_boss_verbs_ours(from, vs, 64, &verbs_lost));)
+        for (size_t k = 0; k < got; k++) {
+            BossVerbs *b = bv_bsa(from[k]);
+            if (!b || b->role != VR_OURS) continue;
+            if (verb_repeat(b, &vs[k])) {
+                b->repeats++;
+                continue;
+            }
+            vs[k].key = b->key, vs[k].epoch = b->epoch_out, vs[k].seq = ++b->seq_out;
+            if (vs[k].what == NP_VERB_BRAIN) b->brain = vs[k], b->has_brain = 1;
+            else b->action = vs[k], b->has_action = 1;
+            if (hos_netplay_boss_verbs_out(session, scene, variant, &vs[k], 1)) verbs_said++;
+        }
+    /* (our copies' own asks: each verb's asking node; a reaction runs its own 2 s) */
+    {
+        uint64_t ab[64], an[64], ap[64];
+        int32_t av[64];
+        uint32_t ak[64];
+        uint8_t ah[64], ar[64];
+        for (size_t got; (got = hos_netplay_boss_verbs_asks(ab, av, an, ap, ah, ak, ar, 64));)
+            for (size_t k = 0; k < got; k++) {
+                BossVerbs *b = bv_bsa(ab[k]);
+                if (!b || !an[k]) continue;
+                b->any_node = an[k];
+                int at = -1;
+                for (int i = 0; i < b->n_nodes && at < 0; i++)
+                    if (b->nodes[i].verb == av[k]) at = i;
+                if (at < 0) {
+                    at = b->n_nodes < BV_NODES ? b->n_nodes++ : b->next_node++ % BV_NODES;
+                    b->nodes[at].verb = av[k];
+                }
+                b->nodes[at].node = an[k], b->nodes[at].plug = ap[k], b->nodes[at].has_plug = ah[k], b->nodes[at].kind = ak[k];
+                if (ar[k]) {
+                    b->own_until = now + BV_OWN_NS, b->resync = 1;
+                    if (probe) hos_log("netplay: bosses: %016llx: its own reaction here (action verb %d): it runs its own 2 s",
+                                       (unsigned long long)b->key, (int)av[k]);
+                }
+            }
+    }
+    /* (the owners' verbs that came: kept for our copy of that run, in order) */
+    {
+        uint8_t sender = 0;
+        static NpBossVerb in[NP_BOSS_VERBS_EVENT_MOST];
+        for (size_t got; (got = hos_netplay_boss_verbs_in(session, scene, &sender, in, NP_BOSS_VERBS_EVENT_MOST));)
+            for (size_t k = 0; k < got; k++) {
+                const int i = npm_find(&sync, in[k].key);
+                const NpmObj *o = i >= 0 ? &sync.o[i] : NULL;
+                if (!o || o->boss != NPB_ROOT || o->role != NPM_COPY || o->owner != sender || o->epoch != in[k].epoch) continue;
+                BossVerbs *b = bv_of(in[k].key, 1);
+                if (!b) continue;
+                if (b->owner != sender || b->epoch != in[k].epoch) b->owner = sender, b->epoch = in[k].epoch, b->seq_in = 0, b->qn = 0;
+                if (in[k].seq <= b->seq_in) continue;
+                b->seq_in = in[k].seq, verbs_taken++;
+                if (!b->seen && probe) hos_log("netplay: bosses: %016llx: its owner's verbs came (player %u): its own are skipped from now",
+                                               (unsigned long long)b->key, (unsigned)sender);
+                b->seen = 1;
+                if (in[k].what == NP_VERB_BRAIN) b->brain = in[k], b->has_brain = 1;
+                else b->action = in[k], b->has_action = 1;
+                if (b->qn == BV_QUEUE) memmove(b->q, b->q + 1, (BV_QUEUE - 1) * sizeof *b->q), b->qn--, b->dropped++;
+                b->q[b->qn++] = in[k];
+                if (b->qn > b->most) b->most = b->qn;
+            }
+    }
+    /* (our copies: the owner's put in; in our event or its own time they wait, and after, its state again) */
+    for (int i = 0; i < n_bv; i++) {
+        BossVerbs *b = &bv[i];
+        if (!b->bsa || !b->seen || !b->ready || b->role == VR_OURS) {
+            if (!b->ready) b->qn = 0;   /* (not ready: the owner's changes not kept; its state put in when it is) */
+            continue;
+        }
+        if (b->role == VR_COPY_OWN) {
+            b->qn = 0;
+            continue;
+        }
+        if (b->resync) {   /* (its own time over: the owner's brain verb, then its last action) */
+            b->resync = 0, b->qn = 0;
+            if (b->has_brain) boss_put(c, b, &b->brain);
+            if (b->has_action && !boss_put(c, b, &b->action)) b->q[b->qn++] = b->action;
+            continue;
+        }
+        unsigned slots = 0;   /* (the action slots that took one of ours this frame: one each, in the owner's order) */
+        int k = 0;
+        while (k < b->qn) {
+            const int action = b->q[k].what == NP_VERB_ACTION, s = action ? verb_slot(&b->q[k]) : 0;
+            if (action && (slots & (1u << s))) break;
+            if (!boss_put(c, b, &b->q[k])) break;
+            if (action) slots |= 1u << s;
+            k++;
+        }
+        if (k) memmove(b->q, b->q + k, (size_t)(b->qn - k) * sizeof *b->q), b->qn = (uint8_t)(b->qn - k);
+    }
+    static int64_t said;
+    if (probe && now - said >= 10000000000LL) {
+        said = now;
+        uint32_t cn[5];
+        hos_netplay_boss_verbs_counts(cn);
+        hos_log("netplay: bosses: verbs: %u said, %u taken, %u lost; the hooks: %u calls, %u ours told, %u own skipped, %u reactions run, "
+                "%u put in", verbs_said, verbs_taken, verbs_lost, cn[0], cn[1], cn[2], cn[3], cn[4]);
+        for (int i = 0; i < n_bv; i++)
+            if (bv[i].bsa)
+                hos_log("netplay: bosses: %016llx (%s): %u said (%u repeats not), %u put in (%u as it was already), %u waited for a node, %u slot busy, %u "
+                        "refused, %u queued (%u at most, %u dropped), %u nodes known",
+                        (unsigned long long)bv[i].key, bv[i].role == VR_OURS ? "ours" : bv[i].seen ? "a copy taking verbs" : "a copy",
+                        bv[i].seq_out, bv[i].repeats, bv[i].put, bv[i].already, bv[i].waited, bv[i].busy, bv[i].refused, (unsigned)bv[i].qn,
+                        bv[i].most, bv[i].dropped, (unsigned)bv[i].n_nodes);
+    }
+}
+
+/* ---- the lobby's scaling (NP_EV_LOBBY_PLAY: its maker's six rows, Amber's 12-11 rule: each row's 1 to 3 times the players in
+   the map, 0 the game's own) ---- An enemy our game runs takes its damage divided by its HP factor (a boss by the boss row's),
+   so it lasts that many times as long, nothing written into its life (Squadala's way); a hit on a copy goes to its owner and
+   is scaled there once. Our Link takes his damage multiplied by the damage factor: the boss row's while a boss of the map is
+   awake (in no wait of its own: Sleep, Pre_Battle_...), else the enemy row's. Speed: an enemy we run plays its animations at its
+   speed row's factor times their rate (rates_frame: the moves they carry come faster too; not while an event of ours plays), and
+   its character controller's forward speed is scaled the same (host/hos_main.c hos_oot_cct_speed).
+   Each frame, in a lobby */
+int hos_netplay_lobby_play(uint8_t out[6]);   /* host/netplay.c */
+uint32_t hos_netplay_audience(void);
+void hos_netplay_mobs_scale_set(const uint64_t *lives, const uint8_t *factor, const uint8_t *mul, size_t n);   /* host/netplay_mobs_hooks.c */
+void hos_netplay_mobs_scale_counts(uint32_t out[3]);
+void hos_oot_enemy_speed_set(const uint64_t *controllers, const uint32_t *percent, size_t n);   /* host/hos_main.c */
+uint32_t hos_oot_enemy_speed_scaled(void);
+#define SCALED_MOST 96
+#define CCT_VTABLE 0x84c54f10ULL   /* (a character controller's, as host/hos_main.c finds Link's) */
+/* (an actor's character controller: [[[[its components + 80] + 32] + 16] + 8], as host/hos_main.c oot_player_speed finds Link's; 0 none) */
+static uint64_t cct_of(uint64_t actor) {
+    uint64_t p = ld64(actor + 0x270);
+    static const unsigned offsets[] = {80, 32, 16, 8};
+    for (unsigned i = 0; p && i < 4; i++) p = ld64(p + offsets[i]);
+    return p && ld64(p) == CCT_VTABLE ? p : 0;
+}
+/* (its animations' rate: each AS slot's rate +0xd4, as the game set it, times its factor (its moves that the animation carries come
+   faster too: the lab's Gohma walked and ran at the same pace with her controller's speeds scaled alone); the game's own kept, put
+   back once it is no longer sped up (a row back to Default, another owner, an event of ours playing): only while it is still
+   that enemy and the rate still ours) */
+#define RATES_MOST 256
+#define AS_SLOTS_MOST 8
+typedef struct {
+    uint64_t actor, key, slot;
+    float base, wrote;
+} Rate;
+static Rate rates[RATES_MOST];
+static int n_rates;
+static unsigned rates_written;
+static void rates_frame(const uint64_t *actors, const uint64_t *keys, const float *factor, int n) {
+    static Rate next[RATES_MOST];
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        const uint64_t ctl = as_ctl(actors[i]), arr = ctl ? ld64(ctl + 0x20) : 0;
+        const int32_t count = ctl ? (int32_t)ld32(ctl + 0x18) : 0;
+        for (int k = 0; arr && k < count && k < AS_SLOTS_MOST && m < RATES_MOST; k++) {
+            const uint64_t slot = ld64(arr + 0x48 * (uint64_t)k);
+            if (!slot || !ok(slot + 0xd4, 4)) continue;
+            const float cur = ldf(slot + 0xd4);
+            float base = cur;
+            for (int j = 0; j < n_rates; j++)
+                if (rates[j].slot == slot && rates[j].actor == actors[i]) {
+                    if (cur == rates[j].wrote) base = rates[j].base;   /* (still the rate we wrote: the game's own was base) */
+                    break;
+                }
+            if (!isfinite(base) || fabsf(base) > 8.0f) continue;
+            const float w = base * factor[i];
+            if (w != cur) memcpy(GP(slot + 0xd4), &w, 4), rates_written++;
+            next[m].actor = actors[i], next[m].key = keys[i], next[m].slot = slot, next[m].base = base, next[m].wrote = w, m++;
+        }
+    }
+    for (int j = 0; j < n_rates; j++) {
+        int kept = 0;
+        for (int i = 0; i < m && !kept; i++) kept = next[i].slot == rates[j].slot && next[i].actor == rates[j].actor;
+        if (!kept && is_enemy(rates[j].actor, rates[j].key, 1) && ldf(rates[j].slot + 0xd4) == rates[j].wrote)
+            memcpy(GP(rates[j].slot + 0xd4), &rates[j].base, 4);
+    }
+    memcpy(rates, next, sizeof *next * (size_t)m), n_rates = m;
+}
+static void scaling_frame(int event, int64_t now, int probe) {
+    static uint64_t lives[SCALED_MOST], ctls[SCALED_MOST], sped[SCALED_MOST], sped_keys[SCALED_MOST];
+    static uint8_t factor[SCALED_MOST], mul[SCALED_MOST];
+    static uint32_t pcts[SCALED_MOST];
+    static float sped_by[SCALED_MOST];
+    uint8_t s[6];
+    int n = 0, nc = 0, ns = 0, players = 1, boss_awake = 0;
+    const int have = hos_netplay_lobby_play(s);
+    if (have) {
+        players = 1 + __builtin_popcount(hos_netplay_audience());   /* (the others in our map, as the server tells: and us) */
+        const int hp_enemy = s[NP_PLAY_ENEMY_HP] ? s[NP_PLAY_ENEMY_HP] * players : 1, hp_boss = s[NP_PLAY_BOSS_HP] ? s[NP_PLAY_BOSS_HP] * players : 1;
+        for (int i = 0; i < sync.n; i++) {
+            const NpmObj *o = &sync.o[i];
+            if (!o->actor || o->dead_at || o->away_until) continue;
+            if (o->boss == NPB_ROOT && o->r.anim[0] && !npm_wait_anim(o->r.anim)) boss_awake = 1;
+            const int boss = o->boss != NPB_NONE, f = boss ? hp_boss : hp_enemy, row = boss ? NP_PLAY_BOSS_SPEED : NP_PLAY_ENEMY_SPEED;
+            const int sp = s[row] * players;
+            if (o->role == NPM_OWNER && sp >= 2 && nc < SCALED_MOST) {   /* (its speed: its controller's forward speed, scaled in host/hos_main.c) */
+                const uint64_t ctl = cct_of(o->actor);
+                if (ctl) ctls[nc] = ctl, pcts[nc] = 100u * (uint32_t)sp, nc++;
+            }
+            /* (and its animations' rate: ours, and a boss copy that takes its owner's verbs (its own actions play the moves); another
+               copy is played its owner's animation at its owner's rate, sped up there) */
+            if (sp >= 2 && !event && ns < SCALED_MOST && (o->role == NPM_OWNER || (o->boss == NPB_ROOT && boss_verbs_take(o->key))))
+                sped[ns] = o->actor, sped_keys[ns] = o->key, sped_by[ns] = (float)sp, ns++;
+            if (o->role != NPM_OWNER || f < 2 || n >= SCALED_MOST - 1) continue;
+            const uint64_t life = component(o->actor, 0x2b8);
+            if (life) lives[n] = life, factor[n] = (uint8_t)(f < 255 ? f : 255), mul[n] = 0, n++;
+        }
+        const int row = boss_awake ? NP_PLAY_BOSS_DAMAGE : NP_PLAY_ENEMY_DAMAGE, d = s[row] ? s[row] * players : 1;
+        const uint64_t link = oot_link_actor(), life = link && d >= 2 ? component(link, 0x2b8) : 0;
+        if (life) lives[n] = life, factor[n] = (uint8_t)(d < 255 ? d : 255), mul[n] = 1, n++;
+    }
+    hos_netplay_mobs_scale_set(lives, factor, mul, (size_t)n);
+    hos_oot_enemy_speed_set(ctls, pcts, (size_t)nc);
+    rates_frame(sped, sped_keys, sped_by, ns);
+    static int64_t said;
+    static uint8_t said_s[6];
+    static int said_players = -1, said_have = -1;
+    if (probe && (now - said >= 10000000000LL || have != said_have || players != said_players || (have && memcmp(s, said_s, 6)))) {
+        said = now, said_have = have, said_players = players;
+        if (have) memcpy(said_s, s, 6);
+        uint32_t cn[3];
+        hos_netplay_mobs_scale_counts(cn);
+        if (have)
+            hos_log("netplay: scaling: %d player(s) in the map; enemy HP %ux, damage %ux, speed %ux; boss HP %ux, damage %ux, speed %ux (a player); "
+                    "%d scaled now (a boss awake: %s); steps scaled %u (%u enemies' cut, %u of our Link's raised); %d sped up (%u speeds scaled; %d animation slots at a faster rate, %u rates written)", players,
+                    s[NP_PLAY_ENEMY_HP], s[NP_PLAY_ENEMY_DAMAGE], s[NP_PLAY_ENEMY_SPEED], s[NP_PLAY_BOSS_HP], s[NP_PLAY_BOSS_DAMAGE], s[NP_PLAY_BOSS_SPEED], n, boss_awake ? "yes" : "no",
+                    cn[0], cn[1], cn[2], nc, hos_oot_enemy_speed_scaled(), n_rates, rates_written);
+        else hos_log("netplay: scaling: none heard from the lobby (the game's own)");
+    }
+}
+
+void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsigned variant) {    static int checked, share, probe, hold_mode = 0;
     if (!checked) {
         checked = 1;
         share = !getenv("HOS_NETPLAY_MOBS") || atoi(getenv("HOS_NETPLAY_MOBS")) != 0;   /* (on unless =0) */
@@ -825,9 +1393,17 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
         for (int i = 0; map == map_was && i < NPM_SET_COPIES; i++)   /* (the same map: our copies of the others' sets taken away) */
             if (set_copies[i].phase == SC_LIVE && alive(set_copies[i].actor, 1)) call(c, DELETE_FN, set_copies[i].actor, 0);
         memset(set_copies, 0, sizeof set_copies), n_names = 0, n_set_fails = 0;
+        n_minions = 0, minions_ours = 0, minion_count = ((uint64_t)(now / 1000000) & 0xffffffffULL) << 8;
+        for (int i = 0; map == map_was && i < HATCH_MAKES; i++)   /* (the same map: one asked and not yet taken given up) */
+            if (hatch_makes[i].phase == HM_ASKED && hatch_blocks) {
+                const uint64_t req = ld64(hatch_blocks + SET_BLOCK * (uint64_t)i + SB_HANDLE);
+                if (req && (ld32(req) & 0xffff) == 4) call5(c, DROP_FN, req, 0, 0, 0, 0);
+            }
+        memset(hatch_makes, 0, sizeof hatch_makes);
         in_dungeon = dungeon_map();
         hos_netplay_mobs_hold_set(NULL, 0, ~0u, 0);
         hos_netplay_mobs_life_forget(), n_lives = 0;
+        bv_forget();
         npm_reset(&sync, scene, variant, (uint8_t)self), sync.verbose = probe;
         sync.bosses = bosses;
         if (map != map_was) n_probed = 0, walks = dropped = 0, n_made = n_made_order = 0;
@@ -881,7 +1457,27 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
                 for (int k = 0; k < n; k++) {
                     const uint64_t a = actors[k];
                     char name[NPM_NAME];
-                    if (!enemy(a, name, sizeof name)) continue;
+                    if (!enemy(a, name, sizeof name)) {
+                        int mk;
+                        if (session && bosses && in_dungeon && (mk = npb_set_minion(name)) >= 0 && !set_copy_actor(a)) {
+                            int fresh = 0, from_hatch = 0;
+                            const uint64_t h = hash_of(a), placed = !h || h == ~0ULL ? minion_ours(a, mk, &fresh, &from_hatch) : 0;   /* (one our game made: ours) */
+                            if (placed) {
+                                NpmRead r;
+                                read_enemy(a, &r);
+                                r.maker = (uint8_t)self, r.placed = placed;
+                                npm_walk_seen(&sync, npm_set_key(placed, (uint8_t)self), a, name, &r, now);
+                                if (probe) probe_seen(a, name, placed, &r);
+                                if (fresh && !from_hatch && minion_boss_ours(name)) {   /* (our boss's: every other game near makes one of its own) */
+                                    NpHatch e;
+                                    memset(&e, 0, sizeof e);
+                                    e.minion = (uint8_t)mk, memcpy(e.pos, r.pos, sizeof e.pos);
+                                    hatch_said += hos_netplay_hatch_out(session, scene, variant, &e);
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     const int boss = bosses ? npb_kind(name) : NPB_NONE;
                     uint64_t key = hash_of(a);
                     NpmRead r;
@@ -913,7 +1509,7 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
                     if (session) npm_walk_seen(&sync, key, fresh[f].actor, fresh[f].name, &r, now);
                     if (probe) probe_seen(fresh[f].actor, fresh[f].name, key, &r);
                 }
-                if (bosses) made_walked();
+                if (bosses) made_walked(), minions_walked();
                 for (int i = 0; session && i < NPM_SET_COPIES; i++) {   /* (our copies of the others' set enemies, on no placement) */
                     SetCopy *k = &set_copies[i];
                     if (k->phase != SC_LIVE) continue;
@@ -929,7 +1525,7 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
                     NpmRead r;
                     read_enemy(k->actor, &r);
                     k->dying = r.has_life && r.life <= 0;
-                    if (!placed_here(k->placed, now, SET_ROOM_NS)) {   /* (our own of its placement long off our walk: its room left behind) */
+                    if (npb_minion_of(k->placed) < 0 && !placed_here(k->placed, now, SET_ROOM_NS)) {   /* (our own of its placement long off our walk: its room left behind) */
                         call(c, DELETE_FN, k->actor, 0);
                         npm_set_lost(&sync, k->key);
                         k->phase = SC_FREE;
@@ -984,11 +1580,13 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
                                                          came at once: present or asleep, as a break is taken away; our copy of
                                                          another's set enemy, its set gone) */
                 if (is_enemy(out.deletes[i].actor, out.deletes[i].key, 1)) call(c, DELETE_FN, out.deletes[i].actor, 0), set_copy_drop(out.deletes[i].actor);
-            if (act && in_dungeon) set_copies_step(c, now, probe);
+            if (act && in_dungeon) set_copies_step(c, now, probe), hatch_step(c, session, scene, now, probe);
         }
     }
     if (session && !paused) {   /* (each frame: the copies placed, played and held; those let go) */
         npm_frame(&sync, now, &shown);
+        if (bosses) boss_verbs_frame(c, session, event, scene, variant, now, probe);
+        scaling_frame(event, now, probe);
         release(shown.release, shown.n_release);
         int plays = PLAYS_A_FRAME;
         n_held = 0;
@@ -1055,8 +1653,9 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
             int live = 0, asked = 0, ours = 0;
             for (int i = 0; i < NPM_SET_COPIES; i++) live += set_copies[i].phase == SC_LIVE, asked += set_copies[i].phase == SC_ASKED;
             for (int i = 0; i < sync.n; i++) ours += sync.o[i].maker == sync.self;
-            hos_log("netplay: enemies: a dungeon's sets: %d of ours; our copies of the others' %d now (%d asked), %u made, %u not made",
-                    ours, live, asked, set_made, set_failed);
+            hos_log("netplay: enemies: a dungeon's sets: %d of ours; our copies of the others' %d now (%d asked), %u made, %u not made; "
+                    "a boss's hatchlings of ours %d now (%u listed since the map came); hatches said %u, heard %u: %u made here, %u not, %u too far", ours, live, asked,
+                    set_made, set_failed, n_minions, minions_ours, hatch_said, hatch_heard, hatch_made, hatch_failed, hatch_far);
         }
     }
 }

@@ -127,7 +127,50 @@ enum {
        age) makes a free copy of its own of each, as it is made. Relayed to the whole lobby by every server (a kind it does not
        know); a build before drops it */
     NP_EV_SPAWN = 13,
+    /* a boss's brain and action verbs as its owner's game set and asked them (host/netplay_mobs.c, step 2 of the boss plan:
+       Squadala's native boss sync, docs/dungeons-boss.md): NpObjs (the map), then its count NpBossVerb, each once, in the
+       owner's order. Each other game in that map whose copy of the boss is the sender's at that epoch puts them into its own
+       AI through the same two game functions, so its AI is in the owner's state (a hit on its weak point counts there as in
+       the owner's game). Relayed to the whole lobby by every server (a kind it does not know); a build before drops it */
+    NP_EV_BOSS_VERB = 14,
+    /* the lobby's play as its maker chose it (the NetPlay tab's scaling rows: gpu/vk/vk_menu.cpp): NpLobbyPlay, said by the
+       maker every 3 s and by any player holding it once the maker has gone quiet, so a player who joins late has it. A kind of
+       its own, not in NpRules (4 bytes the servers check, its spare bits too few): relayed to the whole lobby by every server;
+       a build before drops it */
+    NP_EV_LOBBY_PLAY = 15,
+    /* a boss's hatchlings as the boss's owner's game made them (host/netplay_mobs.c: Gohma's larvae, each player's set, Amber's
+       12-11 ask): NpObjs (the map), then its count NpHatch; each other game in that map whose Link is near makes one of its own
+       there, of its own set (listed and synced as its set's enemy), so every player in the fight has a set. Relayed to the whole
+       lobby by every server (a kind it does not know); a build before drops it */
+    NP_EV_MINION_HATCH = 16,
 };
+typedef struct {
+    uint8_t minion;    /* (its index in host/netplay_bosses.h npb_set_minion_name) */
+    uint8_t pad[3];
+    float pos[3];
+} NpHatch;
+_Static_assert(sizeof(NpHatch) == 16, "NpHatch is sent as it is: no padding");
+#define NP_HATCH_EVENT_MOST 16   /* (an event's entries at most) */
+typedef struct {
+    uint8_t version;     /* (1) */
+    uint8_t pad;
+    uint8_t scaling[6];  /* (NP_PLAY_*: 0 the game's own, 1 to 3: that many times the players in the map, Amber's 12-11 rule) */
+} NpLobbyPlay;
+_Static_assert(sizeof(NpLobbyPlay) == 8, "NpLobbyPlay is sent as it is: no padding");
+enum { NP_PLAY_ENEMY_HP = 0, NP_PLAY_ENEMY_DAMAGE, NP_PLAY_ENEMY_SPEED, NP_PLAY_BOSS_HP, NP_PLAY_BOSS_DAMAGE, NP_PLAY_BOSS_SPEED };
+typedef struct {
+    uint64_t key;      /* (the boss's: its NpObj key, kind 0) */
+    uint32_t seq;      /* (the sender's verbs of it, counted from 1 for each run of it it owns) */
+    uint16_t epoch;    /* (the run of it the sender owns, as its OWNER said) */
+    uint8_t what;      /* (NP_VERB_BRAIN: its brain verb was set; NP_VERB_ACTION: an action verb was asked) */
+    uint8_t arg;       /* (a brain verb's force; an action's "the verb changed") */
+    int32_t verb;
+    uint32_t pad;
+    uint8_t request[96];   /* (an action's request, the game's 0x60 bytes as asked: its asking node and plug are each game's own) */
+} NpBossVerb;
+_Static_assert(sizeof(NpBossVerb) == 120, "NpBossVerb is sent as it is: no padding");
+enum { NP_VERB_BRAIN = 0, NP_VERB_ACTION = 1 };
+#define NP_BOSS_VERBS_EVENT_MOST 32   /* (an event's entries at most) */
 typedef struct {
     uint32_t id;       /* (the maker's own count: with the event's sender, one spawn in every game) */
     uint8_t step;      /* (NP_SPAWN_MADE: it appeared there; NP_SPAWN_GONE: it left its maker's game alive, its copies go too) */
