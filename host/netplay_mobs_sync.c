@@ -24,8 +24,13 @@
      the record this game's Life step took; the owner replays it as its own hit. A kill of ours the owner's samples do not
      show is sent again (twice at most, 5 s).
    - Our own enemy's life read falling to 0 is its death: REMOVE dead, once (an enemy first read at 0 never dies so). Another's
-     REMOVE dead (its owner's, a late kill relayed, or the server's for one killed before we came) makes it nobody's and kills
-     ours (the lethal hit replayed: the game's own death, drop and room counters); still here 3 s on, it is deleted.
+     REMOVE dead (its owner's, a late kill relayed) makes it nobody's and kills ours (the lethal hit replayed: the game's own
+     death, drop and room counters); still here 3 s on, it is deleted. One whose REMOVE dead comes before any owner or sample
+     of it was killed before we came (the server keeps a map's dead while anyone is in it and gives them to whoever lists
+     them later): it is taken away at once, as the breaks are (host/netplay_breaks.c), with no death or drop of its own
+     (Amber, 12-10: a late joiner saw it come and die; 12-11: "u werent there for the drop"); a boss's or a part's is killed
+     as before (its own death ends its room), and so is one a locked room counts (NpmRead.counted: an Obj_EnemyCounter names
+     it, host/netplay_mob_counted.h), so the counter counts it and the room stays cleared.
    - HERE lists what we follow (awake, in a fight: a change of life or a hit within 12 s) and our status, on a change (twice a
      second at most; our status at once) and every 2 s; one off the walk two walks in a row, alive, owned and with no delete
      asked is away: listed 2 s more (or it comes back as it was). One the game asked to delete is gone at its first miss. The
@@ -49,7 +54,15 @@
      is shown (the owner's animation not put back over it) and said to its owner as a DAMAGE of 0, once in NPM_STUN_NS at
      most: the server hands the enemy to us, whose enemy is the stunned one (a boss as its rules allow).
 
-   Not yet (Squadala has them): made enemies (OBJECT_SPAWN, made ids), the rolled Stalchild, packs, the bosses' minions,
+   - A dungeon's sets (Amber, 12-11; host/netplay_mobs.c says which enemies): each player's own set of a map's enemies, made
+     ones on the network (kind 1, maker the player, key the placement's), kept here under a key of each maker's own
+     (npm_set_key). Ours: walked with NpmRead.maker ours, listed and sampled as made ones of ours, owned by us for good (the
+     server never asks them over). Another's: its OWNER from the server wants a copy of ours (npm_wants, once a sample says
+     where: the game side makes it with the game's create and walks it under that key), then a copy as any, its hits to its
+     maker; never listed by us; NPM_SET_COPIES at most; its maker's set gone (REMOVE gone, the server's: its maker left the
+     map) takes our copy away (a delete) and forgets it.
+
+   Not yet (Squadala has them): made enemies outside a dungeon's sets (OBJECT_SPAWN, made ids), the rolled Stalchild, packs, the bosses' minions,
    verbs, cutscenes, heart and scaling, drops kept once, enemy shots, the kill count's gate, difficulty's scaling, the brain
    path (its verb wraps 4 and 5), a hit with no fall said as a stun, REMOVE gone (an enemy the owner's game deleted with no
    death), a hit given through the Life step when its replay is refused (LifeTable), a copy's life raised through the step,
@@ -87,7 +100,8 @@ static int dead(const NpmObj *o) { return o->dead_at || o->dead_said || (o->ever
 static NpObj entry(const NpmObj *o, uint8_t who) {
     NpObj e;
     memset(&e, 0, sizeof e);
-    e.key = o->key, e.epoch = o->owner_known ? o->epoch : 0, e.who = who;
+    e.key = o->maker ? o->placed : o->key, e.kind = o->maker ? 1 : 0, e.maker = o->maker;   /* (a set's: kind 1, its maker's) */
+    e.epoch = o->owner_known ? o->epoch : 0, e.who = who;
     return e;
 }
 
@@ -98,6 +112,16 @@ int npm_find(const NpmSync *s, uint64_t key) {
 }
 static void forget(NpmSync *s, int i) {
     if (i >= 0 && i < s->n) s->o[i] = s->o[--s->n];
+}
+/* (another's set enemy, told us: a copy of ours to make, held under its maker's key; NPM_SET_COPIES at most) */
+static int want(NpmSync *s, uint64_t key, uint64_t placed, uint8_t maker) {
+    int theirs = 0;
+    for (int i = 0; i < s->n; i++) theirs += s->o[i].maker && s->o[i].maker != s->self;
+    if (s->n >= NPM_MOST || theirs >= NPM_SET_COPIES) return -1;
+    const int i = s->n++;
+    memset(&s->o[i], 0, sizeof s->o[i]);
+    s->o[i].key = key, s->o[i].placed = placed, s->o[i].maker = maker, s->o[i].want = 1;
+    return i;
 }
 
 void npm_reset(NpmSync *s, uint32_t scene, unsigned variant, uint8_t self) {
@@ -212,7 +236,9 @@ int npm_walk_seen(NpmSync *s, uint64_t key, uint64_t actor, const char *name, co
     }
     snprintf(o->name, sizeof o->name, "%s", name ? name : "");
     o->boss = s->bosses ? npb_kind(o->name) : NPB_NONE;
-    o->seen = 1, o->missed = 0, o->away_until = 0;
+    o->seen = 1, o->missed = 0, o->away_until = 0, o->counted = r->counted;
+    o->want = 0;
+    if (r->maker) o->maker = r->maker, o->placed = r->placed;
     take_read(s, o, r, now);
     return i;
 }
@@ -249,6 +275,7 @@ void npm_walk_end(NpmSync *s, int64_t now) {
     for (int i = s->n - 1; i >= 0; i--) {   /* (backwards: one forgotten takes the last one's place, already looked at) */
         NpmObj *o = &s->o[i];
         if (o->seen) continue;
+        if (o->maker && o->maker != s->self && o->want && !o->actor) continue;   /* (another's set: none made of it yet) */
         if (o->away_until) {
             if (now >= o->away_until) {
                 if (s->verbose) note(s, "%s %016llx: off our walk %d s: gone, its owner forgotten", o->name, hex(o->key), (int)(NPM_AWAY_NS / 1000000000LL));
@@ -258,8 +285,8 @@ void npm_walk_end(NpmSync *s, int64_t now) {
         }
         const int deleted = o->deleted_at && now - o->deleted_at <= NPM_GONE_NS;
         if (!deleted && ++o->missed < NPM_MISSED) continue;
-        if (!deleted && !dead(o) && o->role != NPM_NONE) {   /* (alive, owned, no delete asked: away, listed a while) */
-            o->away_until = now + NPM_AWAY_NS;
+        if (!deleted && !dead(o) && o->role != NPM_NONE) {   /* (alive, owned, no delete asked: away, listed a while; one of our set 30 s) */
+            o->away_until = now + (o->maker && o->maker == s->self ? NPM_SET_AWAY_NS : NPM_AWAY_NS);
             continue;
         }
         if (s->verbose) note(s, "%s %016llx gone (%s)", o->name, hex(o->key), deleted ? "its game deleted it" : dead(o) ? "dead" : "nobody's");
@@ -361,10 +388,18 @@ void npm_event(NpmSync *s, uint8_t sender, unsigned kind, unsigned count, const 
         const uint8_t *at = (const uint8_t *)entries + k * es;
         NpObj e;
         memcpy(&e, at, sizeof e);
-        if (e.kind != 0 || e.maker != 0) continue;   /* (made ones: to come) */
-        const int i = npm_find(s, e.key);
+        if (e.kind > 1 || (e.kind == 1) != (e.maker != 0)) continue;
+        const uint64_t key = npm_set_key(e.key, e.kind ? e.maker : 0);   /* (a set's under its maker's key) */
+        int i = npm_find(s, key);
+        if (i < 0 && e.kind == 1 && e.maker != s->self && kind == NP_EV_OBJ_OWNER && sender == NP_SERVER_ID && e.who == e.maker)
+            i = want(s, key, e.key, e.maker);   /* (another's set: a copy of ours to make) */
         if (i < 0) continue;   /* (not on our walk: its owner is not ours to keep) */
         NpmObj *o = &s->o[i];
+        if (kind == NP_EV_OBJ_REMOVE && o->maker && o->maker != s->self && e.who == NP_REMOVE_GONE &&
+            (sender == NP_SERVER_ID || sender == o->maker)) {   /* (its maker's set left: our copy goes too) */
+            o->gone_due = 1;
+            continue;
+        }
         switch (kind) {
         case NP_EV_OBJ_OWNER:
             if (sender == NP_SERVER_ID) apply_owner(s, o, e.who, e.epoch, now);
@@ -399,7 +434,13 @@ void npm_event(NpmSync *s, uint8_t sender, unsigned kind, unsigned count, const 
             if (e.who == NP_REMOVE_DEAD) {   /* (dead in its owner's game, or before we came: ours dies too; nobody's now) */
                 if (!o->dead_at && !o->dead_said) {
                     o->dead_at = now ? now : 1;
-                    note(s, "%s %016llx died in %s game: ours dies too", o->name, hex(o->key), sender == NP_SERVER_ID ? "another's (before we came)" : "its owner's");
+                    const int before = !o->owner_known && !o->rx_n && !o->has_owner_life;   /* (no owner, no sample of it ever) */
+                    o->before_came = before && !o->counted;
+                    note(s, "%s %016llx died in %s game: ours %s", o->name, hex(o->key),
+                         sender == NP_SERVER_ID ? "another's (before we came)" : "its owner's",
+                         o->before_came ? "taken away (killed before we came)"
+                         : before       ? "dies too (killed before we came, but a locked room counts it)"
+                                        : "dies too");
                 }
                 o->hit_sum = 0, o->hit_has_record = 0, o->dmg_in = 0, o->ask_due = 0;
                 o->owner_known = 0, o->owner = 0, o->role = NPM_NONE, o->rx_n = 0, o->rx_real = 0, o->has_owner_life = 0;
@@ -575,6 +616,14 @@ static const NpmObj *held_by(const NpmSync *s, const NpmObj *o) {
 
 static void dead_step(NpmSync *s, NpmObj *o, int64_t now, int act, NpmOut *out) {
     if (!o->dead_at || !act || o->away_until) return;
+    if (o->before_came && o->boss == NPB_NONE) {   /* (killed before we came: taken away at once, as a break is; no death, no drop) */
+        if (!o->delete_asked && out->n_deletes < NPM_OUT_MOST) {
+            out->deletes[out->n_deletes].key = o->key, out->deletes[out->n_deletes].actor = o->actor, out->n_deletes++;
+            o->delete_asked = 1, s->counts.deletes++;
+            note(s, "%s %016llx was killed before we came: taken away (life %d)", o->name, hex(o->key), o->r.has_life ? (int)o->r.life : -1);
+        }
+        return;
+    }
     if (o->r.has_life && o->r.life > 0 && !o->hurt_until && !o->kill_given && out->n_life < NPM_OUT_MOST) {   /* (the kill, through its game) */
         add_life(out, o, 0, o->r.life, 1, 0, NULL);
         start_hurt(o, o->r.life, now);
@@ -638,7 +687,7 @@ static void here_step(NpmSync *s, int64_t now, uint8_t status, NpmOut *out) {
     int n = 0;
     for (int i = 0; i < s->n && n < (int)NPM_HERE_MOST; i++) {   /* (all we follow: one missed once is listed, an away one 2 s) */
         const NpmObj *o = &s->o[i];
-        if ((o->away_until && now >= o->away_until) || dead(o)) continue;
+        if ((o->away_until && now >= o->away_until) || dead(o) || (o->maker && o->maker != s->self)) continue;   /* (not another's set) */
         out->here_e[n++] = entry(o, (uint8_t)((o->r.state == 4 ? NP_OBJ_AWAKE : 0) | (now < o->fight_until ? NP_OBJ_IN_FIGHT : 0) |
                                               (o->boss == NPB_ROOT ? NP_OBJ_BOSS : 0)));
     }
@@ -654,8 +703,19 @@ static void here_step(NpmSync *s, int64_t now, uint8_t status, NpmOut *out) {
 
 void npm_tick(NpmSync *s, int64_t now, uint8_t status, int act, NpmOut *out) {
     out->here = 0, out->n_here = 0, out->n_group = 0, out->n_samples = out->n_states = out->n_removes = out->n_damages = out->n_life = out->n_deletes = 0;
+    for (int i = s->n - 1; i >= 0; i--) {   /* (another's set left (its maker gone from the map): our copy taken away, then forgotten) */
+        NpmObj *o = &s->o[i];
+        if (!o->gone_due) continue;
+        if (o->actor && !o->delete_asked) {
+            if (out->n_deletes >= NPM_OUT_MOST) continue;
+            out->deletes[out->n_deletes].key = o->key, out->deletes[out->n_deletes].actor = o->actor, out->n_deletes++, s->counts.deletes++;
+            note(s, "%s %016llx: player %u's set left the map: our copy taken away", o->name, hex(o->placed), (unsigned)o->maker);
+        }
+        forget(s, i);
+    }
     for (int i = 0; i < s->n; i++) {
         NpmObj *o = &s->o[i];
+        if (o->want && !o->actor) continue;   /* (another's set: none made of it yet) */
         if (o->hurt_until && now >= o->hurt_until) o->hurt_until = 0;   /* (not taken in time: asked again if still wanted) */
         if (o->role == NPM_OWNER) owner_step(s, o, now, act, out);
         else if (o->role == NPM_COPY) copy_step(s, o, now, act, out);
@@ -747,6 +807,25 @@ void npm_frame(NpmSync *s, int64_t now, NpmFrame *f) {
     }
 }
 
+int npm_wants(const NpmSync *s, int64_t now, NpmWant *out, int cap) {
+    int n = 0;
+    for (int i = 0; i < s->n && n < cap; i++) {
+        const NpmObj *o = &s->o[i];
+        if (!o->want || o->actor || o->gone_due || o->role != NPM_COPY || !o->rx_n || o->dead_at || now - o->rx_at > NPM_STALE_NS ||
+            !finite_n(o->rx_last.pos, 3))
+            continue;
+        out[n].key = o->key, out[n].placed = o->placed, out[n].maker = o->maker;
+        memcpy(out[n].pos, o->rx_last.pos, sizeof out[n].pos), n++;
+    }
+    return n;
+}
+void npm_set_lost(NpmSync *s, uint64_t key) {
+    const int i = npm_find(s, key);
+    if (i < 0 || !s->o[i].maker || s->o[i].maker == s->self || s->o[i].dead_at) return;
+    NpmObj *o = &s->o[i];
+    o->actor = 0, o->want = 1, o->showing = 0, o->has_read = 0, o->away_until = 0, o->missed = 0, o->hit_sum = 0, o->hurt_until = 0;
+}
+
 int npm_release_all(NpmSync *s, NpmActor *out, int cap) {
     int n = 0;
     for (int i = 0; i < s->n; i++) {
@@ -817,6 +896,17 @@ int npm_stun_anim(const char *name, int boss) {
            starts(first, "DarkChance") || !strcmp(first, "Paralysis") || starts(first, "Freeze") || starts(base, "Tail_Chance");
 }
 
+int npm_event_anim(const char *name) {
+    if (!name || !name[0]) return 0;
+    if (starts(name, "AS-") || strstr(name, "Dm_")) return 1;
+    if (name[0] != 'C' || name[1] < '0' || name[1] > '9') return 0;
+    size_t k = 1;
+    while (name[k] >= '0' && name[k] <= '9') k++;
+    return name[k] == '-' || name[k] == '_';
+}
+
+int npm_wait_anim(const char *name) { return name && (!strcmp(name, "Sleep") || starts(name, "Pre_Battle_")); }
+
 int npm_own_anim(NpmSync *s, uint64_t key, const char *anim, int64_t now) {
     const int i = npm_find(s, key);
     if (i < 0) return 0;
@@ -825,6 +915,23 @@ int npm_own_anim(NpmSync *s, uint64_t key, const char *anim, int64_t now) {
     char was[NPM_NAME];
     snprintf(was, sizeof was, "%s", o->own_anim);
     snprintf(o->own_anim, sizeof o->own_anim, "%s", anim ? anim : "");
+    if (boss && o->role == NPM_COPY && !o->dead_at && npm_event_anim(anim)) {
+        /* (its own intro here while its owner's boss still waits for its fight: our game woke it (12-11 lab: the owner's Link
+           elsewhere, the other player looked up at Gohma, and no fight began in either game). Said to its owner as a stun, which
+           the server's rules hand a boss over by; our intro shown meanwhile, its owner's waiting pose not put over it) */
+        char theirs[NPM_NAME] = "";
+        if (o->rx_real && o->rx_last.anim_n && o->rx_last.anim_n < NPM_NAME) memcpy(theirs, o->rx_last.anim, o->rx_last.anim_n), theirs[o->rx_last.anim_n] = 0;
+        if (npm_wait_anim(theirs)) {
+            if (!npm_event_anim(was)) {
+                o->fight_until = now + NPM_FIGHT_NS;
+                if (!o->stun_at || now - o->stun_at >= NPM_STUN_NS) o->stun_due = 1;
+                note(s, "%s %016llx began its own fight here (%s) while its owner's waits (%s): asked for", o->name, hex(o->key),
+                     o->own_anim, theirs);
+            }
+            o->own_stun = 0;
+            return 1;
+        }
+    }
     if (o->role != NPM_COPY || o->dead_at || !npm_stun_anim(anim, boss)) {
         o->own_stun = 0;
         return 0;
