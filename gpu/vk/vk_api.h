@@ -600,7 +600,13 @@ typedef struct MkwVkHost {
     /* ((Triforce) 26) the renderer says, each present, whether frames are being made and a world-space UI (a speech bubble) is to be
        drawn into the HUD-free picture too (RX_VK_FG_WORLD_HUD): the host then tags the draws of such a pane (host/hos_ui_tag.c) */
     void (*ui_world)(int on);
+    /* ((Triforce) the N64 menu's Map page (host/oot_map.c): HOS_MAP_WHERE where Link is (its map's name into text, "KokiriForest_Child";
+       2 a child, 1 an adult, 0 none: a load, the title); HOS_MAP_VISITED a place (its name in text) visited, 1, 0 not, -1 not known;
+       HOS_MAP_DUNGEON_ITEMS a dungeon's (its name in text) items, bit 0 its Map, 1 its Compass, 2 its Boss Key, bits 8 on its small
+       keys, -1 not one */
+    int (*map_query)(int op, char *text, int capacity);
 } MkwVkHost;
+enum { HOS_MAP_WHERE, HOS_MAP_VISITED, HOS_MAP_DUNGEON_ITEMS };
 
 /* ((Triforce, version 22) one completed temporal upscale's camera jitter sample: the scene's width and height and the jitter
    sequence's length, together; all zero while no upscaler jitters (host/rx_backend.c hos_dlss_jitter_clip) */
