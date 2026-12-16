@@ -606,7 +606,10 @@ typedef struct MkwVkHost {
        keys, -1 not one */
     int (*map_query)(int op, char *text, int capacity);
 } MkwVkHost;
-enum { HOS_MAP_WHERE, HOS_MAP_VISITED, HOS_MAP_DUNGEON_ITEMS };
+enum { HOS_MAP_WHERE, HOS_MAP_VISITED, HOS_MAP_DUNGEON_ITEMS,
+       HOS_MAP_KEY,     /* (a chest of the dungeon Link is in opened, live (its placement's decimal id in text): 1, 0 not, -1 not known) */
+       HOS_MAP_LINK,    /* (Link's place and facing into text, "x y z fx fz": 1, 0 not known) */
+       HOS_MAP_ENTRANCE };   /* (the way into his room he last came through, and his facing then, as HOS_MAP_LINK: 1, 0 none) */
 
 /* ((Triforce, version 22) one completed temporal upscale's camera jitter sample: the scene's width and height and the jitter
    sequence's length, together; all zero while no upscaler jitters (host/rx_backend.c hos_dlss_jitter_clip) */
