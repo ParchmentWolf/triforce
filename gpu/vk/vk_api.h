@@ -423,7 +423,7 @@ enum { HOS_OPT_OCARINA_STICK = 470 };
 enum { HOS_OPT_OCARINA_CLASSIC = 471 };
 /* ((Triforce) HOS_OPT_ESS_TURN: the ESS Turning row, with R Stick Mode C Buttons (1 on): a push of the left stick too small to walk
    turns Link in place, the N64's ESS steps (host/oot_ess.c) */
-enum { HOS_OPT_ESS_TURN = 510 };   /* (past NetPlay's 480..504) */
+enum { HOS_OPT_ESS_TURN = 472 };
 /* ((Triforce) 11-24) A bug capture's settings changed from the defaults (host/bug_capture.c, capture.txt; 286 to 289 the bug
    capture's). HOS_OPT_BUG_SETTINGS, option_set 1: the menu writes down its rows that are not at their defaults, as it shows
    them, "Name: value (default: value)" a line each, or one line that says none is; option: the next byte of that text,
