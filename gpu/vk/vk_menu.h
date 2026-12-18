@@ -2,6 +2,7 @@
 #pragma once
 
 #include "vk_internal.h"
+#include "../../host/oot_targets.h"   // ((Triforce) OOT_TARGET_COUNT: Options df_tgt
 #include "replay_threads.h"   // (the Replay helper threads row: its Automatic and what it is unless set)
 
 namespace mkwvk {
@@ -267,6 +268,23 @@ struct Options {
     int wide_hud = 0;        // (Triforce) with Ultrawide: 0 the HUD in the middle 16:9, 1 its corner pieces at the screen's edges (host/oot_wide_hud.c)
     int sprint_button = 0;   // (Triforce) the sprint button: 0 off, 1 the left stick's click, 2 B (host/oot_sprint.h)
     int right_handed = 0;    // (Triforce) Link right-handed: his animation mirrored, what he holds in the other hand (host/vr_body.c)
+    int np_scaling = 0;      // (Triforce) Difficulty's Lesser Enemies HP Modifier: hundredths, 0 to 1000 by 5 (0 the game's own;
+                             // host/oot_difficulty.c); its key and its NetPlay name kept
+    int np_enemy_damage = 0;   // (Triforce) the same for the damage enemies deal, their speed, and a boss's HP, damage and speed
+    int np_enemy_speed = 0;
+    int np_boss_hp = 0;
+    int np_boss_damage = 0;
+    int np_boss_speed = 0;
+    int np_mini_set[6] = {0, 1, 0, 1, 0, 1};   // (Triforce) the Mini-Bosses': HP, DMG and Speed at 0, 2, 4 (the odd ones NetPlay's)
+    // (Triforce) each named enemy's and boss's: HP, DMG and Speed at 0, 2, 4 (the odd ones NetPlay's Scales, Add Per Player, 1),
+    // and its Use Override
+    struct DfTargets {
+        int v[OOT_TARGET_COUNT][6]{};
+        int on[OOT_TARGET_COUNT]{};   // (Use Override: its own modifiers used, its kind's General ones else)
+        constexpr DfTargets() {
+            for (int t = 0; t < OOT_TARGET_COUNT; t++) v[t][1] = v[t][3] = v[t][5] = 1;
+        }
+    } df_tgt;
     int ledge_jump = 0;      // (Triforce) 0 Off (the game's own), 1 On: running off a ledge jumps (host/oot_ledge_jump.c)
     int sprint_mode = 0;     // 0 toggle (a press starts it, the next ends it), 1 hold
     int sword_button = 0;    // (Triforce) the sword's button: 0 Y, the game's; 1 Put Away, B or X (host/oot_sword_button.c)

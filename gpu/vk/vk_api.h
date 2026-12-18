@@ -424,6 +424,13 @@ enum { HOS_OPT_OCARINA_CLASSIC = 471 };
 /* ((Triforce) HOS_OPT_ESS_TURN: the ESS Turning row, with R Stick Mode C Buttons (1 on): a push of the left stick too small to walk
    turns Link in place, the N64's ESS steps (host/oot_ess.c) */
 enum { HOS_OPT_ESS_TURN = 472 };
+/* ((Triforce) Gameplay's Difficulty (host/oot_difficulty.c), in NetPlay's numbers (4096 on), so every branch has them alike: the
+   Lesser Enemies' and Bosses' General HP, DMG and Speed Modifiers (hundredths, 0 the game's own, to 1000 by 5); the Mini-Bosses'
+   (HOS_OPT_NP_MINI_SET + 0, 2, 4); each named one's (HOS_OPT_NP_TARGET_BASE + target * 6 + 0, 2, 4: host/oot_targets.h) and its
+   Use Override (HOS_OPT_NP_TARGET_ON_BASE + target, 0 Off, 1 On) */
+enum { HOS_OPT_NP_SCALING = 4097, HOS_OPT_NP_ENEMY_DAMAGE = 4098, HOS_OPT_NP_ENEMY_SPEED = 4099, HOS_OPT_NP_BOSS_HP = 4100,
+       HOS_OPT_NP_BOSS_DAMAGE = 4101, HOS_OPT_NP_BOSS_SPEED = 4102 };
+enum { HOS_OPT_NP_MINI_SET = 4115 /* to 4120 */, HOS_OPT_NP_TARGET_BASE = 8192, HOS_OPT_NP_TARGET_ON_BASE = 9216 };
 /* ((Triforce) 11-24) A bug capture's settings changed from the defaults (host/bug_capture.c, capture.txt; 286 to 289 the bug
    capture's). HOS_OPT_BUG_SETTINGS, option_set 1: the menu writes down its rows that are not at their defaults, as it shows
    them, "Name: value (default: value)" a line each, or one line that says none is; option: the next byte of that text,

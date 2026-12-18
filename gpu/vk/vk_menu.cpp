@@ -198,7 +198,11 @@ enum MenuTab {
     TAB_1998 = TAB_MECH + 1,          // ((Triforce) Gameplay's Enhancements: the 1998 Features page
     TAB_FASTQ = TAB_1998 + 1,         // ((Triforce) Gameplay's Enhancements: the FasterQuest page
     TAB_DIFFICULTY = TAB_FASTQ + 1,   // ((Triforce) the Mechanics page's Difficulty page: a page in a page; its row hidden while it has none
-    TAB_HIDDEN = TAB_DIFFICULTY + 1    // ((Triforce, options_version 7) saved values a merged row stands for: never shown, merged_rows.h)
+    TAB_DF_ENEMY = TAB_DIFFICULTY + 1,   // ((Triforce) Difficulty's Lesser Enemies, Mini-Bosses and Bosses: the modifiers, and
+    TAB_DF_MINI = TAB_DF_ENEMY + 1,      // each named one's own (TAB_DF_ONE)
+    TAB_DF_BOSS = TAB_DF_MINI + 1,
+    TAB_DF_ONE = TAB_DF_BOSS + 1,        // ((Triforce) one named enemy's or boss's own modifiers (df_one_open)
+    TAB_HIDDEN = TAB_DF_ONE + 1    // ((Triforce, options_version 7) saved values a merged row stands for: never shown, merged_rows.h)
 };
 /// (a slot for every tab and page that shows rows: tab_selected, and the rows' scrolling, scroll_at and its kin)
 constexpr int kTabSlots = TAB_HIDDEN;
@@ -244,7 +248,10 @@ constexpr char kDlss5Row[] = "DLSS 5 settings";
 constexpr char kMechRow[] = "Mechanics";
 constexpr char k1998Row[] = "1998 Features";
 constexpr char kFastQRow[] = "FasterQuest";
-constexpr char kDifficultyRow[] = "Difficulty";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
+constexpr char kDifficultyRow[] = "Difficulty";   // ((Triforce) the Mechanics page's row that opens the Difficulty page)
+constexpr char kDfEnemyRow[] = "Lesser Enemies";   // ((Triforce) the Difficulty page's rows that open its three pages
+constexpr char kDfMiniRow[] = "Mini-Bosses";
+constexpr char kDfBossRow[] = "Bosses";
 struct SubPage {
     MenuTab page, tab;   // (tab: the tab or the page it opens from, Back's way)
     const char* row;     // (the row that opens it, on tab)
@@ -264,6 +271,10 @@ constexpr SubPage kSubPages[] = {
     {TAB_1998, TAB_GAMEPLAY, k1998Row, k1998Row},
     {TAB_FASTQ, TAB_GAMEPLAY, kFastQRow, kFastQRow},
     {TAB_DIFFICULTY, TAB_MECH, kDifficultyRow, kDifficultyRow},
+    {TAB_DF_ENEMY, TAB_DIFFICULTY, kDfEnemyRow, kDfEnemyRow},
+    {TAB_DF_MINI, TAB_DIFFICULTY, kDfMiniRow, kDfMiniRow},
+    {TAB_DF_BOSS, TAB_DIFFICULTY, kDfBossRow, kDfBossRow},
+    {TAB_DF_ONE, TAB_DIFFICULTY, "", ""},   // ((Triforce) opened by a named row: df_one_open; titled by its target
     {TAB_VRPAGE, TAB_CONTROLS, "VR Controls", "VR Controls"},   // ((Triforce VR) its rows: the hand controllers'
     {TAB_3DPAGE, TAB_DISPLAY, "3D Settings", "3D Settings"},    // ((Triforce VR) Display's 3D Style: flat screen 3D's
     {TAB_VRSET, TAB_DISPLAY, "VR Settings", "VR Settings"},     // ((Triforce VR) Display's 3D Style: the headset's view
@@ -300,9 +311,12 @@ int page_of_row(const Row& r) {
     return -1;
 }
 /// A tab's or a page's name, as the strip and the tuning bar show it
+int df_one_t = 0;   // ((Triforce) the named enemy or boss TAB_DF_ONE shows
+int df_one_none[6];   // (its rows' values before one is opened: 0, 2, 4, Use Override 1)
 const char* tab_title(int t) {
     static const char* const strip[TAB_COUNT] = {"Display", "Graphics", "Performance", "Audio", "Controls", "Gameplay", "System", "Debug"};
     if (t >= 0 && t < TAB_COUNT) return strip[t];
+    if (t == TAB_DF_ONE) return oot_target_name(df_one_t);
     for (const SubPage& p : kSubPages)
         if (p.page == t) return p.title;
     return "";
@@ -1389,6 +1403,22 @@ const char* tx_text_size(int v) {
     if ((unsigned)v >= sizeof t / sizeof t[0]) return t[0];
     return t[v];
 }
+// ((Triforce) the Difficulty's modifiers (host/oot_difficulty.c): a setting in hundredths, shown as 1.50, and what it makes
+const char* tx_df_scale(int v) {
+    static char b[16];
+    if (v <= 0) return "Default";
+    snprintf(b, sizeof b, "%d.%02d", v / 100, v % 100);
+    return b;
+}
+const char* hn_df_scale(int v, int variant) {
+    static char b[48];
+    if (variant > 0) return nullptr;
+    if (v <= 0) return "The game's own.";
+    snprintf(b, sizeof b, "%d%% of the game's own.", 100 + v);
+    return b;
+}
+int df_named(const Row& r);
+void df_one_open(int t);
 // (Triforce) The Damage taken row (host/oot_damage.c, host/oot_play.h OOT_DAMAGE_*)
 const char* tx_damage_taken(int v) {
     static const char* const t[] = {"Half", "Normal", "Double", "Quadruple"};
@@ -3243,6 +3273,55 @@ Row rows[] = {
     {TAB_DIFFICULTY, "Hurt Scaling", &opts.damage_taken, 0, 3, 1, tx_damage_taken,
      "How much of Link's hearts each hit takes. Healing is unchanged.",
      nullptr, false, true, -1, false, "damage_taken"},
+    {TAB_DIFFICULTY, kDfEnemyRow, nullptr, 0, 0, 0, nullptr, "How much tougher, harder hitting and faster enemies are."},
+    {TAB_DIFFICULTY, kDfMiniRow, nullptr, 0, 0, 0, nullptr, "The same for the mini-bosses: Dark Link, Flare Dancer, Big Octo and the rest."},
+    {TAB_DIFFICULTY, kDfBossRow, nullptr, 0, 0, 0, nullptr, "The same for the dungeon bosses."},
+    // ((Triforce) the enemies', mini-bosses' and bosses' modifiers (host/oot_difficulty.c): a named one's own while its Use Override
+    // is On, its kind's General ones else
+    MENU_HEADING(TAB_DF_ENEMY, "General"),
+    {TAB_DF_ENEMY, "HP Modifier", &opts.np_scaling, 0, 1000, 5, tx_df_scale, "How much more life enemies have: 1.00 is twice as much.",
+     hn_df_scale, false, true, -1, false, "np_enemy_hp_scale"},
+    {TAB_DF_ENEMY, "DMG Modifier", &opts.np_enemy_damage, 0, 1000, 5, tx_df_scale, "How much more damage enemies deal: 1.00 is twice as much.",
+     hn_df_scale, false, true, -1, false, "np_enemy_damage_scale"},
+    {TAB_DF_ENEMY, "Speed Modifier", &opts.np_enemy_speed, 0, 1000, 5, tx_df_scale, "How much faster enemies move and attack: 1.00 is twice as fast.",
+     hn_df_scale, false, true, -1, false, "np_enemy_speed_scale"},
+#define DF_TGT_ROW_E(id, kind, name, pats) DF_TGT_ROW_E_##kind(name)
+#define DF_TGT_ROW_E_OOT_TGT_ENEMY(name) {TAB_DF_ENEMY, name, nullptr, 0, 0, 0, nullptr, "Its own HP, DMG and Speed modifiers."},
+#define DF_TGT_ROW_E_OOT_TGT_BOSS(name)
+#define DF_TGT_ROW_E_OOT_TGT_MINI(name)
+    MENU_HEADING(TAB_DF_ENEMY, "Individual Overrides"),
+    OOT_TARGETS(DF_TGT_ROW_E)
+    MENU_HEADING(TAB_DF_MINI, "General"),
+    {TAB_DF_MINI, "HP Modifier", &opts.np_mini_set[0], 0, 1000, 5, tx_df_scale, "How much more life mini-bosses have: 1.00 is twice as much.",
+     hn_df_scale, false, true, -1, false, "np_mini_hp"},
+    {TAB_DF_MINI, "DMG Modifier", &opts.np_mini_set[2], 0, 1000, 5, tx_df_scale, "How much more damage mini-bosses deal: 1.00 is twice as much.",
+     hn_df_scale, false, true, -1, false, "np_mini_dmg"},
+    {TAB_DF_MINI, "Speed Modifier", &opts.np_mini_set[4], 0, 1000, 5, tx_df_scale, "How much faster mini-bosses move and attack: 1.00 is twice as fast.",
+     hn_df_scale, false, true, -1, false, "np_mini_speed"},
+#define DF_TGT_ROW_M(id, kind, name, pats) DF_TGT_ROW_M_##kind(name)
+#define DF_TGT_ROW_M_OOT_TGT_ENEMY(name)
+#define DF_TGT_ROW_M_OOT_TGT_BOSS(name)
+#define DF_TGT_ROW_M_OOT_TGT_MINI(name) {TAB_DF_MINI, name, nullptr, 0, 0, 0, nullptr, "Its own HP, DMG and Speed modifiers, its parts' too."},
+    MENU_HEADING(TAB_DF_MINI, "Individual Overrides"),
+    OOT_TARGETS(DF_TGT_ROW_M)
+    MENU_HEADING(TAB_DF_BOSS, "General"),
+    {TAB_DF_BOSS, "HP Modifier", &opts.np_boss_hp, 0, 1000, 5, tx_df_scale, "How much more life a boss has: 1.00 is twice as much.",
+     hn_df_scale, false, true, -1, false, "np_boss_hp_scale"},
+    {TAB_DF_BOSS, "DMG Modifier", &opts.np_boss_damage, 0, 1000, 5, tx_df_scale, "How much more damage a boss deals: 1.00 is twice as much.",
+     hn_df_scale, false, true, -1, false, "np_boss_damage_scale"},
+    {TAB_DF_BOSS, "Speed Modifier", &opts.np_boss_speed, 0, 1000, 5, tx_df_scale, "How much faster a boss moves and attacks: 1.00 is twice as fast.",
+     hn_df_scale, false, true, -1, false, "np_boss_speed_scale"},
+#define DF_TGT_ROW_B(id, kind, name, pats) DF_TGT_ROW_B_##kind(name)
+#define DF_TGT_ROW_B_OOT_TGT_ENEMY(name)
+#define DF_TGT_ROW_B_OOT_TGT_BOSS(name) {TAB_DF_BOSS, name, nullptr, 0, 0, 0, nullptr, "Its own HP, DMG and Speed modifiers, its parts' too."},
+#define DF_TGT_ROW_B_OOT_TGT_MINI(name)
+    MENU_HEADING(TAB_DF_BOSS, "Individual Overrides"),
+    OOT_TARGETS(DF_TGT_ROW_B)
+    // ((Triforce) one named enemy's or boss's own modifiers: their values pointed at its own when it is opened (df_one_open)
+    {TAB_DF_ONE, "HP Modifier", &df_one_none[0], 0, 1000, 5, tx_df_scale, "How much more life it has: 1.00 is twice as much.", hn_df_scale},
+    {TAB_DF_ONE, "DMG Modifier", &df_one_none[2], 0, 1000, 5, tx_df_scale, "How much more damage it deals: 1.00 is twice as much.", hn_df_scale},
+    {TAB_DF_ONE, "Speed Modifier", &df_one_none[4], 0, 1000, 5, tx_df_scale, "How much faster it moves and attacks: 1.00 is twice as fast.", hn_df_scale},
+    {TAB_DF_ONE, "Use Override", &df_one_none[1], 0, 1, 1, tx_onoff, "On: these modifiers are used for it. Off: its kind's General modifiers are."},
     MENU_HEADING(TAB_FASTQ, "Skips"),
     // (Triforce: host/oot_autoload.c, the title's list and the file select pressed through as benchmark mode does; read once,
     // when the title's list first shows, so a change is the next start's)
@@ -4399,6 +4478,28 @@ bool page_shows(int page) {
         if (rows[j].tab == page && !rows[j].heading && row_shown(j)) return true;
     return false;
 }
+/// ((Triforce) a named enemy's or boss's row on its Difficulty page: its target, -1 none
+int df_page_kind(int tab) {
+    return tab == TAB_DF_BOSS ? OOT_TGT_BOSS : tab == TAB_DF_MINI ? OOT_TGT_MINI : tab == TAB_DF_ENEMY ? OOT_TGT_ENEMY : -1;
+}
+int df_named(const Row& r) {
+    const int kind = df_page_kind(r.tab);
+    if (r.value || r.heading || kind < 0) return -1;
+    for (int t = 0; t < OOT_TARGET_COUNT; t++)
+        if (oot_target_kind(t) == kind && !strcmp(r.name, oot_target_name(t))) return t;
+    return -1;
+}
+/// ((Triforce) TAB_DF_ONE as that target's: its modifiers' values (0, 2, 4) and Use Override pointed at its own
+void df_one_open(int t) {
+    df_one_t = t;
+    int k = 0;
+    for (Row& r : rows) {
+        if (r.tab != TAB_DF_ONE || !r.value) continue;
+        if (!strcmp(r.name, "Use Override")) r.value = &opts.df_tgt.on[t];
+        else if (k < 6) r.value = &opts.df_tgt.v[t][k], k += 2;
+    }
+    cur_tab = TAB_DF_ONE, tab_selected[TAB_DF_ONE] = 0;
+}
 /// ((Triforce, 12-08) the Ray tracing rows are offered here: the device traces (vk_rt.h scene_supported, unless RX_VK_RT=0) and, from
 /// NVIDIA, is an RTX card (rt_offered.h)
 bool rt_offered_here() {
@@ -4558,7 +4659,7 @@ const char* ini_key(const Row& r) {
 /// (Triforce) A row kept in triforce_options.ini: every row with a value but the Game language, whose choice is
 /// language.txt's
 bool ini_row(const Row& r) {
-    return r.value && r.value != &opts.language && !is_merged(r.value) && r.value != &output_pick &&
+    return r.value && r.tab != TAB_DF_ONE && r.value != &opts.language && !is_merged(r.value) && r.value != &output_pick &&
            !dlss5_unsaved(r.value);   // ((Triforce) the DLSS 5 preset: what the rows it sets hold, not saved)
 }
 
@@ -4911,7 +5012,7 @@ void save() {
             // (Triforce: the RivaTuner limit row of the test builds is gone, RivaTuner being the limiter wherever it can be:
             // its line is read by nothing and is not written again. (options_version 7) Nor are the lines of the rows whose job
             // is done otherwise now: merged_rows.h kDropped, read once by menu_init's migration)
-            mine |= key == "rivatuner_limit" || !strncmp(key.c_str(), "vr_flat_", 8);   // ((Triforce VR) written below
+            mine |= key == "rivatuner_limit" || !strncmp(key.c_str(), "vr_flat_", 8) || !strncmp(key.c_str(), "np_t_", 5);   // ((Triforce VR) written below
             for (const char* dropped : merged_rows::kDropped) mine |= key == dropped;
             for (const Row& r : rows)
                 if (!mine && r.value && key == ini_key(r)) mine = true;
@@ -4931,6 +5032,14 @@ void save() {
     };
     for (const Row& r : rows)
         if (ini_row(r)) put(ini_key(r), std::to_string(*r.value));
+    for (int t = 0; t < OOT_TARGET_COUNT; t++) {   // ((Triforce) each named enemy's or boss's override (those changed): Difficulty's
+        const int* v = opts.df_tgt.v[t];
+        const int on = opts.df_tgt.on[t];
+        if (!on && !v[0] && !v[2] && !v[4] && v[1] == 1 && v[3] == 1 && v[5] == 1) continue;
+        char b[64];
+        snprintf(b, sizeof b, "%d,%d,%d,%d,%d,%d,%d", v[0], v[1], v[2], v[3], v[4], v[5], on);
+        put(std::string("np_t_") + oot_target_slug(t), b);
+    }
     for (const auto& [k, v] : vr_flat)   // ((Triforce VR) the player's own picture settings, kept while VR is on
         put("vr_flat_" + k, std::to_string(v));
     if (remembered_custom.h) put("output_custom_size", std::to_string(remembered_custom.w) + "x" + std::to_string(remembered_custom.h));
@@ -5523,8 +5632,8 @@ int scrolled_to[kTabSlots];
     for (int& s : scrolled_to) s = -1;
     return true;
 }();
-static_assert(kTabSlots == 25, "a slot for each tab, the Motion page, ((Triforce VR)) the three VR pages, the Controls page, the Remembered page, the Simulated turf page and "
-                               "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest and Difficulty, the last)");
+static_assert(kTabSlots == 29, "a slot for each tab, the Motion page, ((Triforce VR)) the three VR pages, the Controls page, the Remembered page, the Simulated turf page and "
+                               "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's)");
 float scroll_want[kTabSlots];   // (where scroll_at is going: the wheel moves it, a new selection too)
 // ((Triforce) the page slider: the scroll bar beside a list (scroll_bar), taken by the mouse. The owner: "I want you to make
 // that accessible for mouse. So when a player clicks that, it should be able to move up or down. How a normal touch slider
@@ -11608,6 +11717,15 @@ void menu_init() {
                 *r.value = r.value == &opts.output_res ? output_choice(v) : std::min(std::max(v, r.lo), r.hi);
             }
             has_resolution |= !strcmp(line, "resolution");
+            if (!strncmp(line, "np_t_", 5))   // ((Triforce) a named enemy's or boss's override: Difficulty's
+                for (int t = 0; t < OOT_TARGET_COUNT; t++)
+                    if (!strcmp(line + 5, oot_target_slug(t))) {
+                        int v[7] = {};
+                        if (sscanf(eq + 1, "%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) >= 6) {
+                            for (int k = 0; k < 6; k++) opts.df_tgt.v[t][k] = k % 2 ? std::clamp(v[k], 0, 2) : std::clamp(v[k], 0, 1000);
+                            opts.df_tgt.on[t] = v[6] ? 1 : 0;
+                        }
+                    }
             if (!strcmp(line, "assignable_dpad")) old_dpad = atoi(eq + 1);
             if (!strcmp(line, "vr_scheme")) old_scheme = atoi(eq + 1);
             if (!strcmp(line, "radial_menus")) old_radial = atoi(eq + 1);
@@ -12811,14 +12929,14 @@ void menu_option_set(int id, int value) {
 // Recursive: a setter reached from inside menu_tick's frame on the same thread does not lock itself out
 std::recursive_mutex menu_mu;
 static bool bridge_row(int i) {
-    return rows[i].value && !rows[i].heading && rows[i].cheat < 0 && rows[i].tab != TAB_HIDDEN && row_shown(i);
+    return rows[i].value && !rows[i].heading && rows[i].cheat < 0 && rows[i].tab != TAB_HIDDEN && rows[i].tab != TAB_DF_ONE && row_shown(i);
 }
 static void bridge_fill(int i, MkwVkSetting* out) {
     // (a page's rows under its tab's name (strip_tab), but the Motion page's: "motion", as before)
     static const char* const tabs[] = {"display", "graphics", "performance", "audio", "controls", "gameplay", "system", "debug",
                                        "motion", "controls", "display", "display",   // ((Triforce VR) VR Controls, 3D Settings, VR Settings
                                        "controls", "graphics", "graphics", "display", "display", "audio", "controls", "graphics", "graphics",
-                                       "gameplay", "gameplay", "gameplay", "gameplay", "hidden"};
+                                       "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "hidden"};
     static_assert(sizeof tabs / sizeof tabs[0] == TAB_HIDDEN + 1, "a name for each MenuTab");
     const Row& r = rows[i];
     *out = MkwVkSetting{};
@@ -14586,7 +14704,10 @@ void menu_tick() {
         }
         // (back from a page to its tab: the Motion page to Controls, ((Triforce, N64 Classic)) the Remembered page to Graphics,
         // ((12-06)) every page of kSubPages to its tab)
-        if (press[5] && is_sub_page(cur_tab)) cur_tab = parent_tab(cur_tab), press[5] = false, changed = true;
+        if (press[5] && cur_tab == TAB_DF_ONE)
+            cur_tab = oot_target_kind(df_one_t) == OOT_TGT_BOSS ? TAB_DF_BOSS : oot_target_kind(df_one_t) == OOT_TGT_MINI ? TAB_DF_MINI : TAB_DF_ENEMY,
+            press[5] = false, changed = true;
+        else if (press[5] && is_sub_page(cur_tab)) cur_tab = parent_tab(cur_tab), press[5] = false, changed = true;
         if (press[5] && pending) pending = nullptr, changed = true;   // (a Restart or Quit waiting for its second press: cancelled)
         else if (press[5] && ask_first()) {}   // (Apply's question first, then the restart question: ((Triforce, 11-26)) ask_first)
         else if (press[5]) open_now = false;
@@ -14634,6 +14755,10 @@ void menu_tick() {
         else if (press[7] && is_files_row(r)) files_open(false), press[7] = false, changed = true;
         // (a row that opens a page: the Motion row, ((Triforce, N64 Classic)) Remembered settings, ((12-06)) every row of kSubPages.
         // Before the rows of no value that open the Controls page, below)
+        else if (press[7] && df_named(r) >= 0) {   // ((Triforce) a named enemy or boss: its own rows
+            df_one_open(df_named(r));
+            press[7] = false, changed = true;
+        }
         else if (press[7] && page_of_row(r) >= 0) {
             const int to = page_of_row(r);
             cur_tab = to, tab_selected[to] = 0, press[7] = false, changed = true;
