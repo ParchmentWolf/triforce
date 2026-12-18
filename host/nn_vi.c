@@ -693,7 +693,7 @@ volatile uint64_t hos_res_module = 0;   /* (f_831f3200's object, whose +0xe5c is
    step is 1/60: discarding it made alternating short/long frames advance more game time than elapsed wall time.
    Keep at most four nominal frames of debt so unpaced fast presents cannot leave a long recovery. Steps beyond
    1/15 s are still dropped, rather than caught up after a long stall. */
-/* ((Triforce VR) the most frames of game time one update steps (HOS_STEP_MOST=<1-4>, 2 by default; 4 before): a longer step
+/* ((Triforce) the most frames of game time one update steps (HOS_STEP_MOST=<1-4>, 2 by default; 4 before): a longer step
    let a fall pass through the floor under ~20 fps. Under 60 / it the game runs slower than real time */
 static int step_most(void) {
     static int most;
