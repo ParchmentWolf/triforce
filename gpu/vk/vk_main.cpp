@@ -2295,4 +2295,3 @@ int display_refresh_mhz() {
     return mhz;
 }
 } // namespace mkwvk
-
