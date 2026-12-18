@@ -33,7 +33,7 @@ const Art* art(const char* name);
 void items_want(const char* mals);
 const Art* item_icon(const char* actor);
 const char* item_text(const char* label);
-/// (Triforce VR) The format the overlays' pipeline draws into (the window images' views), UNDEFINED before the first begin
+/// (Triforce) The format the overlays' pipeline draws into (the window images' views), UNDEFINED before the first begin
 VkFormat draw_format();
 /// (Triforce) The button icons' font asked for: read at the next begin, the one the game was served this run
 /// (host/prompts.c: the controller's face) or the game's own
