@@ -440,7 +440,8 @@ static int preferred_server() {
 namespace {
 /// ((Triforce VR) Windows: the runtimes of the VR servers running now, from those the system lists (HKLM
 /// SOFTWARE\\Khronos\\OpenXR\\1\\AvailableRuntimes: each a manifest's path), not only the one it calls active, in the order tried:
-/// Virtual Desktop's (VDXR), Meta's (Link), SteamVR's last (12-14: a streamer's own runtime first, no layer between; SteamVR
+/// with Auto, the system's active one first (HKLM ...\\OpenXR\\1 ActiveRuntime), unless it is a known server's that does not run
+/// (trying it would start it); then Virtual Desktop's (VDXR), Meta's (Link), SteamVR's last (12-14: a streamer's own runtime first, no layer between; SteamVR
 /// the last step). Meta's service runs in the background: a runtime that finds no headset gives way to the next (init). Empty:
 /// none of them, or none listed (the loader's own choice)
 std::vector<std::pair<std::string, std::string>> windows_runtimes() {
@@ -473,6 +474,23 @@ std::vector<std::pair<std::string, std::string>> windows_runtimes() {
     }
     const int first = preferred_server();   // ((Triforce VR) the chosen one before the rest, which follow as they did
     if (first >= 0 && !runs[first]) rt_log("vr: the preferred %s does not run: as Auto", kinds[first].name);
+    const auto kind_of = [&](const std::string &m) {   // (the known kind whose manifest m is, -1 none)
+        std::string low = m;
+        for (char &ch : low) ch = (char)std::tolower((unsigned char)ch);
+        for (int k = 0; k < 3; k++)
+            if (low.find(kinds[k].file) != std::string::npos || (kinds[k].file2 && low.find(kinds[k].file2) != std::string::npos)) return k;
+        return -1;
+    };
+    if (first < 0) {   // ((Triforce VR) Auto: the system's active runtime first
+        char active[1024];
+        DWORD alen = sizeof active, type = 0;
+        if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Khronos\\OpenXR\\1", "ActiveRuntime", RRF_RT_REG_SZ, &type, active, &alen) ==
+                ERROR_SUCCESS && active[0]) {
+            const int k = kind_of(active);
+            if (k >= 0 && !runs[k]) rt_log("vr: the system's active runtime is %s's, which does not run: not tried first", kinds[k].name);
+            else if (plat_file_exists(active)) out.push_back({active, k >= 0 ? std::string(kinds[k].name) + ", the system's active runtime" : "the system's active runtime"});
+        }
+    }
     for (int n = first >= 0 ? -1 : 0; n < 3; n++) {
         const int k = n < 0 ? first : n;
         if (!runs[k] || n == first) continue;
@@ -482,7 +500,10 @@ std::vector<std::pair<std::string, std::string>> windows_runtimes() {
             for (char &ch : low) ch = (char)std::tolower((unsigned char)ch);
             const bool named = low.find(kinds[k].file) != std::string::npos || (kinds[k].file2 && low.find(kinds[k].file2) != std::string::npos);
             if (!named || !plat_file_exists(m.c_str())) continue;
-            out.push_back({m, kinds[k].name}), found = true;
+            found = true;
+            bool already = false;   // (the active one, tried first already)
+            for (const auto &o : out) already |= _stricmp(o.first.c_str(), m.c_str()) == 0;
+            if (!already) out.push_back({m, kinds[k].name});
             break;
         }
         if (!found) rt_log("vr: %s runs, its runtime not among the system's", kinds[k].name);
