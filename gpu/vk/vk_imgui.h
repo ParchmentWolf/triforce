@@ -28,12 +28,7 @@ struct Art {
     bool mask = false;   // ((Triforce) one channel, white with its shape in alpha: the game's layout gives it its colour, as the drawing must)
 };
 const Art* art(const char* name);
-/// (Triforce VR) The item panel's pictures (romfs/UI/Tex/Icon) and texts in a Mals language ("USen"): read on a thread from
-/// the first call; item_icon null and item_text "" until then, or for a name the files do not have
-void items_want(const char* mals);
-const Art* item_icon(const char* actor);
-const char* item_text(const char* label);
-/// (Triforce VR) The format the overlays' pipeline draws into (the window images' views), UNDEFINED before the first begin
+/// (Triforce) The format the overlays' pipeline draws into (the window images' views), UNDEFINED before the first begin
 VkFormat draw_format();
 /// (Triforce) The button icons' font asked for: read at the next begin, the one the game was served this run
 /// (host/prompts.c: the controller's face) or the game's own
@@ -76,14 +71,11 @@ void record_rest(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h);
 /// A present with nothing drawn: what record let go is destroyed once the GPU is done with it, all the same
 void idle();
 /// ((Triforce) the radial menus and the D-pad's items: a list of their own (vk_menu.cpp draw_overlays sets it each frame, null
-/// when it has nothing), drawn over the window after ImGui's lists by record, record_rest, and onto VR's HUD panel by record_onto
+/// when it has nothing), drawn over the window after ImGui's lists by record and record_rest
 extern ImDrawList* extra_list;
-/// ((Triforce VR) when it was last set (steady clock, ns): draw_overlays runs only while something draws, so a list not set
-/// again for a few frames is a menu closed since (extra_drawn), not one still open
+/// when it was last set (steady clock, ns): draw_overlays runs only while something draws, so a list not set again for a few
+/// frames is a menu closed since (extra_drawn), not one still open
 extern uint64_t extra_set_at;
-/// ...that list over an image (TRANSFER_DST_OPTIMAL before and after, a colour attachment, a view of it in draw_format) of
-/// w x h, the window's rect (x, y, sw, sh) stretched over it: VR's HUD panel (gpu/vk/vk_xr.cpp overlay_onto_hud)
-void record_onto(VkCommandBuffer cmd, VkImage image, VkImageView view, uint32_t w, uint32_t h, float x, float y, float sw, float sh);
 bool extra_drawn();
 /// ((Triforce) An image of the renderer's own (view, in GENERAL) as a texture the overlays draw: one descriptor set a view, kept
 uint64_t view_texture(VkImageView view);   // (an ImTextureID)

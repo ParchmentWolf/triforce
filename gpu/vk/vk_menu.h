@@ -199,7 +199,7 @@ struct Options {
     int amiibo_unlimited = 0;   // (Triforce) Unlimited amiibo uses: 0 the game's own, a figure gives its reward once a day; 1 its
                                 // once-a-day check always answers "not used today" (host/oot_amiibo_uses.c, nx2/oot_patches.py)
     int mute_background = 0;   // (Triforce) Mute in background: 1 no sound while another window has the focus (host/nn_audio.c master_volume)
-    int ocarina_stick = 0;   // (Triforce) Ocarina style: 1 N64, the right stick and A play the notes (host/vr_game.c ocarina_notes)
+    int ocarina_stick = 0;   // (Triforce) Ocarina style: 1 N64, the right stick and A play the notes (host/oot_pad.c ocarina_notes)
     int mic_gain = 100;   // (Triforce) Microphone gain: the ocarina's microphone, percent of what it gives, 25 to 400 (host/nn_audio_in.c, host/mic_gain.h)
     int invert_cam_x = 0; // right-stick camera horizontal inversion: 0 normal, 1 inverted
     int camera_speed = 100;   // (Triforce) the right stick's camera speed, percent of the game's own (host/prompts.c build_camera)
@@ -268,7 +268,7 @@ struct Options {
     int dlssg = 0;           // (Triforce) NVIDIA DLSS frame generation, worked out from the method and multiplier: 0 off, 1 2x, 2 3x, 3 4x
     int wide_hud = 0;        // (Triforce) with Ultrawide: 0 the HUD in the middle 16:9, 1 its corner pieces at the screen's edges (host/oot_wide_hud.c)
     int sprint_button = 0;   // (Triforce) the sprint button: 0 off, 1 the left stick's click, 2 B (host/oot_sprint.h)
-    int right_handed = 0;    // (Triforce) Link right-handed: his animation mirrored, what he holds in the other hand (host/vr_body.c)
+    int right_handed = 0;    // (Triforce) Link right-handed: his animation mirrored, what he holds in the other hand (host/oot_right_handed.c)
     int np_scaling = 0;      // (Triforce) Difficulty's Lesser Enemies HP Modifier: hundredths, 0 to 1000 by 5 (0 the game's own;
                              // host/oot_difficulty.c); its key and its NetPlay name kept
     int np_enemy_damage = 0;   // (Triforce) the same for the damage enemies deal, their speed, and a boss's HP, damage and speed
@@ -306,40 +306,6 @@ struct Options {
     int menu_lang = 1;
     int debug_tools = 0;   // (hookshot) the Debug tab's tools (#785: flight, free camera, teleport, inventory): 0 off; HOS_OOT_CHEATS=1 also turns them on
     int mic = 1;          // (hookshot) the ocarina's microphone: 0 Off, 1 the system's default, 2.. a device as host->mic_name lists it (host/nn_audio_in.c)
-    // (Triforce VR) the VR tab (vk_xr.cpp and host/vr_game.c read them through vk_xr_cfg; vr is read at the start)
-    int vr = 1;                 // 0 off, 1 VR through OpenXR (Triforce VR: on unless the player turns it off)
-    int vr_view = 1;            // 0 Theater (the game on a floating screen), 1 Immersive (the game's camera follows the head)
-    int vr_screen_size = 65;    // the floating screen's width, degrees of the view (45 to 125)
-    int vr_screen_curve = 1;    // the floating screen curved around the head
-    int vr_camera = 0;          // Immersive: 0 first person (Link's eyes), 1 third person (the game's camera turned by the head)
-    int vr_view_scale = 100;    // the game's lens over the headset's, percent (50 to 200)
-    int flat3d = 0;             // (Triforce) Flatscreen 3D without a headset: 0 off, 1 red/cyan, 2 side by side, 3 crossed eyes, 4 above and below, 5 Cardboard
-    int flat3d_depth = 250;     // its eyes' distance, percent of 6.4 cm
-    int flat3d_screen = 0;      // the screen's distance in cm, 0 the nearest thing in the picture's middle
-    int vr_resolution = 0;      // (Triforce VR) the game's frame while VR is on: 0 its own 2048 x 1152 (the default: WiVRn's recommendation is its panel's whatever it streams), 1.. the headset's size by kVrScale (SteamVR: 1, its own)
-    int vr_output_height = 0;   // (Triforce VR) that frame's height as the host takes it at the next start (host/nn_applet.c), 0 the game's
-    int vr_stereo = 0;          // 0 Performant (each eye from one picture and its depth; the default), 1 Balanced (eyes in turn, the game's time held)
-    int vr_depth = 100;         // the eyes' distance, percent of the wearer's own (0 to 200)
-    int vr_eye_up = 0, vr_eye_side = 0, vr_eye_forward = 0;   // first person: the eyes moved from Link's, cm (-30 to 30)
-    int vr_event_up = 0;        // cutscenes: the eyes raised this many cm (-50 to 50)
-    int vr_cutscenes = 0;       // Full Dive: cutscenes from 0 the game's camera (Classic, the default), 1 Link's eyes
-    int vr_aim_tilt = 35;       // Motion's pointed aim: the controller's ray tilted down, degrees (0 to 60)
-    int vr_turn = 0;            // first person's turning with the right stick: 0 Smooth, 1 Snap (host/vr_game.c vr_turn)
-    int vr_snap_angle = 45;     // Snap's turn, degrees (15 to 90)
-    int vr_phys_show = 0;       // (Triforce VR, for now) the grab's and push's capsules drawn in the view: 0 Off, 1 On (shaders/xr_phys.comp)
-    int vr_vignette = 0;        // the Comfort vignette: moving and turning darken the view's edges: 0 Off, 1 On (shaders/xr_hud.comp)
-    int vr_turn_speed = 10;     // the right stick's turn: Immersive's orbit around Link, Full Dive's Smooth turning; tenths (1 to 50, 10 as before)
-    int vr_zoom_speed = 10;     // Immersive: the right stick's zoom toward Link, tenths (1 to 50, 10 as before)
-    int vr_orbit_invert = 0;    // Immersive: 0 the right stick moves the view around Link the way it is pushed (as on a rail), 1 the game's own way (host/vr_game.c)
-    int vr_swing_speed = 230;   // a sword swing's hand speed, cm a second (100 to 500)
-    int vr_charge_reach = 35;   // how far out from the head a swing must leave the hand to hold the charge, cm (25 to 70)
-    int vr_hud_size = 100;      // the HUD panel's width, cm a metre away (40 to 200)
-    int vr_server = 0;          // ((Triforce VR) Preferred VR Server: 0 Auto, else kVrServers' (vk_menu.cpp), told to vk_xr.cpp by host/hos_main.c
-    int vr_start = 1;           // ((Triforce VR) the 3D Style's Start in VR row: 0 Off, VR never started (host/hos_main.c vr_start_switch)
-    int vr_scheme = 1;          // the VR hand controllers' control scheme: 0 Standard, 1 Full Gesture (vk_xr.cpp)
-    int vr_dpad_gestures = 0;   // (Triforce VR) Standard's D-pad gestures (ocarina, Navi, boots, masks, Lens): 0 Enabled, 1 Disabled
-    int vr_body = 1;            // first person: 0 Link hidden, 1 his arms on the controllers and his head hidden (host/vr_body.c)
-    int vr_arm_reach = 135;     // the arms' stretch to reach the controllers, percent of their length (100 to 160)
     // ((Triforce) 11-24) the Graphics tab's ReShade preset (reshade/fx_builtin.h): 0 Off, the default; 1 Warm, 2 Cool, 3 User (its
     // file named in the game folder's reshade/selected.txt), 4.. the others. Saved as reshade_preset
     int reshade = 0;
@@ -474,9 +440,6 @@ VkImageView menu_tv_layer(VkCommandBuffer cmd);
 /// (headless shots, RX_VK_SHOT_MENU) The menu and the counter over another image: TRANSFER_DST_OPTIMAL before and after,
 /// R8G8B8A8_UNORM with colour-attachment use, view a view of it
 void menu_record_image(VkCommandBuffer cmd, VkImage image, VkImageView view, uint32_t w, uint32_t h);
-/// (Triforce VR) The Simplified item panel (the game's ShortCut_01 layout) over an image in TRANSFER_DST; sort 1: By Recently Selected
-void menu_record_item_panel(VkCommandBuffer cmd, VkImage image, VkImageView view, uint32_t w, uint32_t h, const MkwVkItemMenu& m,
-                            const int* order, int pick, int sort);
 /// (hookshot) The start-up screen while the shaders are prepared (vk_main.cpp, vk_progress.h), drawn by menu_record under the
 /// counter and the menu. Null takes it away.
 struct StartupView;

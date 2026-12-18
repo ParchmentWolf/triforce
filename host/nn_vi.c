@@ -2,9 +2,7 @@
    layer, and the display's vsync event, signaled at 60 Hz by a host thread. HDR and VRR are reported unsupported,
    so the game takes its SDR path. Frames are paced at the native NVN layer's window acquire (the end of this file). */
 #include "hos.h"
-#include "../gpu/vk/vr_server.h"   /* ((Triforce VR) VR on by a VR server running at the start */
 #include "pace_wait.h"   /* ((Triforce) the acquire's wait to the frame's time: pace_sleep) */
-#include "vr_game.h"      /* ((Triforce VR) Stereo Balanced's hold: realtime_step) */
 #include "step_steady.h"   /* ((Triforce) HOS_STEP_STEADY=1: realtime_step) */
 #include "pace_steady.h"   /* ((Triforce) the Steady frame rate row: steady_period) */
 #include "movie_pace.h"   /* ((Triforce, 11-22, PRESENT-30) paced at 240 while a movie plays at the 60 cap) */
@@ -481,10 +479,7 @@ int hos_scene_rgba16f(void) {
 #ifdef HOOKSHOT_RENODX
         /* (Triforce, 11-13: and the menu's RenoDX HDR row on, renodx_hdr=1, which is off unless chosen; RX_VK_RENODX=0 or 1
            over the row, as in gpu/vk/vk_menu.cpp renodx_chosen) */
-        /* ((Triforce VR) with VR on, never: VR holds HDR and RenoDX off (gpu/vk/vk_menu.cpp vr_settings_sync), a file from before
-           that may still say otherwise) */
-        const LONG v = e ? atoi(e) != 0 : !vr_server_running() && hos_ini_option("hdr", 0) == 2 &&
-                                          (r && *r ? atoi(r) != 0 : hos_ini_option("renodx_hdr", 0) == 1);
+        const LONG v = e ? atoi(e) != 0 : hos_ini_option("hdr", 0) == 2 && (r && *r ? atoi(r) != 0 : hos_ini_option("renodx_hdr", 0) == 1);
 #else   /* (a build without RenoDX's shaders, nx2/build.py HOOKSHOT_RENODX: nothing asks for the wider target) */
         const LONG v = e ? atoi(e) != 0 : 0;
         (void)r;
@@ -693,7 +688,7 @@ volatile uint64_t hos_res_module = 0;   /* (f_831f3200's object, whose +0xe5c is
    step is 1/60: discarding it made alternating short/long frames advance more game time than elapsed wall time.
    Keep at most four nominal frames of debt so unpaced fast presents cannot leave a long recovery. Steps beyond
    1/15 s are still dropped, rather than caught up after a long stall. */
-/* ((Triforce VR) the most frames of game time one update steps (HOS_STEP_MOST=<1-4>, 2 by default; 4 before): a longer step
+/* ((Triforce) the most frames of game time one update steps (HOS_STEP_MOST=<1-4>, 2 by default; 4 before): a longer step
    let a fall pass through the floor under ~20 fps. Under 60 / it the game runs slower than real time */
 static int step_most(void) {
     static int most;
@@ -905,17 +900,7 @@ static void realtime_step(int64_t now) {
        HOS_FPS_STEP=0, or a lift without the hook (hos_step_probe unset): the rate up to the cap, as before */
     static int timed_step = -1;
     if (timed_step < 0) timed_step = !(getenv("HOS_FPS_STEP") && !atoi(getenv("HOS_FPS_STEP")));
-    /* ((Triforce VR) and while Stereo Balanced holds the game's time for every second update: host/vr_game.c) */
-    const int holds = vr_holds_time();
-    const int frozen = holds == 2;   /* ((Triforce VR) the item panel open: the game's time frozen, its updates still run) */
-    const int timed = (pace > 60 || holds) && timed_step && hos_step_probe;
-    {
-        static int was_holds = -1;
-        if (holds != was_holds)
-            was_holds = holds, hos_log("vi: the VR time hold %d: timed %d (step hook %s, HOS_FPS_STEP %s)%s", holds, timed,
-                                       hos_step_probe ? "in" : "not in this build", timed_step ? "on" : "off",
-                                       frozen && timed ? ": the game's time frozen" : frozen ? ": NOT frozen" : "");
-    }
+    const int timed = pace > 60 && timed_step && hos_step_probe;
     const int top = timed ? 60 : pace;
     const double shortest = 1.0 / (pace > 240 ? pace : 240);   /* ((Triforce) the timed step's floor: a 240th, or the cap's above it) */
     /* (Triforce, after NX2navi's steady step: host/step_steady.h) HOS_STEP_STEADY (on unless =0): the step is not the mean of the last five
@@ -936,29 +921,12 @@ static void realtime_step(int64_t now) {
     }
     if (timed) {
         const double secs = secs_avg;
-        double given = secs;
-        {   /* ((Triforce VR) Stereo Balanced: the updates alternate, one stepping the shortest step and the next the two frames'
-               time, so the two eyes in turn are drawn at one moment of the game) */
-            static int held;
-            static double owed;
-            if (frozen) {
-                held = 0, owed = 0, given = 1.0 / 4000.0;
-            } else if (holds) {
-                if (held) owed = secs - shortest, given = shortest;
-                else given = secs + owed, owed = 0;
-                held ^= 1;
-            } else {
-                held = 0, owed = 0;
-            }
-        }
-        const float f = (float)(given > step_most() / 60.0 ? step_most() / 60.0 : given < shortest && !frozen ? shortest : given);
+        const float f = (float)(secs > step_most() / 60.0 ? step_most() / 60.0 : secs < shortest ? shortest : secs);
         uint32_t bits;
         memcpy(&bits, &f, 4);
         __atomic_store_n(&hos_frame_seconds_bits, bits, __ATOMIC_RELAXED);   /* (read by the game's threads) */
-        vr_update_step(f);
     } else {
         __atomic_store_n(&hos_frame_seconds_bits, 0, __ATOMIC_RELAXED);
-        vr_update_step(-1);
     }
     const double ratio = secs_avg * 60.0;
     int *slot = (int *)GP(mod + 0x2c8);

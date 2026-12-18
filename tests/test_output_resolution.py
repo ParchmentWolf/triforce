@@ -18,7 +18,6 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
-os.environ["HOS_VR"] = "0"   # ((Triforce VR) the flat window's: VR goes on by a VR server running (gpu/vk/vr_server.h), none here
 
 RUN_ALL_ARGS = ["--cxx", "{cxx}"]
 
@@ -195,7 +194,6 @@ int upscaler() { return up_now; }
 #include "gpu/vk/upscaler_rows.h"
 #include "gpu/vk/merged_rows.h"   // ((Triforce, options_version 7) the Output resolution's handheld profile, 7)
 #include "gpu/vk/vk_progress.h"   // ((Triforce, 12-06) text_of: Custom (%s) and Screen (%s), whole for the menu's languages)
-#include "gpu/vk/vr_server.h"    // ((Triforce VR) vr_server_running: HOS_VR=0 here, the flat window's
 using namespace mkwvk;
 namespace ur = upscaler_rows;
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); failed = 1; } } while (0)

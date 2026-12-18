@@ -46,7 +46,6 @@ inline void guard_renderer(MkwVkRenderer& t) {
     MKWVK_GUARD(setting_set);
     MKWVK_GUARD(jitter_sample);   // ((Triforce, version 22) the camera jitter's sample, host/rx_backend.c
     MKWVK_GUARD(nvn_program_created);
-    MKWVK_GUARD(xr);   // ((Triforce VR) its table: vk_xr.cpp
     MKWVK_GUARD(radial_menu);   // ((Triforce) its table: radial_menu.cpp
     MKWVK_GUARD(nvn_ahead_ok);   // ((Triforce, 12-03) one frame ahead allowed now: host/nvn_native.c
     MKWVK_GUARD(radial_menu);    // ((Triforce, version 27) the radial menus' table: host/radial_menu_game.c

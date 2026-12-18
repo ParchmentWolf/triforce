@@ -28,5 +28,3 @@ To find where a text you saw in the game lives, dump the game's texts and search
 - `mals_edit.py`: a text archive made from the game's with labels changed or added (an edits table).
 - `byml_dump.py`, `inspect_romfs.py`, `evfl_params.py`: the game's data files read.
 - `ctrlguide.py`: the HUD hints' table.
-
-`scripts/vr_text` builds VR's own texts with these tools.

@@ -49,7 +49,6 @@
 #include "present_hold.h"  // (Triforce: the hold of the last picture, do_present)
 #include "present_smooth.h"   // (Triforce: Frame pacing on the plain present, RX_VK_PACE_SMOOTH: present_image)
 #include "present_thread.h"   // (Triforce: the present thread, RX_VK_PRESENT_THREAD: present_image)
-#include "vk_xr.h"   // (Triforce VR: the renderer's table, the present's copy for the headset)
 #include "radial_menu.h"   // ((Triforce) the radial menus' table: fill_replay_table
 #include "vk_reflex.h"
 #include "vk_antilag.h"
@@ -3108,9 +3107,6 @@ void mesh_ahead_note(const uint8_t* p, const uint8_t* end) {
     }
 }
 
-// ((Triforce VR) a command buffer walked again for the other eye: what it would do to the game's memory and synchronisation
-// a second time is left out (event signals and waits, counters, the early tail)
-bool second_eye = false;
 /// ((Triforce) RX_VK_FALLBACK_OVERLAP, fallback_overlap.h) The ops a batch of the mesh fallback's draws goes on through: state that
 /// each waiting draw has a copy of (vk_draw.cpp fallback_batch), and another mesh draw the batch has room for. Every other op
 /// draws the batch first (render targets, pools, uniform updates, draws, dispatches, copies, barriers, events, the stream's
@@ -3151,8 +3147,6 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* 
     const Mode mode = rmode;
     const bool dry = mode == Mode::Dry, worker = mode == Mode::Worker;
     mesh_ahead::t_table.clear();   // ((Triforce) RX_VK_MESH_AHEAD: what was copied ahead holds within one walk of a command buffer)
-    const uint8_t* const cb_start = p;
-    const bool span_probe = xr_span_wanted();
     for (;;) {
         if (p == end) {
             fallback_batch_end(cmd);   // ((Triforce) RX_VK_FALLBACK_OVERLAP: the mesh fallback's draws waiting in a batch)
@@ -3171,7 +3165,6 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* 
         }
         const uint8_t* a = p + 8;
         const uint32_t avail = h.size - 8;
-        if (!dry && span_probe) xr_span_probe(h.op, a, avail, cb_start, rec_value_now, s);   // ((Triforce VR) RX_VK_XR_SPAN
         // ((Triforce, 11-22, the performance audit's REPLAY-14, after Source A's) A part, or a helper thread's segment, that
         // was due to end waits for the next plain draw and ends right before it (barrier_rules.h split_before_draw: Intel's
         // GPUs, whose driver draws the plain draws of a command buffer that begins with mesh draws as shards). Both flags are
@@ -3200,7 +3193,6 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* 
         case NOP_UI_TAG: s.ui_tag = payload<nvn_p_ui_tag>(a, avail).tag ? 1 : 0; break;   // ((Triforce) the next draws are a world-space UI's, host/hos_ui_tag.h)
         // ---- memory the stream writes: on the GPU timeline ----
         case NOP_SIGNAL_EVENT: {
-            if (second_eye) break;
             if (!worker) {   // (in stream order: the replay thread's pass)
                 const auto e = payload<nvn_p_signal>(a, avail);
                 memory_note_event_word(e.gpu);   // ((Triforce, 11-26) RX_VK_LATE_EVENTS: the pages that hold GPU-signalled event words)
@@ -3260,7 +3252,7 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* 
             break;
         }
         case NOP_WAIT_EVENT: {   // (a wait for an event another queue's work signals: submit_job orders them)
-            if (worker || second_eye) break;
+            if (worker) break;
             const auto w = payload<nvn_p_wait_event>(a, avail);
             ev_cpu_apply();
             const uint32_t have = event_value_in(ev_values, w.gpu);
@@ -3293,7 +3285,6 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* 
             break;
         }
         case NOP_REPORT_COUNTER: {
-            if (second_eye) break;
             if (worker) {   // (written by the dry pass, in stream order)
                 if (occ_live) {   // (Triforce, RX_VK_OCC_QUERY: counted by the queries of the draws this segment recorded)
                     const auto c = payload<nvn_p_counter>(a, avail);
@@ -3370,7 +3361,6 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* 
             break;
         }
         case NOP_RESET_COUNTER: {
-            if (second_eye) break;
             const auto c = payload<nvn_p_counter>(a, avail);
             if (c.type == NVN_COUNTER_TYPE_SAMPLES_PASSED) {
                 s.samples_passed = 0;
@@ -3967,7 +3957,7 @@ PassEndParts& pass_end_parts() {
         PassEndParts v;
         const char* e = getenv("RX_VK_PART_PASS_END");
         const bool by_default = threaded_on() || barrier_rules::part_pass_end_default((uint32_t)dev.driver_id);
-        v.on = e && *e ? atoi(e) != 0 : by_default && !getenv("RX_VK_CHUNK") && !vk_xr_headset();   // ((Triforce VR) none with a headset
+        v.on = e && *e ? atoi(e) != 0 : by_default && !getenv("RX_VK_CHUNK");
         const auto num = [](const char* name, int64_t def) { const char* x = getenv(name); return x && *x ? atoll(x) : def; };
         v.min = std::max<int64_t>(1, num("RX_VK_PART_MIN", 120));
         v.max = std::max<int64_t>(v.min, num("RX_VK_PART_MAX", 512));
@@ -4199,7 +4189,7 @@ void tail_begin(VkCommandBuffer& cmd) {
     draw_tail_watch(true);
 }
 void tail_at_dispatch(VkCommandBuffer& cmd, NvnState& s) {
-    if (tl.on || !tail_wanted() || second_eye) return;
+    if (tl.on || !tail_wanted()) return;
     if (rmode == Mode::Worker ? !tail_here : (rmode != Mode::Serial || par_active.load(std::memory_order_relaxed))) return;
     if (!rec_cur || rec_parts + 1 >= kMaxParts || dump_on() || !upscale_dispatch(s)) return;
     tail_begin(cmd);
@@ -5164,31 +5154,6 @@ const uint8_t* replay_handle_early(VkCommandBuffer& cmd, const uint8_t* h, bool 
 /// A command buffer of the submission from h (its start, or where it stopped at a wait): on the replay thread alone
 /// (RX_VK_PARALLEL off, a small one, dumps and profiles), or its dry pass there and its segments on the threads.
 /// may_stop: up to a wait not met, which it returns (null: the command buffer done)
-/// ((Triforce VR) RX_VK_XR_DOUBLE=<cm>, stage 1 of Accurate stereo's double render, a test on the screen: every other second
-/// each command buffer is walked once more right after itself (replay_handle), from the state it began with, without its
-/// memory and synchronisation side effects (second_eye), every binding of the scene camera's buffer a copy with the camera
-/// moved <cm> to its right (xr_eye): the picture presented is then the moved one's, so the view jumps sideways once a
-/// second. Here: this frame's moved camera, false when there is none (the test off, the other second, no camera yet)
-bool xr_double_prepare() {
-    if (const float vr = vk_xr_accurate_shift(); vr > 0.0f) {   // (VR's Stereo Accurate: every frame, the right eye)
-        xr_eye.d = vr;
-        return xr_eye.w != 0;
-    }
-    static const float cm = getenv("RX_VK_XR_DOUBLE") ? (float)atof(getenv("RX_VK_XR_DOUBLE")) : 0.0f;
-    if (cm == 0.0f) return false;
-    static uint64_t asked, no_cam, no_read, told_at;
-    asked++;
-    if (asked - told_at >= 20000) {
-        told_at = asked;
-        logf("vk: xr double: asked %llu times; no camera %llu, camera unreadable %llu", (unsigned long long)asked,
-             (unsigned long long)no_cam, (unsigned long long)no_read);
-    }
-    if ((texture_frame_no() / 60) % 2 == 0) return false;
-    if (!xr_eye.w) return no_cam++, false;
-    xr_eye.d = cm / 100.0f;   // (metres: the game's units)
-    return true;
-}
-
 const uint8_t* replay_handle(VkCommandBuffer& cmd, const uint8_t* h, bool may_stop = false) {
     const int threads = par_threads();
     NvnState& state = *cur_state;
@@ -5206,10 +5171,7 @@ const uint8_t* replay_handle(VkCommandBuffer& cmd, const uint8_t* h, bool may_st
     const bool hooks = threads >= 2 && par_temporal_hooks();
     const bool debug = dump_on() || gprof_on() || probe_serial();
     // ((Triforce) and in the early tail, which stays one command buffer: tail_on)
-    // ((Triforce VR) and while VR runs: its hooks at the gameplay upscale (vk_draw.cpp xr_before_upscale) take the scene's camera
-    // as the stream noted it, so its frames are recorded in order on the replay thread)
-    if (threads < 2 || !rec_cur || debug || tail_on() || par_stream_order_only() || (hooks && temporal_pre_pending()) ||
-        vk_xr_active()) {
+    if (threads < 2 || !rec_cur || debug || tail_on() || par_stream_order_only() || (hooks && temporal_pre_pending())) {
         (threads < 2 || !rec_cur ? par_st.alone_off : debug ? par_st.alone_debug : par_st.alone_order)++;
         stream_cb = cb, stream_work = 0;
         suspend_ok = may_stop;
@@ -6280,46 +6242,10 @@ bool run_submit(const uint64_t* handles, int n, uint64_t value, uint64_t queue, 
     }
     VkCommandBuffer cmd = rec_cur->cmd;
     const uint8_t* stop = nullptr;
-    // ((Triforce VR) RX_VK_XR_DOUBLE, Accurate stereo's test: a submission that drew the scene walked whole once more right
-    // after itself (its clears, its scene, its lighting and the rest, in order) for the other eye, from the state it began with,
-    // its scene cameras moved (xr_eye) and its signals, waits and counters left out (second_eye). One begun anew notes its state)
-    static const bool xr_double_env = getenv("RX_VK_XR_DOUBLE") != nullptr;
-    const bool xr_double = xr_double_env || vk_xr_accurate_shift() > 0.0f;
-    static NvnState xr_began;
-    static uint64_t xr_began_value = 0;
-    if (xr_double && !p && cb == 0) {
-        xr_began = *cur_state, xr_began_value = value, xr_eye.cb_scene = false;
-    }
-    // ((Triforce VR) Stereo Balanced: the frame before's camera moved onto this picture's eye, the eyes being drawn in turn)
-    const float xr_prev = vk_xr_balanced_prev_shift();
-    if (xr_prev != 0.0f) xr_eye.d = xr_prev, xr_eye.prev_only = true, xr_eye.on = true, xr_swaps_reset();
-    if (xr_hold_on()) xr_swaps_reset(), xr_hold_swapping = false;   // ((Triforce VR) this submission's held cameras' copies, afresh
     for (; cb < n; cb++, p = nullptr) {
         if (!handles[cb]) continue;
         stop = replay_handle(cmd, p ? p : reinterpret_cast<const uint8_t*>(handles[cb]), may_stop);
         if (stop) break;
-    }
-    if (xr_prev != 0.0f) xr_eye.on = false, xr_eye.prev_only = false;
-    if (xr_double && !stop && xr_began_value == value && xr_eye.cb_scene && xr_double_prepare()) {
-        static NvnState again;
-        again = xr_began;
-        end_pass(rec_cur->cmd);
-        full_barrier(rec_cur->cmd, "barrier (the other eye's walk)");
-        vk_xr_second_eye(rec_cur->cmd, 1);   // (VR: the left eye's target copied apart, the right eye's scene kept apart)
-        xr_eye.hits = 0, xr_eye.copies = 0, xr_eye.on = true, second_eye = true;
-        xr_swaps_reset();
-        VkCommandBuffer c2 = rec_cur->cmd;
-        for (int k = 0; k < n; k++)
-            if (handles[k]) replay(c2, again, reinterpret_cast<const uint8_t*>(handles[k]));
-        second_eye = false, xr_eye.on = false, xr_hold_swapping = false;
-        if (xr_probe_on()) xr_probe_walk_end();
-        end_pass(rec_cur->cmd);
-        vk_xr_second_eye(rec_cur->cmd, 0);
-        full_barrier(rec_cur->cmd, "barrier (the other eye's walk done)");
-        static int told;
-        if (told++ % 60 == 0)
-            logf("vk: xr double: submission %llu walked again for the other eye: %d command buffers, %d camera bindings swapped, %d "
-                 "copies of their matrices moved", (unsigned long long)value, n, xr_eye.hits, xr_eye.copies);
     }
     if (stop) {
         QueueRun& q = qruns[queue];
@@ -10490,11 +10416,6 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
             logf("vk: present geometry: limit of %u changes reached; further geometry messages suppressed", PresentGeometryTrace::kLimit);
         }
     }
-    if (src) {   // ((Triforce) Flatscreen 3D: the game's picture made in 3D, before the menu is drawn over it (vk_xr.cpp)
-        const PresentSourceRect fr = present_source_rect(sw, sh, crop);
-        const int pic[4] = {(int)fr.x, (int)fr.y, (int)fr.w, (int)fr.h}, to[4] = {(int)rect.x, (int)rect.y, (int)rect.w, (int)rect.h};
-        vk_xr_flat3d(f.cmd, dst, dev.hdr || hdr_image, pic, to);
-    }
     checkpoint_mark(f.cmd, index, 'M');   // ((Triforce) RX_VK_CHECKPOINTS)
     menu_record(f.cmd, index, dev.swap_extent.width, dev.swap_extent.height);   // (hookshot) Dear ImGui's overlays, over all of it
     if (log_window) {   // ((Triforce) RX_VK_FRAMELOG_WINDOW: the window's image as it goes to the present, above)
@@ -10511,18 +10432,7 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
         l.used = true, l.at = host->now_ns(), l.seq = wseq++, l.kind = present_kind.load();
         image_barrier(f.cmd, dst, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     }
-    // ((Triforce VR) the window's image, the menu over the game, copied for the headset (vk_xr.cpp); this submit signals it. The
-    // game's own picture with it, where the head's view drew it: its place in src)
-    VkSemaphoreSubmitInfo xr_sig{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
-    VkImageLayout dst_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    if (dev.swap_readable && vk_xr_wants_capture(dev.hdr || hdr_image)) {
-        image_barrier(f.cmd, dst, dst_layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        dst_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        const PresentSourceRect pr = present_source_rect(sw, sh, crop);
-        const int pic[4] = {(int)pr.x, (int)pr.y, src ? (int)pr.w : 0, src ? (int)pr.h : 0};
-        vk_xr_capture(f.cmd, dst, dev.swap_extent, dev.swap_format, src, VK_IMAGE_LAYOUT_GENERAL, pic, &xr_sig);
-    }
-    image_barrier(f.cmd, dst, dst_layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    image_barrier(f.cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     dlssg::frame(f.cmd, dev.swap_extent.width, dev.swap_extent.height);   // (Triforce: this frame's camera, depth and motion for Streamline)
     checkpoint_mark(f.cmd, index, 'P');   // ((Triforce) RX_VK_CHECKPOINTS)
     if (vkEndCommandBuffer(f.cmd) == VK_ERROR_DEVICE_LOST) device_lost();
@@ -10544,8 +10454,6 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     si.pCommandBufferInfos = &cb;
     si.signalSemaphoreInfoCount = 1;
     si.pSignalSemaphoreInfos = &signal;
-    const VkSemaphoreSubmitInfo signals[2] = {signal, xr_sig};
-    if (xr_sig.semaphore) si.signalSemaphoreInfoCount = 2, si.pSignalSemaphoreInfos = signals;
     std::unique_lock qk(dev.present_mu);
     if (!pend.cbs.empty()) flush_reason = FR_PRESENT;
     queue_flush_locked();
@@ -10573,7 +10481,6 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     res = vkQueueSubmit2(dev.queue, 1, &si, f.done);
     if (res == VK_ERROR_DEVICE_LOST) device_lost();
     if (res != VK_SUCCESS) res = submit_again(res, si, f.done);   // (refused for want of memory: made again, submit_retry.h)
-    if (res == VK_SUCCESS) vk_xr_captured(&xr_sig);   // ((Triforce VR) the copy is the newest for the headset)
     // ((Triforce) RX_VK_PRESENT_THREAD: a picture of the game's goes on from here on the present thread (present_thread.h), its
     // blit on the queue as before; this thread goes on to its next frame. Otherwise the rest here, as before)
     const PresentOut out{index, smooth_mine, check_ticket, present_check_frame, dev.swap_generation, f.done, antilag_frame()};
@@ -10924,10 +10831,7 @@ void run_job(Job& j) {
             // stopped work goes on or RX_VK_PRESENT_WAIT_MS (8) have passed
             static const int wait_ms = getenv("RX_VK_PRESENT_WAIT_MS") ? std::max(0, atoi(getenv("RX_VK_PRESENT_WAIT_MS"))) : 8;
             static int64_t resumed_at_present = -1;
-            // ((Triforce VR) not with a headset: the jobs behind the present are the next frame's, and its scene replayed before
-            // this present overwrote VR's eye pictures and depth (kept one each) before the present took them: Accurate's flashing,
-            // its eyes from two frames, the sideways jumps with Threaded rendering)
-            if (wait_ms && blocked_n.load() && st_resumed == resumed_at_present && !vk_xr_active()) {
+            if (wait_ms && blocked_n.load() && st_resumed == resumed_at_present) {
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
                 st_present_waits++;
                 while (blocked_n.load() && st_resumed == resumed_at_present) {
@@ -11040,15 +10944,7 @@ void replay_thread_main() {
         }
         if (blocked_n.load()) {   // (stopped ones: on now when another thread waits for the replay, or stopped too long)
             if (!have && drain_waiters.load() > 0) drain(2);   // (the jobs before its wait done)
-            // ((Triforce) with a job in hand only after ten times as long: that job may be the very signal the stopped work waits
-            // for, behind a slow frame's replay (a headset's two eyes, a heavy scene: 90-200 ms). Made to go past it there, that work
-            // read the memory as submitted, before the game wrote its frame's camera, lighting and foliage into it: 1 frame in 4
-            // with Threaded rendering in VR (the scene a camera update back, lit from another, foliage flickering). Idle (no job),
-            // hold_ms as before: a load that waits for work only a present makes go still goes on)
-            else if (const auto now = std::chrono::steady_clock::now();
-                     now >= blocked_since + std::chrono::milliseconds(hold_ms()) &&
-                     (!have || now >= blocked_since + std::chrono::milliseconds(10 * (int64_t)hold_ms())))
-                drain(3);
+            else if (std::chrono::steady_clock::now() >= blocked_since + std::chrono::milliseconds(hold_ms())) drain(3);
         }
         if (!have) {
             update_blocked();
@@ -11880,7 +11776,6 @@ void fill_replay_table(MkwVkRenderer& t) {
     t.guest_imported = memory_guest_imported;
     t.nvn_vmap_changing = vmap_changing;
     t.nvn_texture_created = texture_created_of;
-    t.xr = vk_xr_table;   // (Triforce VR: vk_xr.cpp)
     t.radial_menu = radial_menu_table;   // (Triforce: radial_menu.cpp)
 }
 
@@ -11945,8 +11840,3 @@ __attribute__((visibility("default")))
 int mkwvk_invalidate_quick(uint64_t gpu, uint64_t size) {
     return mkwvk::invalidate_quick(gpu, size);
 }
-// ((Triforce VR) the submission being replayed now (and the present being made, in do_present), on one counter: a scene's camera
-// seen in the replay is matched to the present it belongs to (vk_xr.cpp vk_xr_scene_camera, vk_xr_capture), with the render thread
-// a frame behind the game too
-extern "C" uint64_t vk_replay_value_now(void) { return mkwvk::rec_value_now; }
-extern "C" int vk_replay_async_on(void) { return mkwvk::async_on() ? 1 : 0; }   // ((Triforce VR) the render thread on: vk_draw.cpp xr_hold_on

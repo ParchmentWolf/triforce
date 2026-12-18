@@ -32,18 +32,11 @@
 
 int rx_option(int id, int otherwise);
 int hos_ini_option(const char *key, int otherwise);
-int vr_session_on(void);
-/* ((Triforce VR) Full Gesture: a direction's item put on ZR, not used (a favourites bar): the hands' gesture uses it */
-static int fg_dpad_assign_only(void) {
-    int vr_simplified_sprint(void);
-    return vr_session_on() && !vr_simplified_sprint();
-}
 /* ((Triforce) the R Stick Mode row: 1 C buttons (the right stick's left, right and down, items put and used as the D-pad's) */
-static int rstick_c(void) {   /* (never in a headset's session) */
+static int rstick_c(void) {
     static int file = -1;
-    int vr_session_on(void);
     if (file < 0) file = hos_ini_option("rstick_mode", 0);
-    return rx_option(HOS_OPT_RSTICK_MODE, file) == 1 && !vr_session_on();
+    return rx_option(HOS_OPT_RSTICK_MODE, file) == 1;
 }
 int hos_rstick_c(void) { return rstick_c(); }   /* (host/oot_shield_button.c too) */
 /* ((Triforce) the Dpad row's Assignable+Navi: up Navi's, the game's own Navi moved there (host/oot_shield_button.c) */
@@ -54,8 +47,7 @@ int hos_dpad_navi(void) {
 }
 /* ((Triforce) the game's own Navi (its D-pad's right) kept, moved where she shows: C-up, or the Assignable+Navi D-pad's up */
 static int navi_kept(void) { return rstick_c() || hos_dpad_navi(); }
-/* ((Triforce) the Dpad row's Off: no D-pad in play, neither the game's nor the Assignable one, none drawn, none pressed (a VR
-   hand's gestures still the game's own) */
+/* ((Triforce) the Dpad row's Off: no D-pad in play, neither the game's nor the Assignable one, none drawn, none pressed */
 int hos_dpad_off(void) {
     static int file = -1;
     if (file < 0) file = hos_ini_option("dpad", 0);
@@ -597,11 +589,8 @@ void hos_radial_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) {
     }
     const int mode = w->dpad_mode();   /* (the Assignable D-Pad: 0 the game's own, 1 three slots and Navi, 2 four slots) */
     const int paused = oot_data_paused(&mem), player = oot_data_player(&mem) != 0;
-    if (hos_dpad_off() && player && !paused) {   /* (Dpad Off: the directions kept from the game in play, but the hand
-                                                    controllers' gestures' own, a mask's) */
-        uint64_t vr_pad_dpad(void);
-        *buttons &= ~(0xfull << 12 & ~vr_pad_dpad());
-    }
+    if (hos_dpad_off() && player && !paused) *buttons &= ~(0xfull << 12);   /* (Dpad Off: the directions kept
+                                                                                                      from the game in play) */
     static uint64_t was;
     static int idle;   /* (reads with neither L nor R held while the bar is taken as open: a close the sequence never made) */
     static int menu_up;   /* (a menu open at the last read: the N64 item menu holds the bar's shoulder for the game itself) */
@@ -664,13 +653,11 @@ void hos_radial_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) {
     static uint32_t use_ticket;
     static int64_t use_at;
     if (mode && !open && player && !paused && !oot_data_event(&mem)) {
-        uint64_t vr_pad_dpad(void);   /* ((Triforce VR) vr_game.c: the hand controllers' gestures' D-pad, the game's own */
-        const uint64_t gesture = vr_pad_dpad();
-        const uint64_t mine = *buttons & ~gesture;
+        const uint64_t mine = *buttons;
         const int navi = mode == 1 && (mine >> 13 & 1);
         if (use_dir < 0)
             for (int d = mode == 1 ? 1 : 0; d < 4; d++) {
-                if (!((pressed & ~gesture) >> item_bits[d] & 1)) continue;
+                if (!(pressed >> item_bits[d] & 1)) continue;
                 const char *member = NULL, *item = w->dpad_equip(d), *gear = item ? NULL : w->dpad_gear(d, &member);
                 fp_hold = aims_fp(item);
                 if (flat_fp) {   /* (in first person: it ends; an item that aims used, nothing else; a projectile's stays in it) */
@@ -680,14 +667,11 @@ void hos_radial_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) {
                     if (!aims_value(item)) break;
                 }
                 if (gear) act_put(ACT_GEAR, member, gear);
-                else if (fg_dpad_assign_only()) {   /* ((Triforce VR) Full Gesture: put on ZR alone, its use the hands' gesture */
-                    if (item && strncmp(item, "Item_Ocarina_", 13) && !w->gear_member(item)) act_put(ACT_ASSIGN, NULL, item);
-                } else if ((use_ticket = use_value(w, item))) use_dir = d, use_reads = 0, use_at = hos_now_ns();
+                else if ((use_ticket = use_value(w, item))) use_dir = d, use_reads = 0, use_at = hos_now_ns();
                 break;
             }
         const int held = use_dir >= 0 && (mine >> item_bits[use_dir] & 1);
         *buttons &= ~(0xfull << 12);
-        *buttons |= gesture;
         if (navi) *buttons |= 1ull << 14;
         if (use_dir >= 0) {   /* (ZR once Link's update has put the item on it; given up a second on) */
             if (!act_done(use_ticket)) {
@@ -700,7 +684,7 @@ void hos_radial_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) {
         dpad_proj = held && use_dir >= 0 && aims_fp(w->dpad_equip(use_dir));
     } else use_dir = -1, dpad_proj = 0;
     /* ((Triforce) R Stick Mode C Buttons, in play (the D-pad's own: no menu, conversation or cutscene; swimming and on the horse
-       too), not in a VR session (its right stick turns the view): the right stick is not the game's; held left, right or down
+       too), the right stick is not the game's; held left, right or down
        its C button's item is used as a D-pad direction's is (radial_menu.h's 4, 5, 6: one put on ZR, ZR held while the stick
        is, from 3 reads on, 9 at least; a gear worn, the ocarina played) */
     /* C-up: Navi (the game's D-right held while it is) while she has something to say; else first person (host/oot_first_person.c
@@ -710,7 +694,7 @@ void hos_radial_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) {
     static uint32_t c_ticket;
     static int64_t c_at;
     static uint64_t eat;   /* (the face buttons that ended first person: kept from the game until let go) */
-    int vr_session_on(void), hos_shield_right_stick(int32_t out[2]), hos_navi_has_advice(void);
+    int hos_shield_right_stick(int32_t out[2]), hos_navi_has_advice(void);
     void oot_fp(int on);
     eat &= *buttons;
     *buttons &= ~eat;
@@ -721,7 +705,7 @@ void hos_radial_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) {
     raw_was = raw;
     static int64_t call_off;   /* (an aim called off by C-up, since when; 0 none) */
     int oot_aim_mode(void), oot_aim_to_view(void), oot_aim_to_busy(void);
-    if (rstick_c() && !open && !paused && !oot_data_event(&mem) && player && !vr_session_on()) {
+    if (rstick_c() && !open && !paused && !oot_data_event(&mem) && player) {
         char st[48];
         oot_link_state_at(st, 0x244);
         const int scripted = !strncmp(st, "Demo", 4) || !strncmp(st, "Evt", 3);
@@ -811,7 +795,7 @@ void hos_radial_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) {
             oot_strafe_off();   /* (the game strafes here itself: the ZL-alone helper's forced move test none) */
             if (t < flip_until) stick[3] = 0;
             else if (stick[1] = 0, fabs(ly / 32767.0) > 0.15) stick[3] = !fp_aim ? ly : ly == -32768 ? 32767 : -ly;
-            else if (oot_view_up(&up) && fabs(up) >= 0.3) {   /* (as the VR aim's steer: full past 10 degrees, a quarter least) */
+            else if (oot_view_up(&up) && fabs(up) >= 0.3) {   /* (full past 10 degrees, a quarter least) */
                 const double push = copysign(fmax(0.25, fmin(1.0, fabs(up) / 10.0)), -up);
                 stick[3] = (int32_t)(push * 32767);
             }
@@ -871,9 +855,8 @@ void hos_radial_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) {
     }
     if (game_dpad_bit >= 0 && !open && !paused && game_dpad_reads < 8) *buttons |= 1ull << game_dpad_bit, game_dpad_reads++;
     if (game_dpad_reads >= 8) game_dpad_bit = -1, game_dpad_reads = 0;
-    int vr_prompts_scheme(void);   /* ((Triforce VR) vr_game.c: the hand controllers play now, not a gamepad */
     int hos_oot_pause_front(void);   /* (host/oot_menu.c: the game's pause menu in front) */
-    menu_up = w->pad(buttons, stick, stick + 2, (open ? last_kind : 0) | (vr_prompts_scheme() ? 0x100 : 0) | (hos_oot_pause_front() ? 0x200 : 0));   /* (radial_menu.h RADIAL_MENU_HANDS, RADIAL_MENU_PAUSE) */
+    menu_up = w->pad(buttons, stick, stick + 2, (open ? last_kind : 0) | (hos_oot_pause_front() ? 0x200 : 0));   /* (radial_menu.h RADIAL_MENU_PAUSE) */
     /* a radial menu's slot used at its close, 12 reads on (once the game's sequence has closed the bar): the gear's worn, the
        items' used */
     static int pending_kind, pending_slot = -1, pending_wait;

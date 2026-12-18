@@ -2,12 +2,11 @@
    (oot_game_free_play: not paused, no conversation or cutscene, Link in no scripted state) a press of ZR is kept from the
    game: it no longer uses the item on ZR. The Assignable D-Pad's and the radial menus' presses of ZR come after
    (host/nn_hid.c), so theirs still use it. A press is decided at its start for its whole length; out of free play it is
-   the game's. In a VR session ZR is the hand controllers' item button: left as it is.
+   the game's.
    ZR is the shield instead: the ZL split on (host/oot_pad.c hos_oot_lock_button), ZR held in free play is the game's ZL
    for Link's guard and Z stance, nothing locked on. ZL is the lock-on button alone, as the N64's Z: kept from the game in
    free play (no stance, so no shield), Link strafing as with it while the stick moves him (oot_strafe), the camera
-   turned behind him as ZL does (hos_oot_shield_camera); ZR and ZL together are the game's ZL. In a VR session
-   the split is Full Gesture's hands' own, whatever this row (host/vr_game.c vr_pad_read). The shield alone (ZR without ZL)
+   turned behind him as ZL does (hos_oot_shield_camera); ZR and ZL together are the game's ZL. The shield alone (ZR without ZL)
    holds Link where he stands, as the N64's R did (the left stick none); while ZL is held the right stick is kept from the game
    (no aim, no camera turn). The shield alone's aim follows where its stick points (the right; the left with the R Stick
    Mode's C buttons, Link standing, the right then theirs), each axis easing
@@ -44,7 +43,6 @@
 int rx_option(int id, int otherwise);
 int hos_ini_option(const char *key, int otherwise);
 int oot_game_free_play(void);   /* host/oot_game.c */
-int vr_session_on(void);
 
 #define PAD_A (1ull << 0)    /* HidNpadButton */
 #define PAD_B (1ull << 1)
@@ -117,7 +115,7 @@ static void status_apply(void) {
     static volatile int busy;
     if (__atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE)) return;
     const uint64_t screen = g_screen;
-    const int hide = setting() && !vr_session_on();   /* (not in a VR session: the shield is a hand's there, ZR the items') */
+    const int hide = setting();
     if (screen && ld64(screen + 0x28) == g_layout && ld64(screen + 0x330) == g_dpad)
         for (int i = 0; i < g_panes; i++) {
             if (!readable(g_pane[i] + 168, 4)) continue;
@@ -344,14 +342,8 @@ void hos_oot_stab_hold(Ctx *c) {
 
 /* ((Triforce) f_8081c350, the game's roll test (x0 the actor; w2 bit 0 forces it past its A check): Link's, in the standing
    roll's window, run forced; the window closed once it says yes (w0 1: the roll starts) */
-int vr_session_on(void);
 int hos_oot_roll_query(Ctx *c) {
     static __thread int inside;
-    /* ((Triforce VR) never in a VR session: first person's eyes are on his neck, which a roll turns over (the sprint is the run) */
-    if (!inside && c->x[0] && vr_session_on() && c->x[0] == oot_link_actor()) {
-        c->x[0] = 0;
-        return 1;
-    }
     if (inside || !g_roll_until || !c->x[0] || c->x[0] != oot_link_actor()) return 0;
     const A64Fn fn = a64_lookup(0x8081c350ULL);
     if (!fn) return 0;
@@ -494,11 +486,8 @@ void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) {
        pass, the camera's and the stab's hooks would otherwise see them cleared on the way) */
     int guard = 0, lock = 0, crouch = 0, stab = 0;
     status_apply();
-    /* ((Triforce VR) never in a VR session: both schemes have the shield in a hand, its trigger the lock-on (vk_xr.cpp), no
-       crouch, Link free to move) */
-    const int vr_own = vr_session_on();
-    if (vr_own || !setting()) {   /* (in a VR session Full Gesture's split: vr_pad_read) */
-        if (!vr_session_on()) oot_zl_split(0), oot_lock_button(0);
+    if (!setting()) {
+        oot_zl_split(0), oot_lock_button(0);
         zr_kept = 0, last = now, g_own_right_set = 0;
         g_guard_alone = g_lock_alone = g_crouch = g_stab_hold = 0;
         g_roll_until = 0;

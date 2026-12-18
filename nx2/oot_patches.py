@@ -173,23 +173,10 @@ def patch_view(source):
     return (source[:start] + body + source[end:]).replace(
         '#include "a64.h"\n', '#include "a64.h"\nextern void hos_oot_free_view(Ctx *c, uint64_t view);\n', 1)
 
-# (Triforce VR) VR's camera hooks in the same update (host/vr_game.c): where every path of the choice of the frame's position,
-# target and up joins (0x804e4e50, before its fcvt s17, d0: the three in d0-d2, d3-d5 and s7, s16, s6), and right after the
-# load of the camera's vertical angle (0x804e52f8, ldr s0, [x19, #0x13c]), from which the perspective projection is made.
-# Each anchor must be found exactly once, else the function is left as it is (VR then shows the game on its screen alone).
-VR_CAMERA_ANCHORS = ("L_804e4e50:;\n", "L_804e4e50:; A64_POLL(c);\n")
-VR_LENS_LOAD = "(c->x[19]+316ULL)"
-VR_LENS_HOOK = "    hos_vr_lens(c);\n"
-VR_LENS_BLOCK = "L_804e52d0:;"   # (the load at 0x804e52f8 is the first after this label; another path loads the angle too)
-
-
-# (Triforce VR, VR_BODY arms) after the late bone pass f_8030a320, which rewrites the bones' locals after the animation
-# (f_814f9460) and after the movement update; the model's world matrices are made from them afterwards (f_801d7ac0): Link's
-# arms and head written there (host/vr_body.c hos_oot_after_anim). Its five calls, by return address.
-ANIM_ANCHORS = tuple("c->x[30] = 0x%xULL; f_8030a320(c);\n" % r
-                     for r in (0x80192cac, 0x802cbcdc, 0x8030b78c, 0x8030d188, 0x80c9383c))
-
-
+# (Triforce) the camera update's site where every path of the choice of the frame's position, target and up joins (0x804e4e50,
+# before its fcvt s17, d0: the three in d0-d2, d3-d5 and s7, s16, s6). The anchor must be found exactly once, else the function
+# is left as it is.
+CAMERA_ANCHORS = ("L_804e4e50:;\n", "L_804e4e50:; A64_POLL(c);\n")
 WORLD_HEAD = "void f_81501400(Ctx *__restrict A64_NOESC c) {\n"   # (a skeleton's world pass over bones x1..x2, the skeleton x0)
 
 
@@ -339,24 +326,6 @@ def patch_ledge_jump(source):
     return source, sites
 
 
-# (Triforce VR) a body's velocities set, f_817d0200 (the physics world in x0, the body's id x1, the linear velocity at x2):
-# what Link throws is launched from 0x804f6698, its speed there made the hands' (host/vr_game.c hos_vr_throw_velocity)
-THROW_HEAD = "void f_817d0200(Ctx *__restrict A64_NOESC c) {\n"
-
-
-def patch_throw_velocity(source):
-    """(source, 1 when the hook is in: made here or before)"""
-    hook = "    hos_vr_throw_velocity(c);   /* (nx2/oot_patches.py: VR) */\n"
-    if THROW_HEAD + hook in source:
-        return source, 1
-    if source.count(THROW_HEAD) != 1:
-        return source, 0
-    source = source.replace(THROW_HEAD, THROW_HEAD + hook, 1)
-    if "extern void hos_vr_throw_velocity(Ctx *c);" not in source:
-        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern void hos_vr_throw_velocity(Ctx *c);\n', 1)
-    return source, 1
-
-
 # ((Triforce) the ocarina's N64 controls) an option's choice labelled, f_833ef7f0 (the item in x0): Ocarina Controls' N64 chosen
 # or left (host/oot_pad.c hos_oot_option_label)
 OPTION_LABEL_HEAD = "void f_833ef7f0(Ctx *__restrict A64_NOESC c) {\n"
@@ -393,43 +362,7 @@ def patch_option_label(source):
     return source, 1
 
 
-def patch_after_anim(source):
-    """(source, the sites with the hook: made here or before)"""
-    sites = 0
-    for anchor in ANIM_ANCHORS:
-        if anchor + "    hos_oot_after_anim(c);\n" in source:
-            sites += 1
-        elif source.count(anchor) == 1:
-            source = source.replace(anchor, anchor + "    hos_oot_after_anim(c);\n", 1)
-            sites += 1
-    if sites and "extern void hos_oot_after_anim(Ctx *c);" not in source:
-        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern void hos_oot_after_anim(Ctx *c);\n', 1)
-    return source, sites
-
-
-# (Triforce VR) The sequence's open-screen and close-screen nodes, f_80c86420 and f_80ba0e60 (the node in x0, its screen's name a
-# parameter): VR keeps the item bar's background off the HUD's panel (host/vr_game.c hos_vr_screen).
-VR_SCREEN_HEADS = (("void f_80c86420(Ctx *__restrict A64_NOESC c) {\n", 1), ("void f_80ba0e60(Ctx *__restrict A64_NOESC c) {\n", 0))
-
-
-def patch_vr_screens(source):
-    """(source, the nodes with the hook: made here or before)"""
-    sites = 0
-    for head, opens in VR_SCREEN_HEADS:
-        hook = "    hos_vr_screen(c, %d);   /* (nx2/oot_patches.py: VR) */\n" % opens
-        at = source.find(head)
-        if at < 0:
-            continue
-        sites += 1
-        if hook not in source:
-            source = source[:at + len(head)] + hook + source[at + len(head):]
-    if sites and "extern void hos_vr_screen(Ctx *c, int open);" not in source:
-        source = source.replace('#include "a64.h"\n', '#include "a64.h"\nextern void hos_vr_screen(Ctx *c, int open);\n', 1)
-    return source, sites
-
-
-# (Triforce) first person on the screen and the C buttons' aims (host/oot_first_person.c hos_oot_camera) at VR's camera site,
-# ahead of VR's own hook when it is there (VR leaves the view to it while it has it: oot_camera_owned)
+# (Triforce) first person on the screen and the C buttons' aims (host/oot_first_person.c hos_oot_camera) at the camera site
 def patch_camera(source):
     start = source.find(VIEW_HEAD)
     if start < 0:
@@ -440,7 +373,7 @@ def patch_camera(source):
     body = source[start:end]
     if "hos_oot_camera(c);" in body:
         return source
-    for anchor in VR_CAMERA_ANCHORS:
+    for anchor in CAMERA_ANCHORS:
         if body.count(anchor) == 1:
             break
     else:
@@ -450,36 +383,7 @@ def patch_camera(source):
         '#include "a64.h"\n', '#include "a64.h"\nextern void hos_oot_camera(Ctx *c);\n', 1)
 
 
-def patch_vr(source):
-    start = source.find(VIEW_HEAD)
-    if start < 0:
-        return None
-    end = source.find("\n}", start)
-    if end < 0:
-        return None
-    body = source[start:end]
-    if "hos_vr_camera(c);" in body:   # (made before: a lift patched again)
-        return source
-    for anchor in VR_CAMERA_ANCHORS:
-        if body.count(anchor) == 1:
-            break
-    else:
-        return None
-    block = body.find(VR_LENS_BLOCK)
-    if block < 0 or body.count(VR_LENS_BLOCK) != 1:
-        return None
-    lens = body.find(VR_LENS_LOAD, block)
-    end_of_line = body.find("\n", lens)
-    if lens < 0 or end_of_line < 0 or "c->vreg[0]" not in body[body.rfind("\n", 0, lens):end_of_line]:
-        return None
-    fov = "\n" + FOV_HOOK.rstrip("\n")   # (after the Field of view row's call, where it is made already: the headset's lens is last)
-    if body.startswith(fov, end_of_line):
-        end_of_line += len(fov)
-    body = body[:end_of_line] + "\n" + VR_LENS_HOOK.rstrip("\n") + body[end_of_line:]
-    after = anchor + "    hos_oot_camera(c);\n" if anchor + "    hos_oot_camera(c);\n" in body else anchor
-    body = body.replace(after, after + "    hos_vr_camera(c);\n", 1)
-    return (source[:start] + body + source[end:]).replace(
-        '#include "a64.h"\n', '#include "a64.h"\nextern void hos_vr_camera(Ctx *c);\nextern void hos_vr_lens(Ctx *c);\n', 1)
+
 # (Triforce) The radial menus (host/radial_menu_game.c): the item bar is the sequence's ShortCut.module, which pauses the game
 # (ShortCutPauseOn.module), opens its screens through the generic open-screen node (f_80c86420, ScreenName ShortCut_00 and its
 # background ShortCutBG_00), and closes them through the close-screen node (f_80ba0e60). At the start of both nodes the host is
@@ -2499,9 +2403,7 @@ def patch_fov(s):
     if load < 0 or not _straight(body[label:load]):
         return s, 0
     after = load + len(FOV_LOAD)
-    # ((Triforce VR) VR's lens hook may be made already: this call goes before it)
-    then = after + len(VR_LENS_HOOK) if body.startswith(VR_LENS_HOOK, after) else after
-    if not _unmarked(body[then:then + 400]).startswith(FOV_NEXT):   # (a store mark's line may stand between: _unmarked)
+    if not _unmarked(body[after:after + 400]).startswith(FOV_NEXT):   # (a store mark's line may stand between: _unmarked)
         return s, 0
     s = s[:head + after] + FOV_HOOK + s[head + after:]
     if FOV_DECL not in s:
@@ -2793,7 +2695,6 @@ def apply(gen, *, protect_hearts=False, required=False):
         done["free camera"] = 0
         done["mouse camera"] = 0
         done["first person camera"] = 0   # ((Triforce) without it no first person on the screen: host/oot_first_person.c)
-        done["vr camera"] = 0   # ((Triforce VR) without it VR shows the game on its screen alone: host/vr_game.c)
         for name, *_ in RADIAL_SITES:   # ((Triforce) without them the item bar shows behind a radial menu, the D-pad's icons)
             done[name] = 0
         done["scene colour target format"] = 0   # (local, RenoDX port)
@@ -2824,18 +2725,16 @@ def apply(gen, *, protect_hearts=False, required=False):
     ocb_sites = 0   # ((Triforce) 11-24: patch_ocb_hold: the preload manager's choice, the supported build's alone)
     tex_ask_sites = 0   # ((Triforce) patch_tex_ask: its one test, the supported build's alone)
     shadow_step_sites = 0   # ((Triforce, 11-21, GAME-05) patch_shadow_step: the one read of a shadow map's side)
-    sword_sites = 0   # ((Triforce VR) patch_sword: f_81500720
-    shield_sites = 0   # ((Triforce VR) patch_shield: f_81500960
-    throw_sites = 0   # ((Triforce VR) patch_throw_velocity: f_817d0200
+    sword_sites = 0   # ((Triforce) patch_sword: f_81500720
+    shield_sites = 0   # ((Triforce) patch_shield: f_81500960
     option_label_sites = 0   # ((Triforce) patch_option_label: f_833ef7f0
     ocarina_keys_sites = 0   # ((Triforce) patch_ocarina_keys: f_833db570
-    strafe_sites = 0   # ((Triforce VR) patch_strafe: f_80819d40, f_80818f30
-    lock_sites = 0   # ((Triforce VR) patch_lock_button: f_80608d00
+    strafe_sites = 0   # ((Triforce) patch_strafe: f_80819d40, f_80818f30
+    lock_sites = 0   # ((Triforce) patch_lock_button: f_80608d00
     roll_sites = 0   # ((Triforce) patch_roll_query: f_8081c350
     aim_step_sites = 0   # ((Triforce) patch_aim_step: f_80643e70, f_80643ac0
     ledge_sites = 0   # ((Triforce) patch_ledge_jump: f_8076cf90
-    world_sites = 0   # ((Triforce VR) patch_world_pass: the mirrored animation's hook, in f_81501400
-    anim_sites = 0   # ((Triforce VR) patch_after_anim: the late bone pass's calls with the arms' hook, 5 in the supported build)
+    world_sites = 0   # ((Triforce) patch_world_pass: the mirrored animation's hook, in f_81501400
     shadow_res_sites = shadow_fit_sites = 0   # ((Triforce) 11-24: patch_shadow_res, patch_shadow_fit: the sun's cascades)
     fov_sites = 0   # ((Triforce) patch_fov: the Field of view row's one call)
     text_size_sites = 0   # ((Triforce) patch_text_size: the Text size row's one call)
@@ -2978,27 +2877,11 @@ def apply(gen, *, protect_hearts=False, required=False):
             out = cam
             done["first person camera"] += 1
             print("oot_patches: first person's camera hook in", os.path.basename(path))
-        vr = patch_vr(out) if protect_hearts else None
-        if vr is not None:
-            out = vr
-            done["vr camera"] += 1
-            print("oot_patches: VR's camera hooks in", os.path.basename(path))
-        if protect_hearts:   # ((Triforce VR) the arms' hook: host/vr_body.c)
-            out, n = patch_after_anim(out)
-            if n:
-                anim_sites += n
-                print("oot_patches: the late bone pass's VR hook at %d call(s) in %s" % (n, os.path.basename(path)))
-            out, n = patch_vr_screens(out)
-            if n:
-                print("oot_patches: VR's screen hooks at %d node(s) in %s" % (n, os.path.basename(path)))
+        if protect_hearts:
             out, n = patch_aim_step(out)
             if n:
                 aim_step_sites += n
                 print("oot_patches: the aim step hooks at %d place(s) in %s" % (n, os.path.basename(path)))
-            out, n = patch_throw_velocity(out)
-            if n:
-                throw_sites += n
-                print("oot_patches: the throw's speed hook in %s" % os.path.basename(path))
         if protect_hearts:   # ((Triforce) the gameplay features' hooks: host/oot_right_handed.c, oot_pad.c, oot_ledge_jump.c...)
             out, n = patch_sword(out)
             if n:
@@ -3298,20 +3181,16 @@ def apply(gen, *, protect_hearts=False, required=False):
         print("oot_patches: WARNING: the options' label hook was found in %d places, not 1" % option_label_sites)
     if protect_hearts and aim_step_sites != len(AIM_STEP_HOOKS):
         print("oot_patches: WARNING: the aim step's hooks were found in %d places, not %d" % (aim_step_sites, len(AIM_STEP_HOOKS)))
-    if protect_hearts and throw_sites != 1:
-        print("oot_patches: WARNING: the throw's speed hook was found in %d places, not 1" % throw_sites)
     if protect_hearts and strafe_sites != len(STRAFE_HOOKS):
         print("oot_patches: WARNING: the strafe's hooks were found in %d places, not %d" % (strafe_sites, len(STRAFE_HOOKS)))
     if protect_hearts and ledge_sites != len(LEDGE_HOOKS):   # ((Triforce) without them the Ledge Jump row does nothing)
         print("oot_patches: WARNING: the Ledge Jump's hooks were found in %d places, not %d" % (ledge_sites, len(LEDGE_HOOKS)))
-    if protect_hearts and lock_sites != 1:   # ((Triforce VR) without it the ZL split does nothing: ZL locks on as before)
+    if protect_hearts and lock_sites != 1:   # ((Triforce) without it the ZL split does nothing: ZL locks on as before)
         print("oot_patches: WARNING: the lock-on button's hook was found in %d places, not 1" % lock_sites)
     if protect_hearts and roll_sites != 1:   # ((Triforce) without it A standing in the Z stance does not roll)
         print("oot_patches: WARNING: the standing roll's hook was found in %d places, not 1" % roll_sites)
-    if protect_hearts and world_sites != 1:   # ((Triforce VR) without it right-handed play shows his animations unmirrored)
+    if protect_hearts and world_sites != 1:   # ((Triforce) without it right-handed play shows his animations unmirrored)
         print("oot_patches: WARNING: the world pass's hook was found in %d places, not 1" % world_sites)
-    if protect_hearts and anim_sites != len(ANIM_ANCHORS):   # ((Triforce VR) without them the arms do not follow the hands)
-        print("oot_patches: WARNING: the late bone pass's calls were found at %d of %d places" % (anim_sites, len(ANIM_ANCHORS)))
     if turn_sites != 1:   # (without it, above 60 fps Gohma can keep circling the ceiling)
         print("oot_patches: WARNING: the saved steering rate was found %d times, not once" % turn_sites)
     if horse_sites != 1:   # (without it, above 60 fps Epona gallops through the fences she jumps)

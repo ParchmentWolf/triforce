@@ -136,7 +136,7 @@ static void ocarina_notes(uint64_t *buttons, int32_t stick[4], int hands) {
 }
 void oot_pad_read(uint64_t *buttons, int32_t stick[4], int hands) { ocarina_notes(buttons, stick, hands); }
 
-/* ---- strafing as with ZL (host/oot_shield_button.c, host/radial_menu_game.c, VR's first person): the strafe and move tests
+/* ---- strafing as with ZL (host/oot_shield_button.c, host/radial_menu_game.c, first person): the strafe and move tests
    and the side hops as with ZL held, for 100 ms from the last oot_strafe ---- */
 static volatile uint64_t strafe_at;
 void oot_strafe(void) { strafe_at = now_ns(); }

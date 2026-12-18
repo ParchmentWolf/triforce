@@ -943,12 +943,6 @@ int rx_option(int id, int otherwise) {
     if (hos_input_movie_option(id, &v)) return v;
     return vk && vk->option ? vk->option(id) : otherwise;
 }
-/* (Triforce VR) the renderer's VR table (gpu/vk/vk_xr.cpp), for host/vr_game.c, nn_hid.c and nn_vi.c; NULL without one */
-const MkwVkXr *rx_xr(void) {
-    static const MkwVkXr *xr;
-    if (!xr && vk && vk->xr) xr = vk->xr();
-    return xr;
-}
 /* ((Triforce, 11-22, N64 Classic) the cursor under its TV's curve: where the game's picture under it was drawn (vk_api.h
    screen_point); as it is without the renderer's answer */
 void rx_screen_point(int *x, int *y, int w, int h) { if (vk && vk->screen_point) vk->screen_point(x, y, w, h); }

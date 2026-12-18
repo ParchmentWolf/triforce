@@ -34,27 +34,4 @@ typedef struct {
     int written;
 } MaPart;
 
-/* VR's steps in the mirror (host/vr_body.c), each optional: the hands' own choice of the mirror (-1 none), the sword's hand,
-   moving sideways, what is in his mirrored hands turned further, the mirror written, VR's own placing before a thing's (1:
-   done there), a trade item placed in his hand, the item in his hand, its lock held across the world pass (on 1, off 0) and
-   its arms written in it */
-typedef struct {
-    int (*choice)(int showing);
-    int (*sword_right)(void);
-    int (*sidestep)(void);
-    void (*hands)(const MaPart *mp, Xf *Mm);
-    void (*mirrored)(Ctx *c, uint64_t model);
-    int (*attach)(Ctx *c, uint64_t fn);
-    void (*quest)(const char *name);
-    const char *(*held)(void);
-    void (*pass_lock)(int on);
-    void (*pass_arms)(Ctx *c);
-} OotRhVr;
-void oot_rh_vr(const OotRhVr *hooks);
-uint64_t oot_rh_model(void);
-const MaPart *oot_rh_part0(void);
-int oot_rh_part_index(Ctx *c, uint64_t bones);
-int *oot_rh_placing(void);   /* (this thread's own run of a placing under way) */
-int oot_rh_hand_worlds(Ctx *c, float m[24]);
-
 #endif

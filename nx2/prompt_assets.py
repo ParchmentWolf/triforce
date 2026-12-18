@@ -243,9 +243,8 @@ def kenney_source(face):
     return io.BytesIO(larger_marks(path)) if face == "ps5" else path
 
 
-def faces_font(otf, letters=None):
-    """(Triforce) the game's font (decrypted) with every controller face's icons added (LIVE_FACES), and ((Triforce VR) the hand
-    controllers' (nx2/prompt_vr.py; letters: the game's font its T and G are cut from), once for each game font:
+def faces_font(otf):
+    """(Triforce) the game's font (decrypted) with every controller face's icons added (LIVE_FACES), once for each game font:
     (the font's bytes, {code: glyph name} of the codes added, {face: [its glyph per pad input]}, {face: {STATIC code: glyph}})"""
     key = hash(otf)
     if key in _FACES_CACHE:
@@ -333,11 +332,6 @@ def faces_font(otf, letters=None):
         for b in range(len(SWITCH)):
             for i in range(len(PADS)):
                 placed[BIND_BASE + (n * len(SWITCH) + b) * len(PADS) + i] = pads[face][i]
-    try:   # ((Triforce VR) the hand controllers' icons, for host/prompts.c while a VR session plays)
-        import prompt_vr
-        placed.update(prompt_vr.add_icons(gset, cmap, chars, hmtx, add, copy, letters))
-    except ImportError:
-        pass
     taken = sorted(c for c in placed if c in cmap)
     if taken:
         raise SystemExit("prompts: the game's font already has code points %s: no room for the faces' icons" %
@@ -349,14 +343,14 @@ def faces_font(otf, letters=None):
     return got
 
 
-def face_font(otf, face, letters=None):
+def face_font(otf, face):
     """the game's font (decrypted) with every controller face's icons (faces_font) and this face's on the codes the game and the
     overlay read: a pad icon per input at PAD_BASE + its number, the Switch buttons' code points on the default controls' icons,
     the d-pad's (STATIC) on the face's. (the font, the glyph of each pad input's icon: write_hint's names)"""
     from fontTools.ttLib import TTFont
     from fontTools.ttLib.tables.DefaultTable import DefaultTable
 
-    plain, placed, pads, statics = faces_font(otf, letters)
+    plain, placed, pads, statics = faces_font(otf)
     game = TTFont(io.BytesIO(plain))
     gid = {n: i for i, n in enumerate(game.getGlyphOrder())}
     mapping = {c: gid[n] for c, n in TTFont(io.BytesIO(otf)).getBestCmap().items() if c <= 0xFFFF}
@@ -391,7 +385,7 @@ SW = {n: i for i, n in enumerate(["a", "b", "x", "y", "ls", "rs", "l", "r", "zl"
 NOTES = {"OcarinaButtonA_00": "a", "OcarinaButtonB_00": "b", "OcarinaButtonX_00": "x", "OcarinaButtonY_00": "y",
          "OcarinaButtonL_00": "l", "OcarinaButtonR_00": "r"}
 LETTERS = {"KeyTexFontA_00": "a", "KeyTexFontB_00": "b", "KeyTexFontX_00": "x", "KeyTexFontY_00": "y"}
-# ((Triforce) the ocarina's N64 controls, host/vr_game.c ocarina_notes: the right stick's four ways play the notes Normal has on R,
+# ((Triforce) the ocarina's N64 controls, host/oot_pad.c ocarina_notes: the right stick's four ways play the notes Normal has on R,
 # Y, X and A, and A the one on L) while N64 plays them, the songbook's notes are those: arrows on the four (textures.bin's
 # Switch button 0xfe), A's icon on L's (0x80 + A, on the pad input A is on); host/prompts.c texture_runs
 N64_NOTES = {"OcarinaButtonR_00": "down", "OcarinaButtonY_00": "left", "OcarinaButtonX_00": "up", "OcarinaButtonA_00": "right"}
@@ -1098,7 +1092,7 @@ def write_ring(path, entries):
 # 90 apart, room for the game's icons. A wider one (the Xbox's LB and RB pills) runs into the next, so host/prompts.c moves each
 # icon on by the extra width of the icons bound before it: the last one stays, the others and the text move left. prompts/<face>/hint.bin: "HPHN", u32 count of PADS, each pad input's icon's extra width (f32, layout units), u32
 # panes, then each: u32 offset (its x in prompts/Common.blarc), u8 slot (0-4 the notes' icons in the hint's order, 5 the text;
-# + 0x80 in the hints that play the notes, not _01's songbook: VR's Full Gesture moves their text, host/prompts.c), u8 0 x3,
+# + 0x80 in the hints that play the notes, not _01's songbook: N64 moves their text, host/prompts.c), u8 0 x3,
 # f32 its x
 HINTS = ("PaGuideKeyOcarinaInput_00", "PaGuideKeyOcarinaInput_01", "PaGuideKeyCapture_00")
 HINT_PANES = ["T_Icon_00", "T_Icon_01", "T_Icon_02", "T_Icon_03", "T_Icon_04", "T_Guide_00"]
@@ -1827,12 +1821,6 @@ def main():
     dictionary = zs_dictionary(a.romfs)
     game_font = read_zs(a.romfs, FONT, dictionary)
     key, otf = unwrap(game_font)
-    letters = None
-    try:   # ((Triforce VR) the letters of the hand controllers' trigger and grip icons, nx2/prompt_vr.py)
-        import prompt_vr
-        letters = unwrap(read_zs(a.romfs, prompt_vr.LETTERS, dictionary))[1]
-    except (Exception, SystemExit) as e:
-        print(f"prompts: the VR trigger and grip icons keep the game's letters ({e})", file=sys.stderr)
     textures = None
     if not a.no_textures:
         try:
@@ -1868,7 +1856,7 @@ def main():
             prompt_keys.write_binds(os.path.join(d, "keys.bin"), binds)
             names = prompt_keys.hint_names()
         else:
-            plain, names = face_font(otf, face, letters)
+            plain, names = face_font(otf, face)
         font = wrap(key, plain)
         if hint:
             write_hint(os.path.join(d, "hint.bin"), plain, hint, names)

@@ -1,5 +1,5 @@
 /* (Triforce) The Sword Button row (0 Y, the game's own; 1 Put Away; HOS_SWORD_BUTTON=y|b over it). Put Away: the game's
-   put-away button, B, or X with its Swap Jump Controls (the jump then on B; a VR session keeps B), is the sword's. Below, B
+   put-away button, B, or X with its Swap Jump Controls (the jump then on B), is the sword's. Below, B
    is that button. In free play
    (oot_game_free_play: not paused, no conversation or cutscene, Link in no scripted state) a press of B is the game's Y,
    the sword's button: its draw, its swings, its charge; Y's own press does nothing there. B's own put-away goes to A,
@@ -7,7 +7,6 @@
    stance over, not moving) with something out (CommonUpper). Where Link cannot swing, B stays the game's: hanging,
    climbing, a ladder, a block grabbed, something carried, swimming, crawling, riding (no_swing). A press is decided at
    its start for its whole length; out of free play both are the game's.
-   In a VR session Y is not kept from the game: the hand controllers' swings are the game's Y.
 
    The A prompt says Put Away meanwhile (nx2/oot_patches.py patch_put_away): after the game chooses Link's A action
    (f_80223b70), none there while the put-away is ready is PutIn (19, the Master Sword's Return, a pedestal's alone), which
@@ -28,7 +27,6 @@ int rx_option(int id, int otherwise);
 int hos_ini_option(const char *key, int otherwise);
 uint64_t oot_link_c107(void);   /* host/oot_game.c */
 int oot_game_free_play(void);
-int vr_session_on(void);
 int oot_game_rd(uint64_t a, void *out, size_t n);
 int oot_game_poke(uint64_t a, const void *from, size_t n);
 
@@ -52,9 +50,6 @@ static int readable(uint64_t a, uint64_t n) {
 /* the row: the menu's once the renderer answers, the options file's before, the test switch over both */
 static int setting(void) {
     static int env = -2, file = -1;
-    /* ((Triforce VR) never in Full Gesture (its hands swing the sword); Standard always B, every controller (Y is the Menu) */
-    int vr_simplified_sprint(void);
-    if (vr_session_on()) return vr_simplified_sprint() ? 1 : 0;
     if (env == -2) {
         const char *e = getenv("HOS_SWORD_BUTTON");
         env = !e ? -1 : !strcmp(e, "b") ? 1 : 0;
@@ -67,7 +62,7 @@ static int setting(void) {
 /* the game's put-away button, the one the sword takes: X with the game's Swap Jump Controls (host/hos_main.c reads it), else B */
 static uint64_t put_away_pad(void) {
     extern volatile int hos_oot_jump_swapped;
-    return !vr_session_on() && __atomic_load_n(&hos_oot_jump_swapped, __ATOMIC_RELAXED) > 0 ? PAD_X : PAD_B;
+    return __atomic_load_n(&hos_oot_jump_swapped, __ATOMIC_RELAXED) > 0 ? PAD_X : PAD_B;
 }
 /* the button the sword is on with the row's Put Away, 0 with Y (host/oot_shield_button.c: the crouch's stab) */
 uint64_t hos_sword_button_pad(void) { return setting() ? put_away_pad() : 0; }
@@ -208,19 +203,17 @@ void hos_oot_sword_pad(uint64_t *buttons) {
         b_mine = a_mine = y_kept = 0, last = now;
         return;
     }
-    int vr_game_b_raw(void);   /* ((Triforce VR) a gesture's B (a grip let go: put away): the game's own, never the sword's */
     if (now & ~last & put) {
         char st[48];
         link_state(st);
-        b_mine = oot_game_free_play() && !no_swing(st) && !vr_game_b_raw();
+        b_mine = oot_game_free_play() && !no_swing(st);
         if (log_on()) hos_log("sword button: %s %s (Link's state %s)", put == PAD_X ? "X" : "B", b_mine ? "as Y" : "left to the game", st[0] ? st : "-");
     }
     if (now & ~last & PAD_A) {
-        int vr_game_a_raw(void);
-        a_mine = !(now & put) && oot_game_free_play() && put_away_ready() && !vr_game_a_raw();
+        a_mine = !(now & put) && oot_game_free_play() && put_away_ready();
         if (log_on() && a_mine) hos_log("sword button: A puts away (%s)", put == PAD_X ? "X" : "B");
     }
-    if (now & ~last & PAD_Y) y_kept = !vr_session_on() && oot_game_free_play();
+    if (now & ~last & PAD_Y) y_kept = oot_game_free_play();
     if (!(now & put)) b_mine = 0;
     if (!(now & PAD_Y)) y_kept = 0;
     if (!(now & PAD_A)) a_mine = 0;

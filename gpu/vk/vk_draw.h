@@ -116,45 +116,13 @@ bool dry_temporal_dispatch(NvnState& s);
 /// begins; and the watch on the game's programs that reach guest memory past their bindings (page table, texel buffers), counted
 /// while it is on
 bool upscale_dispatch(NvnState& s);
-/// (Triforce VR) RX_VK_XR_SPAN=1: the scene span's measuring probe (vk_draw.cpp), each op of the stream in order
-bool xr_span_wanted();
-/// (Triforce VR) the other eye while a command buffer is walked again for it (vk_replay.cpp): every uniform buffer bound that
-/// holds a scene camera (the scene's size at 0x120, a perspective projection: the game keeps several, a ring) is a copy with
-/// that camera moved d metres to its right
-struct XrEyeCam { bool on = false; float d = 0; uint32_t w = 0, h = 0; int hits = 0, copies = 0; bool cb_scene = false;
-                  bool prev_only = false; };   // (prev_only: only the frame before's camera moved, d: Stereo Balanced's eyes in turn)
-void xr_swaps_reset();
-extern int xr_n_swaps;
-int xr_swap_copies(float* p, uint64_t n);
-/// (Scout probe, RX_VK_XR_PROBE=1) the other eye's walk, what it moved: each uniform buffer a program binds (moved: the camera's
-/// own block or a copy of its matrices swapped), the words of one not moved that are close to a scene camera's (not bit for bit,
-/// or transposed) or hold its place; each draw's program and target; once a walk ends, the programs it moved nothing of
-bool xr_probe_on();
-void xr_probe_ubo(uint64_t prog, int stage, uint32_t index, uint64_t addr, uint64_t n, bool moved);
-void xr_probe_draw(uint64_t prog, uint32_t w, uint32_t h);
-void xr_probe_walk_end();
-extern XrEyeCam xr_eye;
+/// ((Triforce) Right handed Link) a draw of what the game side mirrored (host/oot_right_handed.c): its faces turned
 bool mirror_draw_reflected(const NvnState& s);
-bool xr_is_camera(uint64_t addr);
-// ((Triforce VR) Threaded rendering: a scene camera block (0x230 bytes) or its view (12 floats) older than the newest used, the newest
-// put in its place: true when it was
-extern "C" uint64_t vk_replay_value_now(void);   // (vk_replay.cpp: the submission being replayed)
-bool xr_hold_on();   // (VR with the render thread)
-int64_t xr_cam_frame_of(const float* v);   // (a camera view's update: vk_xr_camera_frame, -1 none)
-bool xr_cam_hold_fix(uint64_t addr, float* cam, float* replaced = nullptr);   // (replaced: the block it had, when it was put back)
-void xr_hold_note(const float* from, const float* to);   // (copies of from's matrices in other ranges made to's: xr_swap_copies)
-extern bool xr_hold_swapping;
-bool xr_live_sub_now();
-void xr_live_note();   // (this submission binds the scene's camera)   // (VR with the render thread, a scene's submission: uniform ranges read live, xr_cam_hold_fix)   // (the scene's own walk swaps such copies: a camera was held this submission)
-bool xr_cam_hold_view(float* view);
 /// ((Scout, 11-26) right-handed Link) his mirrored center bones' frames as published by the game side (host/oot_right_handed.c
 /// mirror_frames_publish): live while it publishes; an effect's emitter frame (head: the first 48 words of its vertex c14,
 /// three copies of a 4x4 by rows) that is one of them gets the reflection of the game's own frame in to (16 words)
 bool mirror_effect_frames_live();
 bool mirror_effect_frame_fix(const float* head, float* to);
-struct Texture;
-void xr_eye_shift(float* camera);
-void xr_span_probe(uint32_t op, const uint8_t* a, uint32_t avail, const uint8_t* cb_start, uint64_t rec, NvnState& s);
 void draw_tail_watch(bool on);
 uint64_t draw_tail_programs();
 /// (Triforce, vk_replay.cpp) While a segment is recorded whose draws the dry pass told the temporal hooks: draw() does not

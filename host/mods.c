@@ -24,7 +24,6 @@
 #include <ctype.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include "../gpu/vk/vr_server.h"   /* ((Triforce VR) VR on by a VR server running at the start */
 
 typedef struct { char *key; char *host; uint64_t size; int is_dir, logged; volatile uint64_t need; } Entry;   /* key: romfs path, lower case, '/'; need: hos_mods_table_size's */
 static Entry *table;
@@ -357,27 +356,8 @@ static void mods_scan(void) {
                 "that mod's look", colors_gave_way, colors_first);
 }
 
-/* ((Triforce VR) VR's texts and HUD hints: vr_text/<scheme>/romfs beside the game, laid out as a mod's romfs (the text tools'
-   vr_build.py writes them, one folder per Control Scheme: gesture, simplified; text_tweak/ is every mode's, all_text_scan). With VR on (the options file's vr=1) the
-   Control Scheme's (vr_control_scheme: 0 Standard, 1 Full Gesture) are put over the mods' own; with VR off, none: the game's texts.
-   The game reads its texts once, at its start, as it takes VR's switch: either changed, at the next start */
-static void vr_text_scan(void) {
-    int hos_ini_option(const char *key, int otherwise);
-    char root[MAX_PATH];
-    hos_game_path_a(root, sizeof root);
-    char *slash = (char *)last_sep(root);
-    if (!slash) return;
-    if (!vr_server_running()) return;   /* (VR: a VR server running at the start, vr_server.h) */
-    int v = hos_ini_option("vr_control_scheme", -1);   /* (0 Standard, 1 Full Gesture; before 12-02 vr_scheme: 0 Full Gesture, 1 Simplified) */
-    if (v < 0) v = hos_ini_option("vr_scheme", 0) == 1 ? 0 : 1;
-    const char *scheme = v == 0 ? "simplified" : "gesture";
-    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "vr_text\\%s\\romfs", scheme);
-    if (GetFileAttributesA(root) == INVALID_FILE_ATTRIBUTES) return;
-    hos_log("mods: VR's texts (%s): %d RomFS files", scheme, index_romfs(root, "", 0));
-}
-
 /* ((Triforce) text_tweak/romfs: every mode's, every language's texts (the ocarina's N64 controls: scripts/text_tweak), under
-   the mods' own (a mod's texts are its own) and VR's */
+   the mods' own (a mod's texts are its own) */
 static void all_text_scan(void) {
     char root[MAX_PATH];
     hos_game_path_a(root, sizeof root);
@@ -388,7 +368,7 @@ static void all_text_scan(void) {
 }
 
 /* ((Triforce) add_anims/romfs: animations added to Link (scripts/add_anims, made from the game's own clips), under every other folder:
-   its size table is the one vr_text's are made over */
+   its size table is the one text_tweak's are made over */
 static void add_anims_scan(void) {
     char root[MAX_PATH];
     hos_game_path_a(root, sizeof root);
@@ -406,7 +386,6 @@ void hos_mods_init(const char *image_path) {
     add_anims_scan();
     all_text_scan();
     mods_scan();
-    vr_text_scan();   /* ((Triforce VR) after the mods: over theirs */
     code_patches_gone();
     hos_mod_cheats_ready();   /* (mod_cheats.c: every mod's cheat file is read) */
 }

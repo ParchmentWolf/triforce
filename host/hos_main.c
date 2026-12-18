@@ -53,28 +53,6 @@ const char *hos_version(void) { return HOOKSHOT_VERSION; }   /* (discord_rpc.c's
 #include <sys/syscall.h>
 #endif
 
-/* ((Triforce VR) the 3D Style's Start in VR row Off (vr_start=0): VR never started, as HOS_VR=0 (gpu/vk/vr_server.h); a HOS_VR
-   of the player's own kept. Before anything asks vr_server_running. And its Preferred VR Server (vr_server), told to
-   gpu/vk/vk_xr.cpp, which chooses the runtime before the options are read there: HOS_VR_SERVER, the player's own kept */
-static void vr_start_switch(void) {
-    int hos_ini_option(const char *key, int otherwise);
-    const int server = hos_ini_option("vr_server", 0);
-    if (server > 0 && server < 4 && !getenv("HOS_VR_SERVER")) {
-        char v[] = "HOS_VR_SERVER=0";
-        v[sizeof v - 2] = (char)('0' + server);
-#ifdef _WIN32
-        _putenv(v);
-#else
-        setenv("HOS_VR_SERVER", v + sizeof v - 2, 0);
-#endif
-    }
-    if (getenv("HOS_VR") || hos_ini_option("vr_start", 1)) return;
-#ifdef _WIN32
-    _putenv("HOS_VR=0");
-#else
-    setenv("HOS_VR", "0", 0);
-#endif
-}
 /* (linux) the separator of the paths the executable's folder is joined with */
 #ifdef _WIN32
 #define SEP 92
@@ -1613,14 +1591,6 @@ static uint32_t oot_capacity(Ctx *c, uint64_t mgr, const char *what, int *value)
     return entry ? hash : 0;
 }
 
-/* (Triforce VR) for host/vr_game.c's item panel: an item's count by the game's own query, a bag's size (0 none) */
-int hos_oot_pouch_count(Ctx *c, const char *name) { return oot_pouch_count(c, name); }
-int hos_oot_capacity(Ctx *c, const char *what) {
-    const uint64_t mgr = oot_singleton(c, OOT_GAMEDATA_SLOT);
-    int value = 0;
-    return mgr && oot_capacity(c, mgr, what, &value) ? value : 0;
-}
-
 /* a count of the Pouch set (and the item marked as got once), 1 when the Pouch has the item */
 static int oot_pouch_set(Ctx *c, uint64_t mgr, const char *name, int count) {
     const uint32_t stock = oot_item_stock_hash(c, mgr, name);
@@ -2638,10 +2608,6 @@ void hos_oot_lift_player(Ctx *c, uint64_t actor) {
         void oot_rh_lift(Ctx *c, uint64_t actor);
         oot_rh_lift(c, actor);
     }
-    {   /* ((Triforce VR) his bones found for the arms, his head's materials kept hidden in first person: host/vr_body.c) */
-        void vr_body_lift(Ctx *c, uint64_t actor);
-        vr_body_lift(c, actor);
-    }
     void hos_oot_note_link(uint64_t components);   /* host/oot_high_fps.c: his driven body's target above 60 fps (here, in the
                                                      debug tools' block, as the player's other hooks: built on both) */
     hos_oot_note_link(components);
@@ -3040,7 +3006,6 @@ static int game_main(int argc, char **argv) {
     }
     if (!narrow_paths_ok(argc, argv)) return 1;
     load_hookshot_env();
-    vr_start_switch();
 #endif
     occlusion_switch();
     {   /* (the heap retry's test switches, read once the environment file is in: host/oot_heap_retry.c) */
@@ -3608,7 +3573,6 @@ int main(int argc, char **argv) {
     int hos_display_init(void);
     void hos_display_loop(void);
     load_hookshot_env();
-    vr_start_switch();
     steam_shader_cache_drop();   /* ((Triforce, 12-04) Steam's pre-caching folder out first: see above */
     nv_own_cache_folder();   /* ((Triforce, 11-27) before the driver loads: see above (and before driver_cache_folder makes it) */
 #ifdef __linux__

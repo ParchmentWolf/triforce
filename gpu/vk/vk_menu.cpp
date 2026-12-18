@@ -104,8 +104,6 @@
 #include "output_sizes.h"   // ((Triforce) the Output resolution row's sizes: the fixed ones, Screen and Custom)
 #include "present_mode.h"   // (the VSync row: what its choice comes to on this driver)
 #include "game_language.h"  // (the Game language row: what language.txt chooses and offers)
-#include "vk_xr.h"          // ((Triforce VR) vk_xr_cfg)
-#include "vr_server.h"       // ((Triforce VR) VR on by a VR server running at the start
 #include "vk_menu_i18n.h"   // ((Triforce) the menu's languages: the Menu language row, the texts looked up (vk_ui.h))
 #include "game_assets.h"    // ((Triforce) the radial menus' icons from the game's files)
 #include "radial_menu.h"     // ((Triforce) the radial menus: what each slot holds, which is open)
@@ -178,10 +176,7 @@ enum MenuTab {
     TAB_COUNT = 8,
     TAB_MOTION = TAB_COUNT,   // (hookshot: not a tab of the strip, the Motion page that the Controls tab's Motion row
                               // opens: one past the strip's tabs, so a tab added before TAB_COUNT moves it along)
-    TAB_VRPAGE = TAB_MOTION + 1,   // ((Triforce VR) the VR Controls page that the Controls tab's VR Controls row opens)
-    TAB_3DPAGE = TAB_VRPAGE + 1,   // ((Triforce VR) the 3D Settings page (Display's 3D Style)
-    TAB_VRSET = TAB_3DPAGE + 1,    // ((Triforce VR) the VR Settings page (Display's 3D Style)
-    TAB_PAGE = TAB_VRSET + 1,   // (hookshot: the Controls page's rows, above its grid; no tab shows them)
+    TAB_PAGE = TAB_MOTION + 1,   // (hookshot: the Controls page's rows, above its grid; no tab shows them)
     TAB_N64 = TAB_PAGE + 1,      // ((Triforce, 11-22, N64 Classic, step 5) the Remembered page that the Graphics tab's
                                  // Remembered settings row opens: no tab shows it)
     TAB_SIM_TURF = TAB_N64 + 1,   // ((Triforce, 11-24) the Simulated turf page that the Graphics tab's Simulated turf row opens:
@@ -224,7 +219,7 @@ struct Row {
     bool preset_exempt = false;
     signed char cheat = -1;   // (a debug tool, on the Debug tab with the tools on: its index in the cheat_ tables, -1 none)
     bool heading = false;     // (a section's title on its tab, not a row: the selection steps over it)
-    const char* key = nullptr;   // ((Triforce VR) the options file's key, where it is not the name's (ini_key))
+    const char* key = nullptr;   // ((Triforce) the options file's key, where it is not the name's (ini_key))
 };
 /// A row's hints from a table, the value lo first (nullptr: none for that value)
 const char* hint_in(const char* const* t, int n, int lo, int v, int variant) {
@@ -275,9 +270,6 @@ constexpr SubPage kSubPages[] = {
     {TAB_DF_MINI, TAB_DIFFICULTY, kDfMiniRow, kDfMiniRow},
     {TAB_DF_BOSS, TAB_DIFFICULTY, kDfBossRow, kDfBossRow},
     {TAB_DF_ONE, TAB_DIFFICULTY, "", ""},   // ((Triforce) opened by a named row: df_one_open; titled by its target
-    {TAB_VRPAGE, TAB_CONTROLS, "VR Controls", "VR Controls"},   // ((Triforce VR) its rows: the hand controllers'
-    {TAB_3DPAGE, TAB_DISPLAY, "3D Settings", "3D Settings"},    // ((Triforce VR) Display's 3D Style: flat screen 3D's
-    {TAB_VRSET, TAB_DISPLAY, "VR Settings", "VR Settings"},     // ((Triforce VR) Display's 3D Style: the headset's view
 };
 /// The strip's tab a tab or page is shown under: a page's tab (the Controls page's rows, TAB_PAGE: Controls), else itself
 int strip_tab(int t) {
@@ -332,94 +324,10 @@ const char* tx_framegen(int v) {
     return framegen_rows::row_label(label, sizeof label, fsr4fg::version());
 }
 const char* tx_onoff(int v) { return v ? "On" : "Off"; }
-// ((Triforce VR) Preferred VR Server's choices, in the order vk_xr.cpp's kinds are tried (windows_runtimes, running_runtime)
-#ifdef _WIN32
-constexpr const char* kVrServers[] = {"Auto", "Virtual Desktop", "Meta (Link)", "SteamVR / ALVR"};
-#else
-constexpr const char* kVrServers[] = {"Auto", "WiVRn", "Monado", "SteamVR / ALVR"};
-#endif
-const char* tx_vr_server(int v) { return kVrServers[v >= 0 && v < 4 ? v : 0]; }
 const char* tx_ocarina_notes(int v) { return v ? "N64" : "The game's option"; }
-// (Triforce VR) the VR tab's values
-const char* tx_vr_view(int v) { return v ? "Immersive" : "Theater"; }
-const char* tx_normal_inverted(int v) { return v ? "Inverted" : "Normal"; }
-const char* tx_vr_turn(int v) { return v ? "Snap" : "Smooth"; }
-const char* tx_tenths(int v) {   // ((Triforce VR) tenths as a decimal: 10 is "1.0"
-    static thread_local char b[16];
-    snprintf(b, sizeof b, "%d.%d", v / 10, v % 10);
-    return b;
-}
-const char* tx_vr_mode(int v) { return v >= 2 ? "Full Dive" : v ? "Immersive" : "Theater"; }
-const char* tx_view3d(int v) {   // ((Triforce VR) the flat screen's 3D style (opts.flat3d; 3 and 4, Crossed eyes and Above and below, gone)
-    static const char* const t[] = {"Flatscreen", "Red/Blue Glasses", "3D TV", "Flatscreen", "Flatscreen", "Cardboard"};
-    return t[v >= 0 && v < 6 ? v : 0];
-}
-const char* tx_vr_camera(int v) { return v ? "Third person" : "First person"; }
-const char* tx_vr_cutscenes(int v) { return v ? "First person" : "Classic"; }
-const char* tx_resolution(int v);
-// ((Triforce VR) the VR tab's Render resolution: the game's frame while VR is on: its own 2048 x 1152, or 16:9 at a height of
-// the headset's recommended eye (vk_xr.cpp menu_vr_recommended) times kVrScale, each side. SteamVR puts its own Render
-// Resolution into that recommendation: there, its size and the row fixed. WiVRn's resolution scale is its stream's, not
-// the recommendation's (2064 x 2162 on a Quest 3 at any scale): the row is the player's. The 3D drawn at the whole frame. The
-// host takes it at the next start (vr_output_height, host/nn_applet.c), held where the game's render targets end
-// (gpu/vk/output_sizes.h)
-// ((Triforce VR) 12-14: the player's on every VR software, SteamVR's too (its Render Resolution is in the headset's recommended
-// eye, this row's 100%): steps under it as well, for a GPU that cannot keep up. vr_render_size= in the options file, a new key:
-// everyone starts at the game's native size again (SteamVR's players had 100% forced on them, never chosen))
-static const int kVrScale[] = {0, 50, 60, 70, 80, 90, 100, 110, 120, 130, 150, 170, 200};
-static uint32_t vr_rec_h;
-static bool vr_rec_steam;
-static int vr_scale_percent(int v) { return v > 0 && v < (int)(sizeof kVrScale / sizeof kVrScale[0]) ? kVrScale[v] : 0; }
-static int vr_frame_height(int v) {
-    const int p = vr_scale_percent(v);
-    return p && vr_rec_h ? (int)(((uint64_t)vr_rec_h * (uint64_t)p / 100u) & ~1u) : 0;
-}
-const char* tx_vr_resolution(int v) {
-    static char b[64];
-    if (v <= 0) return "Game's native (2048x1152)";
-    const int h = vr_frame_height(v);
-    unsigned uw = 0, uh = 0;   // (as the host will take it: output_sizes.h, held at the most the game draws)
-    const bool sized = h && output_size_used((h * 16 / 9) & ~1, h, &uw, &uh);
-    const char* held = sized && (int)uh < h ? ", the most" : "";
-    if (sized) snprintf(b, sizeof b, "%d%% (%ux%u%s)", vr_scale_percent(v), uw, uh, held);
-    else snprintf(b, sizeof b, "%d%% of the headset's", vr_scale_percent(v));
-    return b;
-}
-void save();   // (below)
-void vr_frame_save() {   // (saved when the frame the row asks for is not the one written)
-    if (vr_rec_h && vr_frame_height(opts.vr_resolution) != opts.vr_output_height) save();
-}
-void vr_recommended_set(uint32_t w, uint32_t h, bool steamvr) {   // (menu_vr_recommended, below)
-    (void)w;
-    vr_rec_h = h, vr_rec_steam = steamvr;   // (SteamVR's too: the row stays the player's, its 100% SteamVR's own size)
-}
-const char* tx_flat3d(int v) {
-    static const char* const t[] = {"Off", "Red/cyan glasses", "Side by side (3D TV)", "Crossed eyes", "Above and below", "Side by side (Cardboard)"};
-    return t[v >= 0 && v < 6 ? v : 0];
-}
-const char* tx_flat3d_screen(int v) {
-    static char b[24];
-    if (v <= 0) return "Auto (Nearest)";
-    snprintf(b, sizeof b, "%d cm", v);
-    return b;
-}
-const char* tx_vr_stereo(int v) { return v == 2 ? "Accurate" : v == 1 ? "Balanced" : "Performant"; }
-const char* tx_vr_body(int v) { return v ? "Shown" : "Hidden"; }
-const char* tx_vr_scheme(int v) { return v ? "Full Gesture" : "Standard"; }
-const char* tx_enabled(int v) { return v ? "Disabled" : "Enabled"; }
-const char* tx_unit(int v, const char* fmt) {
-    static char b[24];
-    snprintf(b, sizeof b, fmt, v);
-    return b;
-}
-const char* tx_degrees(int v) { return tx_unit(v, "%d degrees"); }
-const char* tx_cm(int v) { return tx_unit(v, "%d cm"); }
-const char* tx_cm_signed(int v) { return tx_unit(v, "%+d cm"); }
-const char* tx_cm_s(int v) { return tx_unit(v, "%d cm/s"); }
 // ((Triforce) the Dpad row: Off none, Assignable its four directions your own, Assignable+Navi up kept Navi's with three)
 const char* tx_aim_view(int v) { return v ? "First person" : "Third person"; }
 const char* tx_radial_dpad(int v) { return v == 1 ? "Off" : v == 2 ? "Assignable" : v == 3 ? "Assignable+Navi" : "Default"; }
-const char* tx_dlssg(int v) { return v == 1 ? "2x" : v == 2 ? "3x" : v == 3 ? "4x" : "Off"; }
 /// (what runs in this session, or why not: vk_dlssg.cpp. Variant 0 stands for the longest line, for the menu's height)
 const char* hn_dlssg(int v, int variant) {
     if (variant > 0) return nullptr;
@@ -1345,9 +1253,7 @@ void n64_act(int action) {
 }
 bool dlss5_fixed(const int* value);   // ((Triforce) DLSS 5's rows, below
 /// A row with nothing else to choose here: shown without its arrows, Left and Right leave it (and the saved value) alone
-bool vr_row_locked(const int* value);   // ((Triforce VR) below
 bool row_fixed(const int* value) {
-    if (vr_row_locked(value)) return true;
     // ((Triforce) the Ultrawide row while the Output resolution's own shape or HOS_ASPECT is the picture's; the Custom rows
     // while HOS_OUTPUT_SIZE is Custom's size)
     if (value == &opts.ultrawide && shape_owner() != 0) return true;
@@ -1718,28 +1624,6 @@ const char* tx_sprint_mode(int v) { return v ? "Hold" : "Toggle"; }
 const char* tx_sword_button(int v) { return v ? "Put Away" : "Y"; }
 const char* tx_target_shield(int v) { return v ? "Separated" : "Combined"; }
 const char* tx_rstick_mode(int v) { return v ? "C Buttons" : "Camera"; }
-MENU_HINTS(hn_view3d, 0, "The plain picture: the standard way to play.",
-           "A 3D picture for movie theater style red and blue glasses.",
-           "A side-by-side picture for a 3D TV's side-by-side mode.", nullptr, nullptr,
-           "A side-by-side picture for Google Cardboard style viewers.")
-const char* hn_flat3d_screen(int v, int variant) {
-    if (variant > 0) return nullptr;
-    return v == 0 ? "Everything begins at the screen and goes farther into it."
-         : v == 2000 ? "Most things appear to come out of the screen as much as is realistically possible." : nullptr;
-}
-MENU_HINTS(hn_vr_mode, 0, "The game on a large screen floating in front of you, with its own camera.",
-           "The world surrounds you, the game's own camera behind Link, turned by your head.",
-           "The world surrounds you from Link's own eyes; he faces where you look while he stands.")
-MENU_HINTS(hn_vr_cutscenes, 0, "The game's own cutscene camera, turned by your head.", "From Link's eyes.")
-MENU_HINTS(hn_vr_screen_curve, 0, "A flat screen.",
-           "Curved around you, like a cinema's, so its edges stay as near as its middle.")
-MENU_HINTS(hn_vr_stereo, 0,
-           "The game draws one picture and each eye's is made from it and its depth at the game's full rate; edges beside "
-           "near things can smear.",
-           "Each eye is drawn in turn, true depth everywhere, with the game's time standing still for the second eye, so "
-           "both eyes see the same moment; the world moves at half the game's rate. The desktop window shows the left eye.",
-           "The frame is drawn twice, once for each eye, true depth everywhere at the game's full rate, for about twice the "
-           "GPU time. The desktop window shows the right eye.")
 const char* tx_item_overlay(int v) { return v == 1 ? "Radial Menu" : "Item Bar"; }
 // ((Triforce) the gameplay features' rows: what each choice does, shown under the row's own help for the choice now (MENU_HINTS)
 MENU_HINTS(hn_item_overlay, 0, "The game's default inventory bar, in the style of Breath of the Wild and Tears of the Kingdom.",
@@ -1770,7 +1654,7 @@ MENU_HINTS(hn_radial_dpad, 0, "The remake's own D-pad shortcuts.", "Disables the
 MENU_HINTS(hn_sword_button, 0, "The game's default.",
            "As on the N64, replaces the put away button with Sword operation which typically puts it on B, and provides the cooldown and put away prompt on A.")
 MENU_HINTS(hn_ocarina_notes, 0, "The buttons the game's own Ocarina controls option sets.",
-           "The right stick's four directions and A, as on the N64's C buttons. Any controller, on the screen or in VR.")
+           "The right stick's four directions and A, as on the N64's C buttons. Any controller.")
 const char* tx_camera_follow(int v) {   // ((Triforce, 12-04) the Camera follows again row)
     static const char* const t[] = {"Off (R3 or ZL)", "After 1 s", "After 2 s", "After 3 s", "After 5 s"};
     return t[std::clamp(v, 0, 4)];
@@ -2448,12 +2332,10 @@ static_assert(mod_cheat_rows::kSlots == 96, "MOD_CHEAT_ROWS8 below is used twelv
 // (merged_store). Never saved themselves (ini_row): the saved values keep their own keys, in the hidden rows below)
 struct Merged {
     int hdr = 0, fg_method = 0, fg_mult = 1, pacing = 0, latency = 0;
-    int vr_mode = 2, view3d = 0;   // ((Triforce VR) VR mode: vr_view with vr_camera; 3D Style's Mode: vr with flat3d)
 };
 Merged merged;
 bool is_merged(const int* v) {
-    return v == &merged.hdr || v == &merged.fg_method || v == &merged.fg_mult || v == &merged.pacing || v == &merged.latency ||
-           v == &merged.vr_mode || v == &merged.view3d;
+    return v == &merged.hdr || v == &merged.fg_method || v == &merged.fg_mult || v == &merged.pacing || v == &merged.latency;
 }
 
 // ((Triforce, options_version 7, the owner: "group them correctly, such as HDR should be its own group, the upscaling should be
@@ -2497,23 +2379,6 @@ bool is_ach_row(const Row& r) { return r.tab == TAB_GAMEPLAY && !r.value && !str
      n64_rules::kSpec[n64_rules::row].step, text, help, nullptr, false, true}
 
 constexpr char kUseWindowSize[] = "Use current window size";
-// ((Triforce VR) the Control Scheme row's help: every other controller's, and the Steam Frame's (vr_scheme_help)
-constexpr char kVrSchemeHelp[] =
-    "How the hand controllers play. Y is the Menu in both (tap; hold for the map), and holding X makes the right stick the "
-    "D-pad. Standard: the controls of a gamepad, with motion aiming and sword play: A and B as labelled, B swings the sword, "
-    "the grips are ZL and ZR, the triggers L and R; the left stick's click sprints, the right stick's jumps. A grip behind "
-    "your shoulder draws the sword in that hand, one low behind your back raises the shield while held. Full Gesture: Link's "
-    "moves from your own: draw from behind your shoulder, pull items from low behind your back, grip in the open to raise "
-    "the shield, swing to slash, pull back the bow, point to aim. The D-pad's own items are gestures; an Assignable D-pad "
-    "readies its item without using it.";
-constexpr char kVrSchemeHelpFrame[] =
-    "How the Steam Frame's controllers play. Y is the Menu in both (tap; hold for the map), and a tap of X switches between "
-    "DPad1 and DPad2, two sets of the Assignable D-pad's items. Standard: full controller support: A and B as labelled, B "
-    "swings the sword, the D-pad and both sticks, the grips ZL and ZR, the triggers L and R; the left stick's click "
-    "sprints, the right stick's jumps. Light gestures: a grip behind your shoulder draws the sword in that hand, one low "
-    "behind your back raises the shield while held. Full Gesture: Link's moves from your own: draw from behind your "
-    "shoulder, pull items from low behind your back, grip in the open to raise the shield, swing to slash, pull back the "
-    "bow, point to aim. The D-pad's own items are gestures; an Assignable D-pad readies its item without using it.";
 
 Row rows[] = {
     // ---- Display ----
@@ -2544,30 +2409,6 @@ Row rows[] = {
      "another shape shows black bars. Needs a restart.", hn_shape, true},
     {TAB_DISPLAY, "GPU device", &opts.gpu_device, 0, 8, 1, tx_gpu,
      "Which graphics card runs the game, on a PC with more than one. Needs a restart.", hn_gpu, true, true},
-    MENU_HEADING(TAB_DISPLAY, "3D Style"),
-    {TAB_DISPLAY, "Mode", &merged.view3d, 0, 5, 1, tx_view3d,
-     "How the game is shown on the desktop window. VR is on by itself when a VR server (SteamVR, ALVR, Meta's runtime, "
-     "Virtual Desktop, WiVRn or Monado) runs as the game starts; the window then shows this style made from the headset's "
-     "eyes.",
-     hn_view3d, false, true},
-    {TAB_DISPLAY, "Start in VR", &opts.vr_start, 0, 1, 1, tx_onoff,   // ((Triforce VR) host/hos_main.c vr_start_switch
-     "Whether the game starts in VR when a VR server runs. Off: the flat screen always, with no VR notice at the start. "
-     "Needs a restart.", nullptr, true, true, -1, false, "vr_start"},
-    {TAB_DISPLAY, "Preferred VR Server", &opts.vr_server, 0, 3, 1, tx_vr_server,   // ((Triforce VR) with Start in VR on
-     "Which VR server to use when more than one is running. If the one chosen isn't running, another "
-     "that is gets used, as with Auto. Needs a restart.", nullptr, true, true, -1, false, "vr_server"},
-    {TAB_DISPLAY, "3D Settings", nullptr, 0, 0, 0, nullptr,   // ((Triforce VR) opens the 3D Settings page, the TAB_3DPAGE rows)
-     "Flat Screen 3D: general non-VR 3D settings."},
-    {TAB_DISPLAY, "VR Settings", nullptr, 0, 0, 0, nullptr,   // ((Triforce VR) opens the VR Settings page, the TAB_VRSET rows)
-     "VR headset (HMD) view settings."},
-    // ((Triforce VR) the 3D Settings page
-    {TAB_3DPAGE, "Depth", &opts.flat3d_depth, 0, 800, 10, tx_percent,
-     "The strength of the perceived depth compared to the in-world distance.", nullptr, false, true, -1,
-     false, "flat3d_depth"},
-    {TAB_3DPAGE, "Screen distance", &opts.flat3d_screen, 0, 2000, 10, tx_flat3d_screen,
-     "[Experimental] The in-world distance where the depth begins: the line between 3D coming out of the screen and going "
-     "into it.", hn_flat3d_screen, false, true, -1, false,
-     "flat3d_screen"},
     MENU_HEADING(TAB_DISPLAY, "HDR"),
     // (HDR and RenoDX HDR in one row: merged_rows.h. Off, Expanded and Native change at once, as the HDR row did; Native +
     // RenoDX, which the scene's format and RenoDX's shaders are chosen for at the start (host/nn_vi.c hos_scene_rgba16f),
@@ -3036,8 +2877,6 @@ Row rows[] = {
     MENU_HEADING(TAB_CONTROLS, "Buttons"),
     {TAB_CONTROLS, "Controls", nullptr, 0, 0, 0, nullptr,   // (hookshot: opens its page)
      "Choose which buttons and keys do what, the button layout and the button icons."},
-    {TAB_CONTROLS, "VR Controls", nullptr, 0, 0, 0, nullptr,   // ((Triforce VR) opens the VR Controls page, the TAB_VRPAGE rows)
-     "Controls exclusive to VR controllers in VR mode."},
     // (hookshot) the Controls page's own rows, above its grid (TAB_PAGE: no tab shows them)
     {TAB_PAGE, "Layout preset", &opts.pad_layout, 0, 4, 1, tx_pad_layout,
      "Which face button is which. Binding one yourself on this page makes it Custom.", hn_pad_layout},
@@ -3099,7 +2938,7 @@ Row rows[] = {
      "How far the right stick moves before the game reacts. Lower suits a precise stick; raise it if the stick "
      "drifts.", nullptr, false, true},
     // ((Triforce) host/oot_pad.c ocarina_notes: taken at once. Chosen in the game's own options (Ocarina Controls' N64, host/
-    // vr_game.c hos_oot_option_label), kept here)
+    // oot_pad.c hos_oot_option_label), kept here)
     {TAB_HIDDEN, "Ocarina style", &opts.ocarina_stick, 0, 1, 1, tx_ocarina_notes,
      "How the ocarina's notes are played.", hn_ocarina_notes, false, true},
     // (Triforce: host/prompts.c build_camera)
@@ -3219,48 +3058,6 @@ Row rows[] = {
     {TAB_GAMEPLAY, "Unlimited amiibo uses", &opts.amiibo_unlimited, 0, 1, 1, tx_onoff,
      "Lets a figure give its reward every time instead of once a day. Pick it again in Scan amiibo for each scan.",
      nullptr, false, true},
-    // ((Triforce VR) the VR Controls page: Link's body, then the hand controllers' swings and pointing
-    {TAB_VRPAGE, "Control Scheme", &opts.vr_scheme, 0, 1, 1, tx_vr_scheme, kVrSchemeHelp, nullptr, false, true, -1, false,
-     "vr_control_scheme"},   // ((Triforce VR) its help: vr_scheme_help, the Steam Frame's or every other controller's
-    {TAB_VRPAGE, "DPad Gestures", &opts.vr_dpad_gestures, 0, 1, 1, tx_enabled,
-     "Standard: the hands' gestures for the D-pad's items. Ocarina: hands together at your mouth. Navi: cover your ears. "
-     "Boots: the jolt of a jump, both hands thrown upward. Mask: a grip drawn from your scalp down over your face. Lens of "
-     "Truth: a hard nod, as if dropping goggles from your hair to your eyes. Remove head items by shaking your head no, in "
-     "disgust. Disabled: D-pad gestures off (hold X and push the right stick for the D-pad).", nullptr,
-     false, true, -1, false,
-     "vr_dpad_gestures"},
-    MENU_HEADING(TAB_VRPAGE, "Camera"),
-    {TAB_VRPAGE, "Turn Speed", &opts.vr_turn_speed, 1, 50, 1, tx_tenths,
-     "How fast the right stick's left and right turn you: around Link in Immersive, Smooth turning in Full Dive. 1.0: as "
-     "before.", nullptr, false, true, -1, false, "vr_turn_speed"},
-    {TAB_VRPAGE, "Zoom Speed", &opts.vr_zoom_speed, 1, 50, 1, tx_tenths,
-     "Immersive: how fast the right stick's up and down bring you nearer to Link or farther from him. 1.0: as before.",
-     nullptr, false, true, -1, false, "vr_zoom_speed"},
-    MENU_HEADING(TAB_VRPAGE, "Comfort"),
-    {TAB_VRPAGE, "Vignette", &opts.vr_vignette, 0, 1, 1, tx_onoff,
-     "Full Dive: the edges of the view darken while you move or turn, more the faster (a run, a roll, a knockback), with "
-     "either turning style, easier on the stomach.", nullptr, false, true, -1, false, "vr_vignette"},
-    {TAB_VRPAGE, "Turning style", &opts.vr_turn, 0, 1, 1, tx_vr_turn,
-     "Full Dive: how the right stick turns you. Smooth: a steady turn while it is held. Snap: one turn of the Snap angle each "
-     "time it is pushed, easier on the stomach.", nullptr, false, true, -1, false, "vr_turn"},
-    {TAB_VRPAGE, "Snap angle", &opts.vr_snap_angle, 15, 90, 15, tx_degrees,
-     "Turning style Snap: how far each push of the right stick turns you.", nullptr, false, true, -1, false, "vr_snap_angle"},
-    MENU_HEADING(TAB_VRPAGE, "Body"),
-    {TAB_VRPAGE, "Visibility", &opts.vr_body, 0, 1, 1, tx_vr_body,
-     "Full Dive: Shown: Link stays drawn, his arms follow your hands with what they hold, and his head is hidden. "
-     "Hidden: all of Link is hidden, what he holds stays in view.", nullptr, false, true, -1, false, "vr_body"},
-    {TAB_VRPAGE, "Arm reach", &opts.vr_arm_reach, 100, 160, 5, tx_percent,
-     "Visibility Shown: how far Link's arms may stretch to meet your hands, his arms being shorter than yours. 100%: never "
-     "stretched.", nullptr, false, true, -1, false, "vr_arm_reach"},
-    MENU_HEADING(TAB_VRPAGE, "Controls"),
-    {TAB_VRPAGE, "Swing speed", &opts.vr_swing_speed, 100, 500, 10, tx_cm_s,
-     "How fast your hand must move for a swing to count as a sword slash. Lower: gentler swings slash.", nullptr, false, true, -1, false, "vr_swing_speed"},
-    {TAB_VRPAGE, "Charge reach", &opts.vr_charge_reach, 25, 70, 1, tx_cm,
-     "How far out from your body a swing must leave your hand to keep charging the sword; bringing the hand back in "
-     "releases it. Lower suits shorter arms.", nullptr, false, true, -1, false, "vr_charge_reach"},
-    {TAB_VRPAGE, "Pointing angle", &opts.vr_aim_tilt, 0, 60, 1, tx_degrees,
-     "Motion: how far below the controller's own pointing line your aim goes. Raise it if the aim sits above where you "
-     "point, lower it if below.", nullptr, false, true, -1, false, "vr_aim_tilt"},
     // ((Triforce) the gameplay features: how Link plays (host/oot_*.c, gpu/vk/radial_menu.cpp)
     MENU_HEADING(TAB_GAMEPLAY, "Enhancements"),
     {TAB_GAMEPLAY, kFastQRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_FASTQ page: kSubPages)
@@ -3367,7 +3164,7 @@ Row rows[] = {
     {TAB_1998, "DPad Mode", &opts.radial_dpad, 0, 3, 1, tx_radial_dpad,   // ((Triforce) radial_menu.cpp)
      "What the D-pad does.", hn_radial_dpad, false, true, -1, false, "dpad"},
     {TAB_1998, "R Stick Mode", &opts.rstick_mode, 0, 1, 1, tx_rstick_mode,
-     "What the right stick does. Not active in VR.", hn_rstick_mode, false, true},
+     "What the right stick does.", hn_rstick_mode, false, true},
     // (Triforce, after NX2navi's Cheats tab: the cheats of the mods' cheat files, a row each once the host has named them)
     MENU_HEADING(TAB_GAMEPLAY, "Mod cheats"),   // (kModCheatHeading)
     MOD_CHEAT_ROWS8(0) MOD_CHEAT_ROWS8(8) MOD_CHEAT_ROWS8(16) MOD_CHEAT_ROWS8(24) MOD_CHEAT_ROWS8(32) MOD_CHEAT_ROWS8(40)
@@ -3405,52 +3202,8 @@ Row rows[] = {
      "Shows \"Playing Triforce\" and your play time in your Discord status while Discord runs on this PC.", nullptr, false,
      true},
 
-    // (Triforce VR) VR through OpenXR (vk_xr.cpp; host/vr_game.c for the camera's rows)
-    // ((Triforce VR) Display's VR Settings page (TAB_VRSET; vk_xr.cpp and host/vr_game.c read them through vk_xr_cfg)
-    {TAB_VRSET, "VR mode", &merged.vr_mode, 0, 2, 1, tx_vr_mode,
-     "How the game surrounds you in the headset.", hn_vr_mode, false, true},
-    {TAB_VRSET, "Cutscenes", &opts.vr_cutscenes, 0, 1, 1, tx_vr_cutscenes,
-     "How cutscenes are seen. Load zones, conversations, getting an item and showing one are always from Link's eyes.",
-     hn_vr_cutscenes, false, true, -1, false, "vr_cutscenes"},
-    {TAB_VRSET, "HUD size", &opts.vr_hud_size, 40, 200, 5, tx_cm,
-     "The width of the HUD's panel, a metre in front of you.", nullptr, false, true, -1, false, "vr_hud_size"},
-    MENU_HEADING(TAB_VRSET, "Theater"),
-    {TAB_VRSET, "Screen size", &opts.vr_screen_size, 45, 125, 5, tx_degrees,
-     "How much of your view the floating screen fills, in degrees across: Theater mode, this menu and the title.", nullptr, false, true, -1, false, "vr_screen_size"},
-    {TAB_VRSET, "Curved screen", &opts.vr_screen_curve, 0, 1, 1, tx_onoff,
-     "The floating screen's shape.", hn_vr_screen_curve, false, true, -1, false, "vr_screen_curve"},
-    MENU_HEADING(TAB_VRSET, "View"),
-    {TAB_VRSET, "Render resolution", &opts.vr_resolution, 0, 12, 1, tx_vr_resolution,
-     "The size the game draws at while VR is on, in every stereo mode: the game's native 2048x1152, or a share of your headset's "
-     "recommended size (with SteamVR, its own Render Resolution is that 100%). Lower runs faster on a GPU that cannot keep up; "
-     "higher looks sharper. Very large sizes are held at the most the game can draw. Applies after a restart.", nullptr, true,
-     true, -1, false, "vr_render_size"},
-    {TAB_HIDDEN, "VR output height", &opts.vr_output_height, 0, 20000, 1, nullptr, nullptr, nullptr, false, true, -1, false,
-     "vr_output_height"},
-    {TAB_VRSET, "Stereo Vision", &opts.vr_stereo, 0, 2, 1, tx_vr_stereo,
-     "How each eye's picture is made.", hn_vr_stereo, false, true, -1, false, "vr_stereo"},
-    {TAB_VRSET, "Field of view", &opts.vr_view_scale, 50, 200, 5, tx_percent,
-     "How much of the world the view takes in. The default, 100%, matches the headset's lenses exactly. Higher fits "
-     "more of the world into your view, so everything looks smaller; lower zooms in. Away from 100%, the world seems "
-     "to swim as you turn your head.", nullptr, false, true, -1, false, "vr_view_scale"},
-    {TAB_VRSET, "Depth", &opts.vr_depth, 0, 200, 5, tx_percent,
-     "How far apart your eyes are in the game's world. 100% matches your own eyes; 0% shows both eyes the same flat "
-     "picture.", nullptr, false, true, -1, false, "vr_depth"},
-    MENU_HEADING(TAB_VRSET, "Eye position"),
-    {TAB_VRSET, "Head Vertical", &opts.vr_eye_up, -30, 30, 1, tx_cm_signed,
-     "Moves your eyes up or down from the height of Link's eyes.", nullptr, false, true, -1, false, "vr_eye_up"},
-    {TAB_VRSET, "Head Horizontal", &opts.vr_eye_side, -30, 30, 1, tx_cm_signed,
-     "Moves your eyes to Link's right (more) or left (less).", nullptr, false, true, -1, false, "vr_eye_side"},
-    {TAB_VRSET, "Head Forward", &opts.vr_eye_forward, -30, 30, 1, tx_cm_signed,
-     "Moves your eyes forward or back from Link's face.", nullptr, false, true, -1, false, "vr_eye_forward"},
-    {TAB_VRSET, "Cutscene height", &opts.vr_event_up, -50, 50, 1, tx_cm_signed,
-     "Moves your eyes up or down from the game's own cutscene camera.", nullptr, false, true, -1, false, "vr_event_up"},
     // ---- Debug: the tools' switch, the tools themselves below it while they are on (cheat: menu_tick does what they do),
     // then the developer's rows ----
-    {TAB_DEBUG, "Show physics shapes", &opts.vr_phys_show, 0, 1, 1, tx_onoff,
-     "VR: draws what the hands touch the world with: the arms (blue), the hands (green), the sword or item (yellow) and each "
-     "hand's grab reach (white, cyan near something to take, red holding it). Faint where something is in front.",
-     nullptr, false, true, -1, false, "vr_phys_show"},
     {TAB_DEBUG, "Debug tools", &opts.debug_tools, 0, 1, 1, tx_onoff,
      "Testing tools: flight, a free camera, teleport, Link's age, items, the clock, heart protection and speed. Off "
      "puts flight, the free camera and heart protection away and Link back to his own speed.", nullptr,
@@ -3554,19 +3307,6 @@ Row rows[] = {
     // host read them, some before the menu (host/nn_vi.c renodx_hdr= and steady_frame_rate=). Their merged rows take the
     // restarts (restart_value_of) ----
     {TAB_HIDDEN, "HDR", &opts.hdr, 0, 2, 1, tx_hdr, nullptr},
-    // ((Triforce VR) the saved values that VR mode stands for (VR itself: a VR server running at the start, vr_server.h)
-    {TAB_HIDDEN, "VR view", &opts.vr_view, 0, 1, 1, tx_vr_view,
-     "Immersive: the world surrounds you in play and in cutscenes, and the game's camera follows your head. Theater: "
-     "the game on a large screen floating in front of you. This menu always shows on the screen.", nullptr, false, true, -1, false, "vr_view"},
-    {TAB_HIDDEN, "Camera", &opts.vr_camera, 0, 1, 1, tx_vr_camera,
-     "First person: you see from Link's eyes, Link is hidden while what he holds stays in view, and he faces where you "
-     "look while he stands. Third person: the game's own camera, turned by your head.", nullptr, false, true, -1, false, "vr_camera"},
-    {TAB_HIDDEN, "3D on the screen", &opts.flat3d, 0, 5, 1, tx_flat3d,
-     "The game in 3D on a flat screen, without a headset (when VR is off or no headset is connected). Red/cyan: glasses with "
-     "a red and a cyan lens. Side by side (3D TV): each eye squeezed into its half, for a 3D TV's side by side mode. Crossed "
-     "eyes: the right eye's picture on the left, for viewing with crossed eyes. Side by side (Cardboard): each eye's whole picture in its own half, for a phone in a viewer such as "
-     "Google Cardboard, or for showing a stream in 3D; with this one, while VR runs, the desktop shows both of the headset's "
-     "eyes side by side.", nullptr, false, true, -1, false, "flat3d"},
     {TAB_HIDDEN, "RenoDX HDR", &opts.renodx, 0, 1, 1, tx_onoff, nullptr},
     {TAB_HIDDEN, "Frame generation method", &opts.fg_method, 0, mr7::FGM_LAST, 1, tx_fg_method, nullptr},
     {TAB_HIDDEN, "Frame generation multiplier", &opts.fg_mult, mr7::FGX_AUTO, mr7::FGX_MAX, 1, tx_fg_mult, nullptr},
@@ -4064,7 +3804,6 @@ int restart_value_of(const Row& r) {
         if (!rt::scene_capable_unasked()) return slot >= 0 ? restart_state.start[slot] : 0;
         return opts.rt_ao || opts.rt_sun || opts.rt_lamps || opts.rt_gi || opts.rt_lanterns || opts.rt_refl ? 1 : 0;
     }
-    if (r.value == &opts.vr_resolution) return opts.vr_output_height;   // ((Triforce VR) the headset's frame saved for the next start
     // ((Triforce) Audio output: Mono is stereo's layout, the game asked for the same speakers; its average is taken at once)
     if (r.value == &opts.audio_output && *r.value == 3) return 1;
     return *r.value;
@@ -4302,9 +4041,6 @@ void merged_sync() {
     framegen_runtime();
     merged.pacing = mr7::pacing_row(opts.pace, opts.steady_fps);
     merged.latency = mr7::latency_row(latency_vendor(), opts.reflex, opts.antilag);
-    merged.vr_mode = !opts.vr_view ? 0 : opts.vr_camera ? 1 : 2;   // (Theater; Immersive: third person; Full Dive: first)
-    if (opts.flat3d == 3 || opts.flat3d == 4) opts.flat3d = 0;   // ((Triforce VR) Crossed eyes and Above and below are gone: off
-    merged.view3d = opts.flat3d;
 }
 /// ...and a merged row's new value into the saved ones it stands for
 void merged_store(const int* v) {
@@ -4316,8 +4052,6 @@ void merged_store(const int* v) {
     if (v == &merged.fg_method || v == &merged.fg_mult) framegen_runtime();
     if (v == &merged.pacing) mr7::pacing_set(merged.pacing, opts.pace, opts.steady_fps);
     if (v == &merged.latency) mr7::latency_set(merged.latency, latency_vendor(), opts.reflex, opts.antilag);
-    if (v == &merged.vr_mode) opts.vr_view = merged.vr_mode > 0, opts.vr_camera = merged.vr_mode == 1;
-    if (v == &merged.view3d) opts.flat3d = merged.view3d;
 }
 /// ((Triforce, 12-05) The HDR row's Native + RenoDX only where it can show: a build with RenoDX's shaders, on a display that lists
 /// an HDR10 surface (dev.hdr10_listed). A player picked it on a display without HDR10 and, after the restart it asks for, had
@@ -4336,14 +4070,8 @@ int merged_step(const int* value, int v, int dir) {
             list[n++] = k;
         return mr7::step_in(list, n, v, dir);
     }
-    int list[16], n = 0;
-    const int hi = value == &merged.vr_mode ? 2 : value == &merged.view3d ? 5 : value == &merged.hdr ? (hdr_renodx_offered() ? 3 : 2)
-                 : value == &merged.pacing ? 3 : mr7::latency_hi(latency_vendor());
-    if (value == &merged.view3d) {   // ((Triforce VR) the flat screen's styles: no Crossed eyes, no Above and below
-        static const int order[] = {0, 1, 2, 5};
-        for (const int k : order) list[n++] = k;
-        return mr7::step_in(list, n, v, dir);
-    }
+    int list[4], n = 0;
+    const int hi = value == &merged.hdr ? (hdr_renodx_offered() ? 3 : 2) : value == &merged.pacing ? 3 : mr7::latency_hi(latency_vendor());
     for (int k = 0; k <= hi; k++) list[n++] = k;
     return mr7::step_in(list, n, v, dir);
 }
@@ -4432,12 +4160,8 @@ bool row_shown(int i) {
            ((rows[i].value != &opts.hdr_white && rows[i].value != &opts.hdr_peak) || opts.hdr != 0) &&
            ((rows[i].value != &opts.wide_hud && rows[i].value != &opts.wide_menus) || (output_picture_of(opts.output_res, opts.ultrawide).w > output_picture_of(opts.output_res, opts.ultrawide).h * (16.0 / 9.0) * 1.01)) &&
            (rows[i].value != &opts.sprint_mode || opts.sprint_button != 0) && (rows[i].value != &opts.shield_crouch || opts.shield_button != 0) &&
-           (rows[i].value != &opts.vr_server || opts.vr_start != 0) &&   // ((Triforce VR) with Start in VR on
-           (rows[i].value != &opts.vr_cutscenes || (opts.vr_view && !opts.vr_camera)) &&   // ((Triforce VR) Full Dive's alone
-           (rows[i].value != &opts.vr_dpad_gestures || opts.vr_scheme == 0) && (rows[i].value != &opts.walk_scale || opts.walk_key != 0) &&
+           (rows[i].value != &opts.walk_scale || opts.walk_key != 0) &&
            (rows[i].value != &opts.mic_gain || opts.mic != 0) &&   // ((Triforce) the Microphone gain with a microphone chosen)
-           (rows[i].value != &opts.rstick_mode || !vk_xr_head_active()) &&
-           (rows[i].value != &opts.sword_button || !vk_xr_head_active()) &&   // ((Triforce VR) the scheme's: Standard B, Full Gesture none
            (rows[i].value != &opts.aim_view || menu_rstick_c()) &&   // ((Triforce) with the C buttons alone
            (rows[i].value != &opts.ess_turn || menu_rstick_c()) &&
            // ((Triforce) HUD placement on a 16:9 or wider picture (host/hos_wide_ui.c leaves a narrower one), Custom's rows with it)
@@ -4545,8 +4269,7 @@ constexpr int64_t kMarqueeStep = 150000000LL, kMarqueeRest = 1200000000LL;   // 
 int hover_tab = -1;
 int drag_row = -1;
 bool mouse_read = false;   // (the menu has read the mouse since it opened)
-bool is_slider(const Row& r) { return r.value == &opts.sharpness || r.value == &opts.mouse_sens || r.value == &opts.gyro_sens_x || r.value == &opts.gyro_sens_y || r.value == &opts.output_width || r.value == &opts.output_height || (r.tab == TAB_DLSS5 && r.hi > 2) ||
-                                    ((r.tab == TAB_VRSET || r.tab == TAB_VRPAGE) && r.value && r.hi - r.lo > 2); }
+bool is_slider(const Row& r) { return r.value == &opts.sharpness || r.value == &opts.mouse_sens || r.value == &opts.gyro_sens_x || r.value == &opts.gyro_sens_y || r.value == &opts.output_width || r.value == &opts.output_height || (r.tab == TAB_DLSS5 && r.hi > 2); }
 /// (a scale: the arrows and a click stop at its ends; Rumble strength would go from Off to its strongest)
 bool stops_at_ends(const Row& r) { return (r.tab == TAB_SIM_TURF && r.hi > 1) || (r.tab == TAB_DLSS5 && r.hi > 2) || r.value == &opts.mouse_sens || r.value == &opts.fov || r.value == &opts.mic_gain || r.value == &opts.rumble || r.value == &opts.rumble_curve || r.value == &opts.lstick_dead_zone || r.value == &opts.rstick_dead_zone || r.value == &opts.walk_scale || r.value == &opts.gyro_sens_x || r.value == &opts.gyro_sens_y || r.value == &opts.output_width || r.value == &opts.output_height; }
 /// (the ini's Rumble strength on the menu's steps: 0 to 300, the nearest 25)
@@ -4557,43 +4280,6 @@ std::string ini_path() {
     std::string dir(exe, n);
     return dir.substr(0, dir.find_last_of("\\/") + 1) + "triforce_options.ini";
 }
-// (Triforce VR) the VR rows by their key (vk_xr_cfg; its lower case is the options file's), and their values as text where a
-// value is a choice (choices[v], "|"-separated); a number's text is the number
-struct VrKey {
-    const char* key;
-    int* value;
-    const char* choices;
-};
-const VrKey vr_keys[] = {
-    {"VR_VIEW", &opts.vr_view, "screen|head"},
-    {"VR_SCREEN_SIZE", &opts.vr_screen_size, nullptr},
-    {"VR_SCREEN_CURVE", &opts.vr_screen_curve, nullptr},
-    {"VR_CAMERA", &opts.vr_camera, "first|third"},
-    {"VR_VIEW_SCALE", &opts.vr_view_scale, nullptr},
-    {"VR_STEREO", &opts.vr_stereo, "performant|balanced|accurate"},
-    {"FLAT3D", &opts.flat3d, "off|anaglyph|sbs|crosseye|tab|cardboard"},
-    {"FLAT3D_DEPTH", &opts.flat3d_depth, nullptr},
-    {"FLAT3D_SCREEN", &opts.flat3d_screen, nullptr},
-    {"VR_DEPTH", &opts.vr_depth, nullptr},
-    {"VR_EYE_UP", &opts.vr_eye_up, nullptr},
-    {"VR_EYE_SIDE", &opts.vr_eye_side, nullptr},
-    {"VR_EYE_FORWARD", &opts.vr_eye_forward, nullptr},
-    {"VR_EVENT_UP", &opts.vr_event_up, nullptr},
-    {"VR_CUTSCENES", &opts.vr_cutscenes, "classic|first"},
-    {"VR_AIM_TILT", &opts.vr_aim_tilt, nullptr},
-    {"VR_TURN_SPEED", &opts.vr_turn_speed, nullptr},
-    {"VR_ZOOM_SPEED", &opts.vr_zoom_speed, nullptr},
-    {"VR_TURN", &opts.vr_turn, "smooth|snap"},
-    {"VR_SNAP_ANGLE", &opts.vr_snap_angle, nullptr},
-    {"VR_VIGNETTE", &opts.vr_vignette, "off|on"},
-    {"VR_PHYS_SHOW", &opts.vr_phys_show, nullptr},
-    {"VR_SWING_SPEED", &opts.vr_swing_speed, nullptr},
-    {"VR_CHARGE_REACH", &opts.vr_charge_reach, nullptr},
-    {"VR_HUD_SIZE", &opts.vr_hud_size, nullptr},
-    {"VR_BODY", &opts.vr_body, "hidden|arms"},
-    {"VR_SCHEME", &opts.vr_scheme, "standard|gesture"},
-    {"VR_ARM_REACH", &opts.vr_arm_reach, nullptr},
-};
 const char* ini_key(const Row& r) {
     if (r.key) return r.key;
     if (r.value == &opts.output_res) return "output_res";   // (host/nn_applet.c reads it at the start)
@@ -4662,81 +4348,6 @@ const char* ini_key(const Row& r) {
 bool ini_row(const Row& r) {
     return r.value && r.tab != TAB_DF_ONE && r.value != &opts.language && !is_merged(r.value) && r.value != &output_pick &&
            !dlss5_unsaved(r.value);   // ((Triforce) the DLSS 5 preset: what the rows it sets hold, not saved)
-}
-
-// ((Triforce VR) VR's settings: with VR on, the picture's rows (the Display and Graphics tabs and the pages they open, and the
-// saved values their merged rows stand for: HDR, RenoDX, frame generation, pacing, low latency) are held at the built-in
-// defaults (Options{}: HDR, RenoDX and frame generation off), which VR is known to work with (HDR on gave a black headset), and
-// cannot be changed there: the 3D Style (VR's own switch), the VR Settings page and the rows below stay the player's. The
-// player's own values are kept (vr_flat, saved as vr_flat_<key>= lines) and put back when VR is turned off
-// ((Triforce VR) 12-14: grass distance, foliage and texture detail the player's too: what the game draws, not how its frames reach
-// the headset (the upscalers held: they break in VR, in most games)
-const int* const kVrFree[] = {&merged.view3d, &opts.gpu_device, &opts.fullscreen, &opts.fs_screen, &opts.show_fps, &opts.colour_vision,
-                              &opts.grass_distance, &opts.foliage, &opts.tex_detail};
-const int* const kVrHeld[] = {&opts.hdr, &opts.renodx, &opts.framegen, &opts.dlssg, &opts.pace, &opts.steady_fps, &opts.reflex, &opts.antilag};
-std::map<std::string, int> vr_flat;
-bool vr_tab(int tab) {   // (the Display, Graphics and Performance tabs and their pages, but VR's own two)
-    const int s = strip_tab(tab);
-    return tab != TAB_3DPAGE && tab != TAB_VRSET && (s == TAB_DISPLAY || s == TAB_GRAPHICS || s == TAB_PERFORMANCE);
-}
-bool vr_free(const int* v) {
-    for (const int* f : kVrFree)
-        if (v == f) return true;
-    return false;
-}
-/// a row the player cannot change while VR is on (shown, fixed)
-bool vr_row_locked(const int* value) {
-    if (!vr_server_running() || !value || vr_free(value)) return false;
-    for (const Row& r : rows)
-        if (r.value == value) return vr_tab(r.tab) && !r.heading;
-    return false;
-}
-/// a saved value held at its default while VR is on
-bool vr_held(const Row& r) {
-    if (!ini_row(r) || vr_free(r.value)) return false;
-    for (const int* h : kVrHeld)
-        if (r.value == h) return true;
-    return vr_tab(r.tab) && !r.heading && (const char*)r.value >= (const char*)&opts &&
-           (const char*)r.value < (const char*)&opts + sizeof opts;
-}
-/// VR turned on: the player's values kept and the defaults put in their place; turned off: the player's back. Saved at once
-/// (the host reads some at the next start, renodx_hdr= among them)
-bool vr_save_due = false;   // (changed at the start, before the file may be written: saved at the first tick)
-void vr_settings_sync(bool write = true) {
-    if (write && vr_save_due) vr_save_due = false, save();
-    const bool on = vr_server_running() != 0;
-    if (on) {
-        // ((Triforce VR) 12-14: the frame rate cap the headset's refresh rate (Monitor's rate: vk_main.cpp display_refresh_mhz takes
-        // the headset's in VR); and a row freed since, held before: the player's own value back at once
-        if (!vr_flat.empty() && opts.fps_cap != 6) opts.fps_cap = 6, vr_save_due = true;   // (the player's own kept first: below)
-        for (const Row& r : rows)
-            if (r.value && vr_free(r.value)) {
-                const auto it = vr_flat.find(ini_key(r));
-                if (it != vr_flat.end()) *r.value = std::min(std::max(it->second, r.lo), r.hi), vr_flat.erase(it), vr_save_due = true;
-            }
-    }
-    if (on == !vr_flat.empty()) return;
-    static const Options defaults{};
-    int n = 0;
-    for (const Row& r : rows) {
-        if (!vr_held(r)) continue;
-        int* v = r.value;
-        if (on) {
-            vr_flat[ini_key(r)] = *v;
-            *v = *(const int*)((const char*)&defaults + ((const char*)v - (const char*)&opts));
-        } else {
-            const auto it = vr_flat.find(ini_key(r));
-            if (it != vr_flat.end()) *v = std::min(std::max(it->second, r.lo), r.hi);
-        }
-        n++;
-    }
-    if (on && vr_flat.empty()) vr_flat["vr"] = 1;   // (nothing to keep: still marked as done)
-    if (on) opts.fps_cap = 6;   // ((Triforce VR) the headset's refresh rate, the player's own cap kept above
-    if (!on) vr_flat.clear();
-    logf("menu: VR %s: %d picture settings %s", on ? "on" : "off", n, on ? "held at VR's defaults (yours kept)" : "back as you had them");
-    merged_sync();
-    if (write) save();
-    else vr_save_due = true;
 }
 // ((Triforce, handoff §9) The options file's other writers. ini_base: what the game had for each of the file's lines when it last
 // read (menu_init) or wrote (save) the file; save merges each line it writes by its key with what the file has now
@@ -4980,13 +4591,6 @@ void save() {
         if (!said) said = true, logf("menu: options: not written while a benchmark trial's settings are in (host/hos_bench.c)");
         return;
     }
-    {   // ((Triforce VR) the frame the VR tab's Render resolution asks for, for the host's next start (host/nn_applet.c)
-        const int h = vr_frame_height(opts.vr_resolution);
-        if (vr_rec_h && h != opts.vr_output_height) {
-            opts.vr_output_height = h;
-            logf("menu: VR's frame %s at the next start", h ? (std::to_string((h * 16 / 9) & ~1) + "x" + std::to_string(h)).c_str() : "the game's 2048x1152");
-        }
-    }
     lang_store();   // (Triforce: the Game language row's choice is language.txt's, not this file's)
     const std::lock_guard ini_lock(ini_mu);
     const bool merge = options_merge_on();
@@ -5013,7 +4617,7 @@ void save() {
             // (Triforce: the RivaTuner limit row of the test builds is gone, RivaTuner being the limiter wherever it can be:
             // its line is read by nothing and is not written again. (options_version 7) Nor are the lines of the rows whose job
             // is done otherwise now: merged_rows.h kDropped, read once by menu_init's migration)
-            mine |= key == "rivatuner_limit" || !strncmp(key.c_str(), "vr_flat_", 8) || !strncmp(key.c_str(), "np_t_", 5);   // ((Triforce VR) written below
+            mine |= key == "rivatuner_limit" || !strncmp(key.c_str(), "np_t_", 5);
             for (const char* dropped : merged_rows::kDropped) mine |= key == dropped;
             for (const Row& r : rows)
                 if (!mine && r.value && key == ini_key(r)) mine = true;
@@ -5041,8 +4645,6 @@ void save() {
         snprintf(b, sizeof b, "%d,%d,%d,%d,%d,%d,%d", v[0], v[1], v[2], v[3], v[4], v[5], on);
         put(std::string("np_t_") + oot_target_slug(t), b);
     }
-    for (const auto& [k, v] : vr_flat)   // ((Triforce VR) the player's own picture settings, kept while VR is on
-        put("vr_flat_" + k, std::to_string(v));
     if (remembered_custom.h) put("output_custom_size", std::to_string(remembered_custom.w) + "x" + std::to_string(remembered_custom.h));
     else if (own_custom && disk.count("output_custom_size")) put("output_custom_size", "");
     put("layout_preset_base", std::to_string(menu_layout_base()));
@@ -5625,7 +5227,7 @@ menu_hit::Map hits;      // (the menu's controls as last drawn: the mouse's, men
 bool options_under_tv = false;
 float scroll_at[kTabSlots];   // (the first row shown, eased toward the selection: the options' tabs and the Motion page, then
                              // the Controls page: kControlsSlot; ((Triforce, N64 Classic) then the Remembered page, and each page)
-constexpr int kControlsSlot = TAB_PAGE;   // ((Triforce VR) after the VR pages
+constexpr int kControlsSlot = TAB_MOTION + 1;
 int wheel_rows[kTabSlots];   // (the mouse wheel's notches since the last drawing, a slot each: scroll_rows scrolls by them)
 // (the selection scroll_rows last brought into view: none yet, -1 in every slot)
 int scrolled_to[kTabSlots];
@@ -5633,7 +5235,7 @@ int scrolled_to[kTabSlots];
     for (int& s : scrolled_to) s = -1;
     return true;
 }();
-static_assert(kTabSlots == 29, "a slot for each tab, the Motion page, ((Triforce VR)) the three VR pages, the Controls page, the Remembered page, the Simulated turf page and "
+static_assert(kTabSlots == 26, "a slot for each tab, the Motion page, the Controls page, the Remembered page, the Simulated turf page and "
                                "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's)");
 float scroll_want[kTabSlots];   // (where scroll_at is going: the wheel moves it, a new selection too)
 // ((Triforce) the page slider: the scroll bar beside a list (scroll_bar), taken by the mouse. The owner: "I want you to make
@@ -6326,17 +5928,7 @@ void draw_tune_bar(ui::Ctx& c) {
 /// L and R at their ends), the rows in the list's column (SystemOption_00 and its rows' layouts: a row 1836 x 136 units, 170
 /// apart, its name 840 left of the list's middle, its value's plate 820 x 116 at 500 right of it, the cursor round the
 /// value), the caption plate at the right with what the selected row is, the guides at the foot
-// ((Triforce VR) the Control Scheme row's help for the controllers in hand: the Steam Frame's, or every other's
-void vr_scheme_help() {
-    static Row *row = [] {
-        for (Row &r : rows)
-            if (r.value == &opts.vr_scheme) return &r;
-        return (Row *)nullptr;
-    }();
-    if (row) row->help = vk_xr_pad_buttons() ? kVrSchemeHelpFrame : kVrSchemeHelp;
-}
 void draw_options(ui::Ctx& c) {
-    vr_scheme_help();
     merged_sync();   // ((Triforce, options_version 7) as menu_tick: the merged rows as the saved values are now)
     const float s = c.s, hh = banner_h(c);
     header_layer(c, true);   // ((Triforce, 11-19) over the Full panel inside the game's Options screen: draw_menu)
@@ -8836,32 +8428,6 @@ void draw_ach_notice(ui::Ctx& c) {
     ui::text_mid(c, c.f.body, 12 * s, tx, a.y + 75 * s, ui::kSoft, kAchWhere);
 }
 
-// ((Triforce VR) started on the flat screen: how VR is started, at the top for kVrTipMs from the first frame of the game
-constexpr int64_t kVrTipMs = 5000;
-constexpr char kVrTip[] = "If you were intending to launch with VR, double check the VR Server provider was launched BEFORE starting "
-                          "the game to launch with VR mode.";
-int64_t vr_tip_at = 0;
-bool vr_tip_now(bool start) {
-    static const bool flat = !vr_server_running() || !vk_xr_headset();
-    static const bool asked = mkwvk::opts.vr_start != 0;   // ((Triforce VR) Start in VR Off: no notice
-    if (!flat || start || !asked) return false;
-    if (!vr_tip_at) vr_tip_at = prof_now();
-    return prof_now() - vr_tip_at < kVrTipMs * 1000000;
-}
-void draw_vr_tip(ui::Ctx& c) {
-    const float k = achievement_rows::notice_in((prof_now() - vr_tip_at) / 1000000, kVrTipMs);
-    if (k <= 0) return;
-    const float s = c.s, in = 1 - (1 - k) * (1 - k), pad = 22 * s, px = 18 * s;
-    const float wrap = std::min(c.w - 80 * s, 760 * s);
-    const float th = ui::para(c, c.f.body, px, ImVec2(), 0, kVrTip, wrap, false);
-    const float w = wrap + 2 * pad, h = th + 2 * pad + 30 * s;
-    const ImVec2 a((c.w - w) * 0.5f, -h + (h + 34 * s) * in), b(a.x + w, a.y + h);
-    ui::plate(c, a, b, true);
-    c.d->AddRect(a, b, ui::alpha(ui::kGoldHi, 0.9f), 0, 0, std::max(1.5f, 1.6f * s));
-    ui::text_mid(c, c.f.strong, 15 * s, a.x + pad, a.y + pad + 4 * s, ui::kGoldHi, "Started without VR");
-    ui::para(c, c.f.body, px, ImVec2(a.x + pad, a.y + pad + 26 * s), ui::kInkBright, kVrTip, wrap);
-}
-
 void draw_ask(ui::Ctx& c) {
     const float s = c.s;
     // ((Triforce, 11-26) Apply's question (ask_kind) is this one's, as the owner asked ("Same prompt as the Restart pop up"):
@@ -8908,9 +8474,6 @@ void draw_ask(ui::Ctx& c) {
 
 void draw_menu(ui::Ctx& c, bool perf_under = false);
 void draw_perf(ui::Ctx& c);
-// ((Triforce VR) where the Full panel was drawn this frame, window pixels {x, y, w, h}; width 0: not drawn. vk_xr.cpp lifts it
-// onto the HUD's panel: menu_perf_rect)
-float perf_rect[4];
 /// The menu's text sizes at this window's unit (and, with Menu size Auto, at the other size Auto can pick), baked ahead by
 /// vk_imgui.cpp a few a frame: the first open then draws with no glyphs to make (it took 2.6 ms at 1080p)
 float prebaked[4] = {0, 0, 0, 0};   // (the units and the width prebake last did; (Triforce) and the Full panel's text size, 0 off)
@@ -9429,7 +8992,6 @@ void draw_perf(ui::Ctx& c) {
     // perf_panel_draw; Full draws no FPS counter beside it, as NX2navi's perf_draw)
     const float m = 12 * k, panel_w = std::ceil(inner + 2 * pad_x), panel_h = std::ceil(content + 2 * pad_y);
     const ImVec2 a(std::floor(c.w - m - panel_w), std::floor(m)), b(a.x + panel_w, a.y + panel_h);
-    perf_rect[0] = a.x, perf_rect[1] = a.y, perf_rect[2] = panel_w, perf_rect[3] = panel_h;   // ((Triforce VR) for the HUD's panel)
     ui::box(c, a, b, kPerfOpacity);
     // (the contents, from the padding in)
     const float x0 = a.x + pad_x, x1 = x0 + inner;
@@ -9799,10 +9361,7 @@ void draw_radial_menu(ui::Ctx& c, int kind, int picked) {
         ImFont* slash_font = c.f.strong ? c.f.strong : c.f.body;
         if (c.f.glyph && slash_font) {
             const float px = k * 0.42f * r, spx = k * 0.3f * r;
-            // ((Triforce VR) the hand controllers' grips (the icon font's LG and RG, nx2/prompt_vr.py ICON_BASE + 2, + 3) while
-            // they play, else the gamepad's ZL and ZR)
-            const bool hands = radial_menu_hands();
-            const char *icon_l = hands ? "\xEF\x9B\x82" : ui::kIconZL, *icon_r = hands ? "\xEF\x9B\x83" : ui::kIconZR;
+            const char *icon_l = ui::kIconZL, *icon_r = ui::kIconZR;
             const ImVec2 zl = ui::size_of(c.f.glyph, px, icon_l), zr = ui::size_of(c.f.glyph, px, icon_r),
                          sl = ui::size_of(slash_font, spx, "/");
             float x = mid.x - (zl.x + sl.x + zr.x) * 0.5f;
@@ -9977,9 +9536,8 @@ static void n64_frame(ui::Ctx& c, const N64Geom& g, int art_index, const char* t
     ImFont* strong = c.f.strong ? c.f.strong : c.f.body;
     if (strong) ui::text_mid_centre(c, strong, 34 * u, mid.x, A.y + 30 * u, ui::rgba(10, 10, 16, 255), title);
     if (n64_bare || n64_flipping || !n64_front || n64_turning) return;   // ((Triforce) the tabs by the page in front alone, at rest, each on an edge it shares with the next page
-    const bool hands = radial_menu_hands();
     for (int side = 0; side < 2; side++) {   // (ZL on the left edge, ZR on the right: over both pages, as they meet on the box)
-        const char* icon = side ? (hands ? "\xEF\x9B\x83" : ui::kIconZR) : (hands ? "\xEF\x9B\x82" : ui::kIconZL);
+        const char* icon = side ? ui::kIconZR : ui::kIconZL;
         const float gx = side ? B.x : A.x;
         // (the one the cursor is on: a little larger, fading between 60% and whole, as the N64's)
         const bool hover = n64_tab_hover == side;
@@ -10038,9 +9596,8 @@ static void n64_swap_prompt(ui::Ctx& c, const N64Geom& g) {
     const int button = radial_menu_n64_swap_button();
     if (!strong || !button) return;
     const float u = g.u, px = 24 * u;
-    const bool hands = radial_menu_hands();
-    const char* icon_l = hands ? "\xEF\x9B\x80" : ui::kIconL;
-    const char* icon_r = hands ? "\xEF\x9B\x81" : ui::kIconR;
+    const char* icon_l = ui::kIconL;
+    const char* icon_r = ui::kIconR;
     const ImVec2 gl = c.f.glyph ? ui::size_of(c.f.glyph, 30 * u, icon_l) : ImVec2(0, 0);
     const ImVec2 gr = c.f.glyph ? ui::size_of(c.f.glyph, 30 * u, icon_r) : ImVec2(0, 0), ts = ui::size_of(strong, px, "Swap");
     const float w = gl.x + gr.x + ts.x + 56 * u;
@@ -11311,7 +10868,7 @@ static ImVec2 radial_slot_at(const ui::Ctx& c, int kind, int slot, float* icon) 
 /// C buttons): the layouts' grid in the window (menu_grid: the picture's place between black bars; squeezed across on a
 /// picture narrower than 16:9, the middle 16:9 of a wider one), the HUD position's moves of the HUD's sides
 /// (radial_menu_hud_moves: Screen edges), and N64 Classic's TV, whose curve bends the game's own HUD while these are drawn
-/// flat over it (vk_n64.h n64_screen_shown; not in a headset, whose HUD panel has no TV). Placed by the window's height from
+/// flat over it (vk_n64.h n64_screen_shown). Placed by the window's height from
 /// its edges before, they were off the game's D-pad and Navi on a window not of the picture's 16:9 shape (16:10, a picture
 /// letterboxed or pillarboxed, 4:3) and under the TV's curve, Navi a little in and down from the C buttons' up there
 struct HudMap {
@@ -11349,7 +10906,7 @@ HudMap hud_map(const ui::Ctx& c) {
     m.u = m.g.h / 720.0f;
     const float cw = game_grid::column_w(m.g);
     m.kx = cw > 0 && m.g.w < cw - 1.0f ? m.g.w / cw : 1.0f;
-    m.tv = !vk_xr_head_active();
+    m.tv = true;
     return m;
 }
 
@@ -11704,9 +11261,8 @@ void menu_init() {
         merged_rows::Before7 before7;   // ((Triforce) the keys a file before options_version 7 had for rows that are gone)
         int overlay_raw = -1;   // ((Triforce) item_menu_overlay as written (2, N64: Menu 1998 now)
         bool has_1998 = false;
-        int old_dpad = -1, old_scheme = -1, old_radial = -1;   // ((Triforce) 12-02: assignable_dpad (1 Navi, 2 four), vr_scheme (0 Full
-                                                               // Gesture, 1 Simplified), radial_menus (0 off, 1 on))
-        bool new_dpad = false, new_scheme = false, new_overlay = false;
+        int old_dpad = -1, old_radial = -1;   // ((Triforce) 12-02: assignable_dpad (1 Navi, 2 four), radial_menus (0 off, 1 on))
+        bool new_dpad = false, new_overlay = false;
         while (fgets(line, sizeof line, f)) {
             ini_merge::add_line(ini_base, line);   // ((Triforce, handoff §9) the file as the game read it: save's base)
             char* eq = strchr(line, '=');
@@ -11728,12 +11284,11 @@ void menu_init() {
                         }
                     }
             if (!strcmp(line, "assignable_dpad")) old_dpad = atoi(eq + 1);
-            if (!strcmp(line, "vr_scheme")) old_scheme = atoi(eq + 1);
             if (!strcmp(line, "radial_menus")) old_radial = atoi(eq + 1);
             new_overlay |= !strcmp(line, "item_menu_overlay");
             if (!strcmp(line, "item_menu_overlay")) overlay_raw = atoi(eq + 1);   // ((Triforce) its N64 choice, 2: now Menu 1998
             has_1998 |= !strcmp(line, "menu_1998");
-            new_dpad |= !strcmp(line, "dpad"), new_scheme |= !strcmp(line, "vr_control_scheme");
+            new_dpad |= !strcmp(line, "dpad");
             v2 |= !strcmp(line, "options_version");
             if (!strcmp(line, "options_version")) version = atoi(eq + 1);
             if (!strcmp(line, "dynamic_resolution")) old_dynres = atoi(eq + 1);
@@ -11743,14 +11298,12 @@ void menu_init() {
             if (!strcmp(line, "microphone_device")) {   // (hookshot: the microphone, by its name)
                 mic_want = mic_key(eq + 1);
             }
-            if (!strncmp(line, "vr_flat_", 8)) vr_flat[line + 8] = atoi(eq + 1);   // ((Triforce VR) the player's own, kept while VR is on
             if (!strcmp(line, "gpu_device_name")) gpu_want = mic_key(eq + 1);   // ((Triforce) 11-20: the GPU device row's card, by its name)
             if (!strcmp(line, "layout_preset_base")) opts.pad_layout_base = std::clamp(atoi(eq + 1), 0, 2);   // ((Triforce, 12-06) menu_layout_base)
             if (!strcmp(line, "fullscreen_screen_name")) fs_screen_want = fs_key(mic_key(eq + 1));   // ((Triforce) 11-24: the Fullscreen screen, by its name)
         }
         fclose(f);
         if (!new_dpad && old_dpad > 0) opts.radial_dpad = old_dpad == 1 ? 3 : 2;   // ((Triforce) 12-02: the rows' new orders)
-        if (!new_scheme && old_scheme >= 0) opts.vr_scheme = old_scheme == 1 ? 0 : 1;
         if (!new_overlay && old_radial >= 0) opts.radial_menus = old_radial ? 1 : 0;
         if (overlay_raw == 2 && !has_1998) opts.menu_1998 = 1, opts.radial_menus = 0;   // ((Triforce, 12-13) the N64 menu on Start
         rt_row_set(nullptr);   // ((Triforce, 12-08) the Ray tracing row: the preset its page's rows match as read, else Custom)
@@ -11782,7 +11335,7 @@ void menu_init() {
         }
         // ((Triforce) options_version 8 (7 in the 436f9ac-based builds; v0.5.1's 7 still had the rows): the handheld profile is
         // an Output resolution, the shared stick dead zone each stick's own; the other rows that went keep nothing to move (merged_rows.h kDropped). Before the values at the start are taken)
-        vr_settings_sync(false);   // ((Triforce VR) VR on: the picture's rows held at VR's defaults before anything starts with them
+
         hdr_at_start = opts.hdr;   // (local, RenoDX port: vk_menu.h)
         renodx_at_start = opts.renodx, upscale_pre_at_start = opts.upscale_pre;
         tex_detail_at_start = evil_hd::tex_detail(opts.evil_hd, opts.tex_detail);   // ((Triforce, 11-23) Evil HD: Full)
@@ -12162,19 +11715,14 @@ void menu_first_start() {
          asked > 0 ? " asked" : "", card.threads, tx_resolution(opts.resolution));
 }
 
-// ((Triforce VR) the VR tab's Render resolution over the applied one while VR is on: read once, at the start)
-static int resolution_in_effect() {
-    static const bool vr = vr_server_running() != 0;   // ((Triforce VR) the 3D at the whole frame, whose size the VR tab chose: read once, at the start)
-    return vr ? 1 : applied_resolution();
-}
 // ((Triforce, 11-26) the Render resolution and the Upscaler as applied (applied_resolution, applied_dlss): what the host takes
 // each present (vk_replay.cpp options 2 and 3). The engine by the applied choice on this PC alone (upscaler_of's now false):
 // N64 Classic's 3D pass and an engine standing off after failures leave the 3D's size as it is, not remade back and forth
-bool resolution_auto() { return resolution_in_effect() == 0; }
+bool resolution_auto() { return applied_resolution() == 0; }
 bool resolution_full() { return ur::full_scale(upscaler_of(applied_dlss(), false)); }
 int resolution_scale() {
     // ((Triforce) 11-24: the Upscaler's own step for the saved scale, set_row)
-    const float s = upscaler_rows::percent(ur::snap(upscaler_of(applied_dlss(), false), resolution_in_effect())) / 100.0f;
+    const float s = upscaler_rows::percent(ur::snap(upscaler_of(applied_dlss(), false), applied_resolution())) / 100.0f;
     return s > 0 ? (int)(twelfths(s) * 10000.0f / 12.0f + 0.5f) : 0;   // (the twelfth game_size labels)
 }
 
@@ -12193,8 +11741,6 @@ void menu_set_gpu_count(int count) {
 }
 
 bool menu_is_open() { return open_now.load(std::memory_order_relaxed); }
-bool menu_embedded() { return open_now.load(std::memory_order_relaxed) && embed_open; }
-bool menu_game_options() { return game_options_shown(); }   // ((Triforce VR) the game's Options screen runs, our tabs over it)
 bool menu_backdrop_blurred() { return files_blur.load(std::memory_order_relaxed); }
 int menu_grass_distance() { return __atomic_load_n(&opts.grass_distance, __ATOMIC_RELAXED); }   // (the menu's thread writes it)
 // (the tools off on the Debug tab: flight, the free camera and heart protection put away; -1, heart protection never set, is the
@@ -12734,13 +12280,6 @@ int menu_bench_option(int id) {
 }
 
 extern std::recursive_mutex menu_mu;
-}  // namespace mkwvk
-// ((Triforce VR) vk_xr.cpp, once a headset is found: its recommended eye's size and whether SteamVR runs it)
-extern "C" void menu_vr_recommended(uint32_t w, uint32_t h, int steamvr) {
-    std::lock_guard<std::recursive_mutex> lk(mkwvk::menu_mu);
-    mkwvk::vr_recommended_set(w, h, steamvr != 0);   // (written by the menu's tick, once it has read the file: vr_frame_save)
-}
-namespace mkwvk {
 void menu_option_set(int id, int value) {
     if (id == HOS_OPT_OCARINA_CLASSIC) {
         ocarina_keys_classic.store(value != 0, std::memory_order_relaxed);
@@ -12935,8 +12474,7 @@ static bool bridge_row(int i) {
 static void bridge_fill(int i, MkwVkSetting* out) {
     // (a page's rows under its tab's name (strip_tab), but the Motion page's: "motion", as before)
     static const char* const tabs[] = {"display", "graphics", "performance", "audio", "controls", "gameplay", "system", "debug",
-                                       "motion", "controls", "display", "display",   // ((Triforce VR) VR Controls, 3D Settings, VR Settings
-                                       "controls", "graphics", "graphics", "display", "display", "audio", "controls", "graphics", "graphics",
+                                       "motion", "controls", "graphics", "graphics", "display", "display", "audio", "controls", "graphics", "graphics",
                                        "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "hidden"};
     static_assert(sizeof tabs / sizeof tabs[0] == TAB_HIDDEN + 1, "a name for each MenuTab");
     const Row& r = rows[i];
@@ -13578,8 +13116,6 @@ constexpr int64_t kNavFirstNs = 330000000LL, kNavStepNs = 135000000LL;
 void menu_tick() {
     sens_watch("another writer, not the row nor the host's keys");   // ((Triforce, 11-30) none known: said if one comes
     std::lock_guard<std::recursive_mutex> bridge_lk(menu_mu);   // ((Triforce) the control bridge's settings: menu_setting_set)
-    vr_frame_save();   // ((Triforce VR) the headset's frame for the next start, once known (never before the file was read)
-    vr_settings_sync();   // ((Triforce VR) VR turned on or off since
     auto_tick();   // ((Triforce) Auto (this PC): a step its tuning asked for
     if (sim_turf_tick(prof_now())) menu_refresh = true;   // ((Triforce, 11-24) the Simulated turf page: its rows' changes, the area)
     menu_debug_rows(opts.descriptor_reuse, opts.sampler_cache);   // ((Triforce) the two Debug rows, taken in play: vk_draw.cpp)
@@ -13685,28 +13221,8 @@ void menu_tick() {
     // only here, so with the row on and another window in front the game took the pad and the menu did not: L and R did not
     // reach our tabs from the game's Options screen, the owner's for a while. The keys stay the front window's)
     static const char* pad_bg_env = getenv("HOS_INPUT_BACKGROUND");
-    // ((Triforce VR) in the headset the window is seldom in front: a VR session in focus counts as in front for the pads)
-    const bool pads_ok = mine || vk_xr_head_active() || (pad_bg_env ? atoi(pad_bg_env) != 0 : opts.pad_background != 0);
-    uint32_t raw = pads_ok && host && host->pad_raw ? host->pad_raw() : 0;
-    {   // ((Triforce VR) the hand controllers in a menu: their buttons as the pad inputs those Switch buttons are bound to, the
-        // left stick as the menus' stick bits, the right's up and down too)
-        uint64_t sw = 0;
-        float st[2][2];
-        if (vk_xr_menu_buttons(&sw, st)) {
-            for (int b = 0; b < HOS_SW_N && host && host->binding; b++)
-                if (sw >> b & 1) {
-                    const int p = host->binding(HOS_BIND_PAD, b, 0);
-                    if (p >= 0 && p < HOS_PAD_N) raw |= 1u << p;
-                }
-            if (st[0][1] > 0.5f) raw |= 1u << HOS_PAD_LS_UP;
-            if (st[0][1] < -0.5f) raw |= 1u << HOS_PAD_LS_DOWN;
-            if (st[0][0] < -0.5f) raw |= 1u << HOS_PAD_LS_LEFT;
-            if (st[0][0] > 0.5f) raw |= 1u << HOS_PAD_LS_RIGHT;
-            if (st[1][1] > 0.5f) raw |= 1u << HOS_PAD_RS_UP;
-            if (st[1][1] < -0.5f) raw |= 1u << HOS_PAD_RS_DOWN;
-        }
-    }
-    const uint32_t pad_press = raw & ~pad_held;
+    const bool pads_ok = mine || (pad_bg_env ? atoi(pad_bg_env) != 0 : opts.pad_background != 0);
+    const uint32_t raw = pads_ok && host && host->pad_raw ? host->pad_raw() : 0, pad_press = raw & ~pad_held;
     const uint32_t chord = 1u << HOS_PAD_BACK | 1u << HOS_PAD_START;
     const bool chord_now = (raw & chord) == chord && (pad_held & chord) != chord;
     pad_held = raw;
@@ -14974,7 +14490,6 @@ struct Showing {
     int wheel = 0, wheel_slot = -1, pause_page = -1;   // ((Triforce) a radial menu open and its slot; the pause menu's page (radial_menu.cpp)
     bool dpad = false;   // ((Triforce) the D-pad's items around the HUD's D-pad
     bool cbtn = false;   // ((Triforce) the R Stick Mode's C buttons at the HUD's right (draw_c_buttons)
-    bool vr_tip = false;   // ((Triforce VR) draw_vr_tip
     bool grab = false;   // ((Triforce) the game's Equipment page's figure, grabbed (pause_grab_view): shown beside it
     bool backdrop = false;   // ((Triforce) the N64 menu's backdrop over the game's pause menu (radial_menu_n64_backdrop)
 };
@@ -14990,14 +14505,12 @@ Showing showing_now() {
     const int64_t game_seen = game_options_ns.load(std::memory_order_relaxed);
     s.game_tab = !s.open && !s.start && embed_allowed() && game_seen && prof_now() - game_seen < 250000000LL && embed_since;
     s.mods_row = !s.open && !s.start && (mods_list_fresh() || mods_title_fading());   // ((Triforce) the Mods entry under the game's list)
-    perf_rect[2] = 0;   // ((Triforce VR) drawn again, or not this frame)
     s.wheel = s.open || s.start ? 0 : radial_menu_open(&s.wheel_slot);   // ((Triforce) a radial menu open: radial_menu.cpp)
     if (!s.wheel && !s.open && !s.start) s.wheel = radial_menu_n64_leaving(&s.wheel_slot);
     s.dpad = !s.open && !s.start && !s.wheel && radial_menu_dpad_hud();   // ((Triforce) the D-pad's items around the HUD's D-pad)
     s.cbtn = !s.open && !s.start && !s.wheel && menu_rstick_c() && radial_menu_hud_play();   // ((Triforce) the C buttons)
     s.pause_page = s.open || s.start ? -1 : radial_menu_menu_page_now();   // ((Triforce) the pause menu's Equipment 1, Items 2 or Collection 3: the D-pad's items too)
     s.earned = !s.start && ach_notice >= 0 && prof_now() - ach_notice_at < kAchNoticeMs * 1000000;   // ((Triforce) an achievement's notice)
-    s.vr_tip = vr_tip_now(s.start) && !s.open;
     {
         VkImageView v;
         uint32_t gw, gh;
@@ -15045,9 +14558,8 @@ void draw_overlays(uint32_t w, uint32_t h, const Showing& s, ImDrawList* under) 
     if (s.fps && !full) draw_fps(c, (s.open && page != kModsRowPage) || s.game_tab);   // ((Triforce) the Mods entry: the counter stays where the game list has it)
     if (s.note) draw_notice(c);
     if (s.earned) draw_ach_notice(c);   // ((Triforce, 11-23) flat on top, as the notice
-    else if (s.vr_tip) draw_vr_tip(c);
-    {   // ((Triforce) the radial menus and the D-pad's items in a list of their own: over the window after the rest, and onto
-        // VR's HUD panel (vk_imgui.h extra_list, vk_xr.cpp overlay_onto_hud))
+    {   // ((Triforce) the radial menus and the D-pad's items in a list of their own: over the window after the rest
+        // (vk_imgui.h extra_list))
         static ImDrawList* list = nullptr;
         ui::extra_list = nullptr;
         const bool dpad = (s.dpad || s.wheel) && radial_menu_dpad_mode(), page = !dpad && !s.cbtn && s.pause_page > 0;
@@ -15059,9 +14571,7 @@ void draw_overlays(uint32_t w, uint32_t h, const Showing& s, ImDrawList* under) 
             ui::Ctx rc = c;
             rc.d = list;
             if (s.backdrop) {   // ((Triforce) over the game's pause menu, and while it closes after ours: the last
-                // play frame before Start under it (black without one), as the N64's; into the window's own list, not this one: the
-                // window alone has it, VR's HUD panel not (its panel floats in the world, the game's menu cleared from it:
-                // vk_xr.cpp extra_onto_hud)
+                // play frame before Start under it (black without one), as the N64's; into the window's own list, not this one
                 float show = 1.0f;   // (faded out with the menu)
                 if (const int64_t out = radial_menu_n64_fade_out_ns()) {
                     const float t = std::clamp((float)(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() - out) /
@@ -15159,7 +14669,7 @@ void menu_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) {
     tv_asked = false;
     if (!s.start) bugshot_record(cmd, index, w, h);   // (Triforce: a bug capture's picture of this frame, before anything is drawn over it)
     if (!s.start && index < dev.swap_images.size() && !dev.offscreen) pause_back_record(cmd, dev.swap_images[index], dev.swap_format, w, h);   // ((Triforce) the N64 menu's backdrop
-    if (!s.start && !s.fps && !s.open && !s.note && !s.game_tab && !s.mods_row && !s.bench_on && !s.earned && !s.vr_tip && !s.wheel && !s.dpad && !s.cbtn && s.pause_page <= 0 && !s.grab && !s.backdrop) {   // (nothing shows: no ImGui frame, no render pass)
+    if (!s.start && !s.fps && !s.open && !s.note && !s.game_tab && !s.mods_row && !s.bench_on && !s.earned && !s.wheel && !s.dpad && !s.cbtn && s.pause_page <= 0 && !s.grab && !s.backdrop) {   // (nothing shows: no ImGui frame, no render pass)
         // (but a new window size or Menu size since the last bake: one frame with nothing drawn that bakes the menu's glyphs
         // and measures its page for the new size, so the next open has no hitch whatever was resized while nothing showed)
         if ((prebake_needed(w, h) || n64_warm_due()) && ui::begin(w, h)) {
@@ -15214,132 +14724,14 @@ void menu_record_image(VkCommandBuffer cmd, VkImage image, VkImageView view, uin
     ui::record_to(cmd, image, view, w, h);
 }
 
-// (Triforce VR) the item panel's places, layout units of the game's 3840 x 2160 grid: the HUD's item box, its middle from
-// the top right corner (measured on a 1280 x 720 shot), the grid's step and its columns
-constexpr float kItemFromRight = 294, kItemFromTop = 258, kItemBox = 250, kItemStep = 270;
-constexpr int kItemColumns = 8;
-
-void menu_record_item_panel(VkCommandBuffer cmd, VkImage image, VkImageView view, uint32_t w, uint32_t h, const MkwVkItemMenu& m,
-                            const int* order, int pick, int sort) {
-    (void)sort;
-    if (!ui::begin(w, h)) return;
-    ImDrawList* d = ImGui::GetBackgroundDrawList();
-    const ui::Fonts& fonts = ui::fonts();
-    ImFont* digits = fonts.number ? fonts.number : fonts.menu ? fonts.menu : fonts.body;
-    const float k = (float)h / 2160.0f, bx = (float)w - kItemFromRight * k, by = kItemFromTop * k;
-    const int64_t now = prof_now();
-    static int64_t last = 0, opened = 0;
-    if (!last || now - last > 300000000LL) opened = now;   // (shut for a while: a new open)
-    last = now;
-    const float in = std::clamp((float)((now - opened) / 1.5e8), 0.0f, 1.0f);
-    const int cols = std::max(1, std::min(m.item_n, kItemColumns));
-    auto col = [&](int r, int g, int b, float a) { return IM_COL32(r, g, b, (int)(std::clamp(a * in, 0.0f, 1.0f) * 255 + 0.5f)); };
-    auto spot = [&](int j, float& x, float& y) { x = (float)(j % cols - (cols - 1)) * kItemStep, y = (float)(j / cols) * kItemStep; };
-    auto pic = [&](const ui::Art* t, float x, float y, float sw, ImU32 c) {   // (x, y: layout units from the item box's middle)
-        if (t) d->AddImage(t->tex->GetTexRef(), ImVec2(bx + (x - sw / 2) * k, by + (y - sw / 2) * k), ImVec2(bx + (x + sw / 2) * k, by + (y + sw / 2) * k), ImVec2(0, 0), ImVec2(1, 1), c);
-    };
-    auto icon_of = [](const char* actor) {
-        const ui::Art* t = ui::item_icon((std::string(actor) + "_PouchIcon").c_str());
-        return t ? t : ui::item_icon(actor);
-    };
-    int pick_at = -1;
-    for (int j = 0; j < m.item_n; j++)
-        if (order[j] == pick) pick_at = j;
-    float px = 0, py = 0;
-    if (pick_at >= 0) spot(pick_at, px, py);
-    const float pulse = 0.75f + 0.25f * std::sin((float)(now / 1e9) * 3.0f);
-    if (pick_at >= 0) pic(ui::art("shortcut_cursor_glow"), px, py, kItemBox * 1.38f, col(255, 255, 255, 0.8f * pulse));
-    for (int j = 0; j < m.item_n; j++) {
-        const int i = order[j];
-        float x, y;
-        spot(j, x, y);
-        const bool chosen = j == pick_at;
-        const float box = chosen ? kItemBox * 1.06f : kItemBox;
-        pic(ui::art("SelectItemBase_00"), x, y, box, col(70, 56, 38, 0.85f));
-        pic(ui::art("SelectItemBase_01"), x, y, box, col(214, 196, 150, chosen ? 1.0f : 0.7f));
-        pic(icon_of(m.item_list[i].item_actor), x, y, box * 0.86f, col(255, 255, 255, 1.0f));
-        if (m.item_list[i].item_count >= 0 && digits) {
-            char nb[16];
-            snprintf(nb, sizeof nb, "%d", m.item_list[i].item_count);
-            const float size = 72 * k;
-            const ImVec2 sz = digits->CalcTextSizeA(size, FLT_MAX, 0, nb);
-            const ImVec2 p(bx + (x + box * 0.44f) * k - sz.x, by + (y + box * 0.34f) * k - sz.y * 0.5f);
-            d->AddText(digits, size, ImVec2(p.x + 3 * k, p.y + 3 * k), col(0, 0, 0, 0.6f), nb);
-            d->AddText(digits, size, p, m.item_list[i].item_full ? col(120, 220, 80, 1.0f) : col(255, 255, 255, 1.0f), nb);
-        }
-    }
-    if (pick_at >= 0) pic(ui::art("shortcut_cursor_line"), px, py, kItemBox * 1.22f, col(255, 255, 255, 0.95f));
-    ::mkwvk::rec::boundary(::mkwvk::rec::B_DIRECT);   // (Dear ImGui records into cmd directly: what this thread recorded through vk_work.h reaches cmd first)
-    ui::record_to(cmd, image, view, w, h);
-}
-
 } // namespace mkwvk
-
-// (Triforce VR) a VR row's value by its key, as text: a choice's name, else the number; "" for a key that is not a VR row
-extern "C" int vk_xr_live_sword(void);
-extern "C" int vk_xr_live_mirror(void);
-extern "C" int vk_xr_two_hands(void);
-extern "C" const char* vk_xr_cfg(const char* key) {
-    static thread_local char b[24];
-    // ((Triforce VR) the hand controllers always play, with motion; a gamepad alongside them as a pad (no rows for these now).
-    // Control Scheme's Standard (0): a gamepad's controls with motion aiming and sword play (vk_xr.cpp, vr_game.c: VR_CONTROLS
-    // "simplified"); Full Gesture (1): "meta"
-    if (!strcmp(key, "VR_CONTROLS")) return mkwvk::opts.vr_scheme == 0 ? "simplified" : "meta";
-    // ((Triforce VR) motion play (the pointed aim, vr_game.c): both schemes'
-    if (!strcmp(key, "VR_PLAY")) return "motion";
-    // ((Triforce VR) the sword hand before a draw chooses one: Controls' Right handed Link (no VR row for it now)
-    if (!strcmp(key, "VR_HANDEDNESS")) return mkwvk::opts.right_handed ? "right" : "left";
-    // ((Triforce VR) Standard's shield: the Shield button row's ZR takes it as ZR (host/oot_shield_button.c), else ZL alone
-    if (!strcmp(key, "SHIELD_BUTTON")) return mkwvk::opts.shield_button == 1 ? "zr" : "none";
-    // ((Triforce VR) Standard's DPad Gestures row (vk_xr.cpp; Full Gesture has them always)
-    if (!strcmp(key, "VR_DPAD_GESTURES")) return mkwvk::opts.vr_dpad_gestures ? "off" : "on";
-    // ((Triforce VR) the Item menu overlay row's VR Item Bar: the right trigger holds the item panel (vk_xr.cpp, vr_game.c)
-    if (!strcmp(key, "ITEM_OVERLAY")) return mkwvk::opts.radial_menus == 1 ? "radial" : "bar";
-    if (!strcmp(key, "VR_MIRROR")) {   // ((Triforce VR) Link mirrored for what the hands last did, "" before: vk_xr.cpp)
-        const int v = vk_xr_live_mirror();
-        return v < 0 ? "" : v ? "on" : "off";
-    }
-    if (!strcmp(key, "VR_TWO_HANDS")) {   // ((Triforce VR) the hand whose item both hands hold, "alone" the shield's alone, "" neither
-        const int v = vk_xr_two_hands();
-        return v == 2 ? "alone" : v == 1 ? "right" : v == 0 ? "left" : "";
-    }
-    if (!strcmp(key, "VR_SWORD_HAND")) {   // ((Triforce VR) the last two-grip draw's sword hand, "" before one: vk_xr.cpp)
-        const int v = vk_xr_live_sword();
-        return v < 0 ? "" : v ? "right" : "left";
-    }
-    for (const mkwvk::VrKey& v : mkwvk::vr_keys) {
-        if (strcmp(v.key, key)) continue;
-        const int n = *v.value;
-        if (!v.choices) {
-            snprintf(b, sizeof b, "%d", n);
-            return b;
-        }
-        const char* c = v.choices;
-        for (int i = 0; i < n && c; i++) c = strchr(c, '|'), c = c ? c + 1 : nullptr;
-        if (!c) c = v.choices;
-        const char* end = strchr(c, '|');
-        const size_t len = std::min(sizeof b - 1, end ? (size_t)(end - c) : strlen(c));
-        memcpy(b, c, len), b[len] = 0;
-        return b;
-    }
-    return "";
-}
-
-// (Triforce VR) where the counter's overlay was drawn this frame (window pixels {x, y, w, h}), for vk_xr.cpp to lift it onto
-// the HUD's panel: 0 when not drawn
-static int menu_rect_of(const float f[4], int r[4]) {
-    if (!(f[2] > 0) || !(f[3] > 0)) return 0;
-    for (int i = 0; i < 4; i++) r[i] = (int)(i < 2 ? std::floor(f[i]) : std::ceil(f[i]));
-    return 1;
-}
-int menu_perf_rect(int r[4]) { return menu_rect_of(mkwvk::perf_rect, r); }
 // (Triforce) the Controls tab's Radial menus row (radial_menu.cpp)
 int menu_radial_menus() { return mkwvk::opts.radial_menus == 1; }   // (the Item menu overlay row's Radial Menu)
 int menu_item_overlay() { return std::clamp(mkwvk::opts.radial_menus, 0, 1); }   // (the row: 1 Radial Menu)
 int menu_n64_menu() { return mkwvk::opts.menu_1998 != 0; }   // ((Triforce) the Menu 1998 row
 // (Triforce) the Controls tab's Dpad row (radial_menu.h: 1 three slots and Navi, 2 four slots; the row's 2 Assignable, 3
 // Assignable+Navi; 0 Default and 1 Off none of ours): its own, with or without the radial menus; with R Stick Mode C
-// Buttons either Assignable is four slots (Navi is above the C buttons); in a headset too (X and the right stick its D-pad)
+// Buttons either Assignable is four slots (Navi is above the C buttons)
 int radial_menu_dpad_mode(void) {
     const int row = std::clamp(mkwvk::opts.radial_dpad, 0, 3), mode = row == 2 ? 2 : row == 3 ? 1 : 0;
     return mode && mkwvk::opts.rstick_mode == 1 ? 2 : mode;
@@ -15361,7 +14753,7 @@ const char* menu_radial_cbtn_path() {
     }();
     return path.c_str();
 }
-int menu_rstick_c() { return mkwvk::opts.rstick_mode == 1 && !vk_xr_head_active(); }   // ((Triforce) never in a headset
+int menu_rstick_c() { return mkwvk::opts.rstick_mode == 1; }
 
 // (Triforce) the game's language this run, as its message archives name it (romfs Mals/<region>.*), for the radial menus' names
 const char* menu_game_mals() {
@@ -15371,4 +14763,3 @@ const char* menu_game_mals() {
     const int at = mkwvk::game_run_lang;
     return at >= 0 && at < mkwvk::game_language::kCount ? mals[at] : "USen";
 }
-

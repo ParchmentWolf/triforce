@@ -1,6 +1,6 @@
 /* (Triforce, the radial menus) Ocarina of Time 1.1.1's game data and Link's actor read straight from guest memory, on the
-   renderer's side (gpu/vk/radial_menu.cpp) and the host's (host/radial_menu_game.c, host/oot_game.c and the gameplay features,
-   VR's side, host/vr_game.c: oot_data_host_mem). Reads only: what the game is changed by
+   renderer's side (gpu/vk/radial_menu.cpp) and the host's (host/radial_menu_game.c, host/oot_game.c and the gameplay features:
+   oot_data_host_mem). Reads only: what the game is changed by
    goes through its own setters, on the host's side. C and C++, header-only: each side passes the memory it may read
    (OotDataMem).
 

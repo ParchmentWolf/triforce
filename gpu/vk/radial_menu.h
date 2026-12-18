@@ -14,8 +14,6 @@ enum { RADIAL_MENU_N64 = 3, RADIAL_MENU_N64_COLS = 6, RADIAL_MENU_N64_ROWS = 4, 
 // (its Equipment page: radial_menu_open's slot 100 + its cell, three by four: the swords, the shields, the tunics, the Stone of
 // Agony and the boots; A puts a gear on, takes boots off, switches the Stone of Agony on or off)
 enum { RADIAL_MENU_N64_GEAR_COLS = 3, RADIAL_MENU_N64_GEAR = 12 };
-// ((Triforce VR) with want: the hand controllers play now, not a gamepad (their grips' icons for ZL and ZR: radial_menu_hands)
-enum { RADIAL_MENU_HANDS = 0x100 };
 // ((Triforce) radial_menu_pad's want: the game's pause menu is in front (host/oot_menu.c hos_oot_pause_front): the N64 item
 // menu opens over it
 enum { RADIAL_MENU_PAUSE = 0x200 };
@@ -60,7 +58,6 @@ int radial_menu_child(void);                            // Link is a child now (
 // for both (-32767..32767, y up: the left thumb stays free for the D-pad). Meanwhile the game gets the held L or R alone (its
 // sequence keeps the bar open and the game paused): no stick or other button. 1 while one is open.
 int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int want);
-int radial_menu_hands(void);                  // ((Triforce VR) the last pad read's RADIAL_MENU_HANDS: the grips' icons, not ZL and ZR
 int menu_radial_menus(void);                  // the Item menu overlay row is Radial Menu (vk_menu.cpp)
 int menu_item_overlay(void);                  // the Item menu overlay row: 0 the game's item bar, 1 Radial Menu (vk_menu.cpp)
 int menu_n64_menu(void);                      // ((Triforce) the Menu 1998 row: the N64 menu on Start (vk_menu.cpp)
@@ -92,9 +89,6 @@ const struct MkwVkRadialMenu *radial_menu_table(void);
 // The Assignable D-Pad row (vk_menu.cpp, with the Radial menus row on): 0 off (the game's own D-pad), 1 three slots and Navi
 // (up: Navi, as the game's right), 2 four slots
 int radial_menu_dpad_mode(void);
-// ((Triforce VR) the Steam Frame's controllers: a second set of the D-pad's four (DPad2), X's tap swaps which is used and shown
-// (vk_xr.cpp); any other pad, DPad1 always
-void radial_menu_dpad_set_swap(void);
 // The D-pad's items (with an Assignable D-Pad): an item slot or a gear on each D-pad direction (0 up, clockwise), put there by
 // a D-pad press while a radial menu is open (on the slot the stick points at; a direction is never emptied) or on the pause
 // menu's Items and Equipment pages, kept in triforce_radial_dpad.txt beside the options file. In play a direction's press uses

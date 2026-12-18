@@ -33,7 +33,6 @@
 // Built only with HOOKSHOT_STREAMLINE_SDK=<the SDK's folder> (nx2/build.py; NVIDIA's headers stay outside the
 // repository); without it every function answers "off". RX_VK_DLSSG_LOG=1: Streamline's own information lines too.
 #include "vk_dlssg.h"
-#include "vk_xr.h"   // ((Triforce VR) vk_xr_row_on)
 
 #include <atomic>
 #include <cmath>
@@ -91,8 +90,6 @@ const char* state_line = "Not asked for.";
 int asked() {
     static const int v = [] {
         const char* e = getenv("RX_VK_DLSSG");   // (the switch: the multiplier itself, 0 off)
-        // ((Triforce VR) none with the VR row on: the headset's runtime makes the instance's and the device's extensions its own)
-        if (vk_xr_row_on()) return 0;
         return merged_rows::fg_dlss_asked(e, e && *e ? merged_rows::FgFile{} : ini_value());
     }();
     return v;

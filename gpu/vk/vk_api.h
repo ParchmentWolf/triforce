@@ -21,14 +21,10 @@ extern "C" {
    bridge functions, frame_info to setting_set; MkwVkHost's prompts_live, reset_binding, rebind_control and binding_is_default
    at its end (the live button prompts, the Controls page's per-control reset and confirmed rebinds); MkwVkRenderer's
    jitter_sample, the camera jitter's one whole sample; MkwVkRenderer's nvn_program_created at its end, the load of a
-   program at its create call (RX_VK_LOAD=create). 25: all of them together. 26: (Triforce VR) the Simplified item
-   panel's calls (item_menu, item_pick) in MkwVkXr, and aim's and weapon_out's 2 (aiming, its aim not on the pointer yet;
-   the sword seen in his hand). 27: (Triforce VR) the grab's and push's calls (grips, grab_hands, item_shape, hand_bones,
-   phys_shapes) in MkwVkXr. 28: room_shot in MkwVkXr (the VR room, on the vr-debug branch). 29: (Triforce VR) MkwVkXr as
-   27 again, the room out. 30: (Triforce VR) fingers in MkwVkXr. 31: (Triforce VR) held_by
-   to sling_held in MkwVkXr. 32: (Triforce) the radial menus' table (radial_menu) at MkwVkRenderer's end. 33: MkwVkHost's ui_world at its end
-   (frames are being made: the host tags a speech bubble's draws, host/hos_ui_tag.h) */
-#define MKWVK_API_VERSION 33
+   program at its create call (RX_VK_LOAD=create). 25: all of them together. 26: MkwVkHost's ui_world at its end (frames are being
+   made: the host tags a speech bubble's draws, host/hos_ui_tag.h). 27: MkwVkRenderer's radial_menu at its end, the radial
+   menus' and the Assignable D-Pad's table (MkwVkRadialMenu: gpu/vk/radial_menu.cpp, host/radial_menu_game.c) */
+#define MKWVK_API_VERSION 27
 enum { HOS_OPT_CHEAT_HEARTS = 32, HOS_OPT_CHEAT_FLIGHT, HOS_OPT_CHEAT_ACTION, HOS_OPT_CHEAT_CAMERA };
 /* (hookshot) the Motion page's rows (host/pad_sdl.c reads them, vk_replay.cpp's option answers them): Motion controls on
    or off, the horizontal's and the vertical's sensitivity in percent, each turned around, and the deadzone (0 to 2) */
@@ -270,7 +266,7 @@ enum { HOS_OPT_ACH_TEXT = 165, HOS_OPT_ACH_ADD, HOS_OPT_ACH_COUNT, HOS_OPT_ACH_E
    185 and 186: 170 is the bench's helper test, 180 to 184 the save files) */
 enum { HOS_OPT_ACH_ON = 185, HOS_OPT_ACH_NOTICES };
 enum { HOS_ACH_EARNED = 256 };
-/* (Triforce) HOS_OPT_RIGHT_HANDED, option: the Controls tab's Right handed Link row, 1 on (host/vr_body.c ma_wanted) */
+/* (Triforce) HOS_OPT_RIGHT_HANDED, option: the Controls tab's Right handed Link row, 1 on (host/oot_right_handed.c ma_wanted) */
 enum { HOS_OPT_RIGHT_HANDED = 175 };
 /* ((Triforce) 11-22) The benchmark's helper-thread test (host/hos_bench.c, HOS_BENCH_HELPERS=1). HOS_OPT_HELPERS_FORCE,
    option_set: 0 the replay thread alone, 1 the replay helper threads in use, -1 the tuner decides again (gpu/vk/replay_threads.h),
@@ -415,7 +411,7 @@ enum { HOS_OPT_FOV = 200, HOS_OPT_TEXT_SIZE, HOS_OPT_CAMERA_CENTERING, HOS_OPT_D
        HOS_OPT_SKIP_TITLE, HOS_OPT_AUTOSAVE, HOS_OPT_CHEAT_SPEED, HOS_OPT_AUDIO_OUTPUT, HOS_OPT_MUTE_BACKGROUND,
        HOS_OPT_MIC_GAIN, HOS_OPT_AMIIBO_UNLIMITED };
 /* ((Triforce) HOS_OPT_OCARINA_STICK: the Controls tab's Ocarina style row, 1 N64: the right stick and A play the ocarina's notes
-   (host/oot_pad.c ocarina_notes), on the screen and in VR alike. Its own number: it followed HOS_OPT_AMIIBO_UNLIMITED as 212,
+   (host/oot_pad.c ocarina_notes). Its own number: it followed HOS_OPT_AMIIBO_UNLIMITED as 212,
    which upstream's HOS_OPT_CAMERA_FOLLOW took, so the row read the camera's */
 enum { HOS_OPT_OCARINA_STICK = 470 };
 /* ((Triforce) the game's own Ocarina Controls, told by the host (host/oot_pad.c): 1 Classic ("Performance"), 0 Normal ("Game");
@@ -675,8 +671,6 @@ typedef struct MkwVkRenderer {
     /* (hookshot, the Insert menu) a setting changed from the game's side, kept in the options file: 7 the mouse's sensitivity
        in percent (the - and = keys, host/nn_hid.c) */
     void (*option_set)(int id, int value);
-    /* (Triforce VR, 14) VR's table (gpu/vk/vk_xr.cpp), for the game's side (host/vr_game.c, nn_hid.c, nn_vi.c) */
-    const struct MkwVkXr *(*xr)(void);
     /* ((Triforce, 11-22, N64 Classic) a point of a w x h window, in its pixels (the cursor's), to the point of the game's picture
        N64 Classic's TV showed there at the last present, through its screen's curve: where the game's own menus drew what the
        cursor is over (host/oot_menu.c). As it is when the TV did not draw (gpu/vk/vk_n64.h n64_screen_point) */
@@ -710,73 +704,6 @@ typedef struct MkwVkRenderer {
        (host/radial_menu_game.c); NULL: none */
     const MkwVkRadialMenu *(*radial_menu)(void);
 } MkwVkRenderer;
-
-/* (Triforce VR) the Simplified item panel's list, by the game's side at its open: each item's actor (its picture and name), its count
-   (-1 none shown) and whether that count is the bag's most; pick the item on the button, or -1 */
-#define MKWVK_ITEM_MENU_MAX 40
-typedef struct MkwVkItem {
-    char item_actor[48];
-    int item_count, item_full;
-} MkwVkItem;
-typedef struct MkwVkItemMenu {
-    int item_n, item_pick;
-    char item_mals[8];
-    char item_sword[48];   /* Link's sword's actor (Weapon_Sword_Kokiri), "" none known */
-    MkwVkItem item_list[MKWVK_ITEM_MENU_MAX];
-} MkwVkItemMenu;
-
-/* (Triforce VR) what the game's side asks of VR (gpu/vk/vk_xr.h has what each does). Every function answers "no" (0) while
-   VR has no session */
-typedef struct MkwVkXr {
-    const char *(*cfg)(const char *key);   /* a VR row's value as text ("head", "65"), "" for a key it does not know */
-    int (*head_active)(void);
-    int (*camera)(double pos[3], double at[3], float up[3], int in_place);   /* (in_place: the headset turns the view, never moves it) */
-    int (*lens)(float *angle);
-    int (*holds_time)(void);
-    void (*update_step)(double seconds);
-    int (*pad)(uint64_t *buttons, int32_t left[2], int32_t right[2]);
-    void (*ocarina)(int on);
-    void (*weapon_out)(int out);
-    void (*child)(int child);
-    void (*hand_item)(const char *model);
-    void (*in_play)(int on);
-    void (*item_bar)(int open);
-    void (*aim_freeze)(int on);
-    int (*pointer)(double dir[3]);
-    void (*aim)(int on, const double origin[3], const double dir[3]);   /* on: 0 none, 1 aiming, 2 aiming, its aim not on the pointer yet */
-    void (*untracked)(void);
-    int (*hands)(double pos[6], double point[6], double palm[6]);   /* (Triforce VR) the controllers in the game's world */
-    int (*active)(void);   /* (Triforce VR) a session runs: without one the game's side does nothing (vk_xr_active) */
-    void (*head_worn)(int what);   /* (Triforce VR) his head's item: 0 none, 1 a mask, 2 the Lens of Truth; +4 while worn; +8 a mask was in it before */
-    void (*hud_hidden)(int hidden);   /* (Triforce VR) 1: no HUD panel now (a load zone's transition) */
-    void (*carrying)(int on);   /* (Triforce VR) Link lifts, carries, throws or puts down something of the world's (a pot, a rock, a bomb flower) */
-    int (*head_request)(void);   /* (Triforce VR) the gestures' ask for his head, taken: 0 none, 1 the mask on, 2 the Lens of Truth on, 3 off */
-    void (*item_menu)(const MkwVkItemMenu *menu);   /* (Triforce VR) the item panel's list, at its open */
-    int (*item_pick)(void);   /* (Triforce VR) the item panel's pick: an index of that list, -1 none (Back) */
-    int (*grips)(void);   /* (Triforce VR) the grips squeezed in play: bit 0 left, 1 right (vk_xr_grips) */
-    void (*grab_hands)(int hands);   /* (Triforce VR) the hands near a body to take or holding one: no play roles for their grips */
-    void (*two_handed_sword)(int on);   /* (Triforce VR) his sword is the Biggoron's (both hands on it), no item in his hand */
-    int (*arms_own)(void);   /* (Triforce VR) his arms as the game's animation has them now: a bow or slingshot drawn, a hammer swing */
-    void (*game_paused)(int on);   /* (Triforce VR) the game paused by its menus: no full-picture fade looked for in the HUD */
-    void (*rumble)(int side, float strength);   /* (Triforce VR) the game's rumble on a side (0 left, 1 right), 0 to 1: the hand controllers' */
-    void (*turning)(float strength);   /* (Triforce VR) first person's Smooth turn now, 0 to 1 (the Turn vignette) */
-    int (*combo_want)(void);   /* (Triforce VR) the gesture-chosen slash's combo counter for the next swing, taken: -1 none */
-    void (*airborne)(int on);   /* (Triforce VR) Link in the air (jumping, falling): a downward slash is the game's jump attack */
-    int (*item_shape)(const char *actor, float out[3]);   /* (Triforce VR, 27) vk_xr_item_shape */
-    void (*hand_bones)(const float bones[24], int ok);   /* (Triforce VR, 27) vk_xr_hand_bones */
-    void (*phys_shapes)(const float *caps, int n);   /* (Triforce VR, 27) vk_xr_phys_shapes */
-    int (*fingers)(float curl[10]);   /* (Triforce VR, 30) vk_xr_fingers: each hand's fingers, the thumb to the little finger */
-    int (*held_by)(void);   /* (Triforce VR, 31) the controller that took out the item in his hand (0 left, 1 right), -1 none */
-    int (*last_pull)(void);   /* (Triforce VR, 31) the controller of the last pull from behind (0 left, 1 right) in the last 10 s, -1 none */
-    uint64_t (*throw_at)(void);   /* (Triforce VR, 31) when both hands last threw what Link carries or a bomb (0 never): vr_game.c aims it */
-    float (*throw_speed)(void);   /* (Triforce VR, 31) that throw's speed: both hands' fastest together ahead in its first 150 ms, m/s */
-    int (*pad_buttons)(void);   /* (Triforce VR, 31) 1: the controllers have a pad's buttons (the Steam Frame's), the game's own
-                                   ocarina controls play on them; else the ocarina is N64's (host/vr_game.c ocarina_notes) */
-    int (*sling_held)(void);   /* (Triforce VR, 31) 1 while the slingshot's stone or the bow's string is in the other hand's grip
-                                  (host/vr_body.c sling_pouch, bow_string) */
-    void (*body_tilt)(const double m[9]);   /* (Triforce VR) first person's view tilted with Link's chest (world, by rows); NULL none */
-    int (*body_dir)(double dir[2]);   /* (Triforce VR) the way Link's body faces (world x, z): the head's, turned toward the hands */
-} MkwVkXr;
 
 /* ((Triforce, version 27) the radial menus and the Assignable D-Pad (gpu/vk/radial_menu.h has what each does): the pad read's L
    and R open them in play, the D-pad uses what is put on it. Every call reads the game (gpu/vk/oot_game_data.h) inside the

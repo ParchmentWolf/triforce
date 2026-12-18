@@ -6,7 +6,7 @@ Writes <game>/text_tweak/romfs with its size table; host/mods.c serves it in eve
 its own). Under each label in texts/: [New] the text of a label the game has none of (made), or [Add] a line under the game's
 own text. The game's own text is never in texts/: it is read from each player's game here.
 
-The tools beside this one are the text tools every text builder uses (scripts/vr_text's too): mals_dump.py (the game's texts
+The tools beside this one are the text tools every text builder uses: mals_dump.py (the game's texts
 dumped to search), mals_edit.py (a text archive with labels changed or added), byml_dump.py, ctrlguide.py (the HUD hints'
 table), evfl_params.py, inspect_romfs.py.
 """

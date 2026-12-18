@@ -147,8 +147,8 @@ def main():
     check("game_grid::canvas_point(g, ux, uy)" in hm and "if (tv) n64_screen_shown(&x, &y, w, h);" in hm,
           "hud_map does not place through the game's grid and the TV's curve")
     mk = block(menu, "HudMap hud_map(const ui::Ctx& c) {")
-    check("m.g = menu_grid(c.w, c.h)" in mk and "m.tv = !vk_xr_head_active();" in mk,
-          "hud_map is not the last present's grid, or bends a headset's HUD panel too")
+    check("m.g = menu_grid(c.w, c.h)" in mk and "m.tv = true;" in mk,
+          "hud_map is not the last present's grid")
     dp = block(menu, "void draw_radial_dpad(ui::Ctx& c, bool glyph, int page = 0) {")
     cb = block(menu, "void draw_c_buttons(ui::Ctx& c, int page = 0) {")
     at = block(menu, "void draw_radial_dpad_at(ui::Ctx& c, const HudMap& m,")

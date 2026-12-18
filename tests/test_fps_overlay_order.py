@@ -61,8 +61,6 @@ bool can_draw = true;
 float ease_step = 0;
 bool ease_live = false;   // (menu_record's frames step the easing; a still, menu_record_image, is drawn settled)
 int64_t prof_now() { return 1000; }
-// ((Triforce VR) the HUD panel's place of the counter's overlay)
-float perf_rect[4];
 // ((Triforce) the radial menus: never open here
 int radial_menu_open(int* slot) { *slot = -1; return 0; }
 int radial_menu_dpad_hud() { return 0; }   // ((Triforce) the D-pad's items: never shown here

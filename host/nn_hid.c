@@ -39,7 +39,7 @@
 #include "hold_toggle.h"   /* ((Triforce) 11-24: hold-to-toggle's latch) */
 #include "tap_hold.h"      /* ((Triforce, 12-03) a quick press held through the game's next frame: pads_read */
 #include "hos_motion.h"
-#include "vr_game.h"   /* ((Triforce VR) vr_pad_read, vr_session_on) */
+#include "oot_pad.h"   /* ((Triforce) oot_pad_read) */
 #include "input_movie.h"   /* ((Triforce) MoviePad, MovieMotion: input recordings, host/input_movie.c) */
 _Static_assert(sizeof(HosMotionState) == sizeof(((MovieMotion *)0)->v), "a motion reading is 18 floats in a recording");
 #include "flight_jump.h"   /* ((Triforce, 11-24) the no-clip flight's Jump) */
@@ -1515,8 +1515,6 @@ int hos_xinput_connected(void) {
 static int pads_in_background(const char *env, int menu) {
     return env ? atoi(env) != 0 : menu != 0;
 }
-/* ((Triforce VR) vr_game.c: in the headset the window is seldom in front, so a gamepad counts beside the hand controllers */
-int vr_session_on(void);
 
 /* (hookshot) Whether a pad's motion counts: when its buttons do, with the game's window in front, or behind another
    window when the player asked for the pads there. Otherwise GetSixAxisSensorStates hands out the pad at rest, so a
@@ -1844,9 +1842,7 @@ static void read_input(uint64_t *buttons, int32_t stick[4]) {
         scripted_background = getenv("HOS_INPUT_SCRIPT_BACKGROUND") != NULL;
         if (scripted_background) hos_log("hid: scripted input runs with the game in the background (HOS_INPUT_SCRIPT_BACKGROUND)");
     }
-    /* ((Triforce VR) in the headset the window is seldom in front: a VR session in focus reads as in front, so a gamepad
-       beside the hand controllers is the game's in its menus too, not only the bare pads below) */
-    if (!game_in_front() && !scripted_background && !vr_session_on()) {   /* (the pads alone, when the player asked for them behind other windows) */
+    if (!game_in_front() && !scripted_background) {   /* (the pads alone, when the player asked for them behind other windows) */
         static const char *env;
         static int looked;
         if (!looked) looked = 1, env = getenv("HOS_INPUT_BACKGROUND");
@@ -2162,7 +2158,7 @@ static void npad_states(Ctx *c) {
         static const char *env;
         static int looked;
         if (!looked) looked = 1, env = getenv("HOS_INPUT_BACKGROUND");
-        if (game_in_front() || vr_session_on() || pads_in_background(env, rx_option(4, 0))) {
+        if (game_in_front() || pads_in_background(env, rx_option(4, 0))) {
             uint64_t menu_buttons = 0;
             int32_t menu_stick[4] = {0, 0, 0, 0};
             pads_read(&menu_buttons, menu_stick);
@@ -2179,12 +2175,12 @@ static void npad_states(Ctx *c) {
             const uint64_t enabled = (uint64_t)(uint32_t)rx_option(HOS_OPT_HOLD_TOGGLE, 0) & ((1ULL << B_PLUS) - 1) & ~stay;
             const uint64_t taps = host_taps_now, own = buttons & ~taps;
             const int reset = InterlockedExchange(&toggle_reset, 0) || rx_option(1, 0) ||
-                              (enabled && !game_in_front() && !(vr_session_on() || pads_in_background(getenv("HOS_INPUT_BACKGROUND"), rx_option(4, 0))));
+                              (enabled && !game_in_front() && !pads_in_background(getenv("HOS_INPUT_BACKGROUND"), rx_option(4, 0)));
             const uint64_t pause = own & ~toggles.previous & stay;
             if (enabled || toggles.latched) buttons = hold_toggle_apply(&toggles, own, enabled, reset || pause != 0) | taps;
             else toggles.previous = own, toggles.blocked = 0;
         }
-        vr_pad_read(c, &buttons, stick);   /* ((Triforce VR) the Touch controllers, first person's strafe: vr_game.c; then host/oot_pad.c) */
+        oot_pad_read(&buttons, stick, 0);   /* ((Triforce) the ocarina's N64 notes: host/oot_pad.c) */
         {   /* ((Triforce) the N64 Shield row: ZR's press kept from the game's items, before the D-pad's and the radial menus'
                own presses of it (host/oot_shield_button.c) */
             void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]);
@@ -2451,7 +2447,6 @@ static void vibration_send(uint64_t handle, uint64_t value) {
        renhdrum.dll): they keep the bands apart, which rumble_map above has flattened for the motors */
     void rh_push(int side, const float value[4]);
     rh_push(dev, v);
-    vr_rumble(dev, amp[dev][0] > amp[dev][1] ? amp[dev][0] : amp[dev][1]);   /* ((Triforce VR) the hand controllers too */
     void hos_sdl_rumble(float low, float high);   /* pad_sdl.c */
     hos_sdl_rumble(amp[0][0] > amp[1][0] ? amp[0][0] : amp[1][0], amp[0][1] > amp[1][1] ? amp[0][1] : amp[1][1]);
 }

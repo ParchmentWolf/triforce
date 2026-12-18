@@ -60,7 +60,6 @@
 #include "vk_aa.h"            // (Triforce: the Anti-aliasing row in place of the game's SMAA)
 #include "dlss_actor.h"
 #include "vk_temporal.h"
-#include "vk_xr.h"            // (Triforce VR: the scene's depth and picture before the HUD)
 #include "vk_fsr3.h"          // (AMD FSR 3.1 in the gameplay upscale's place)
 #include "vk_fsr3_inputs.h"
 #include "reactive_policy.h"
@@ -154,7 +153,6 @@ namespace Shader::Optimization {   // ((Triforce) collect_shader_info_pass.cpp: 
 extern std::atomic<uint32_t> g_table_check_unchecked;
 }
 namespace mkwvk {
-std::string memory_buffer_kind(uint64_t vkbuf);
 // (EvilOOT, RX_VK_DRAW_STATS: the pointer table's regions, vk_bank.cpp)
 struct PointerEntry { uint64_t addr, size; };
 const PointerEntry* pointer_table(const NvnState& s, int stage);
@@ -539,13 +537,10 @@ void stats_dump_stage(uint64_t prog, const NvnState& s, int stage) {
     for (int i = 0; i < 16; i++) dump("ubo", i, s.ubo[stage][i]);
     for (int i = 0; i < 16; i++) dump("ssbo", i, s.ssbo[stage][i]);
 }
-static const char* stats_switch(const char* env) { return getenv(env); }
-static const char* stats_dir_switch() { static const char* v = stats_switch("RX_VK_DRAW_STATS"); return v; }
-static const char* stats_progs_switch() { static const char* v = stats_switch("RX_VK_DRAW_STATS_PROGS"); return v; }
 bool stats_prog_wanted(uint64_t key) {
     static const std::vector<uint64_t> want = [] {
         std::vector<uint64_t> v;
-        for (const char* q = stats_progs_switch(); q && *q;) {
+        for (const char* q = getenv("RX_VK_DRAW_STATS_PROGS"); q && *q;) {
             char* end;
             const uint64_t k = strtoull(q, &end, 16);
             if (end == q) break;
@@ -6324,7 +6319,6 @@ bool ub_snapshot_wanted() {
 // is changed (the same buffer slot has other numbers in other stages). The field grass, the large simulated turf, is the
 // Simulated turf page's (sim_turf_settings.h), served by the turf lists above. Game's (the default) changes nothing. RX_VK_GRASS_DISTANCE=<n> (1 to 8) over the row for a run
 thread_local uint64_t ub_prog_key = 0;   // (the program whose descriptors build_descriptors is making)
-thread_local uint64_t xr_fix_slot = 0;   // ((Scout, RX_VK_XR_FIX) the program, stage and slot uniform_range copies for the other eye)
 float grass_reach() {
     static const char* const env = getenv("RX_VK_GRASS_DISTANCE");
     static const float forced = env && *env ? std::clamp((float)atof(env), 1.0f, 8.0f) : 0.0f;
@@ -6422,7 +6416,7 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
             // trail, WeaponBlurRenderer, lays its ribbon out in Spine_2's) has the frame of the game's own pose reflected, not the
             // turn the mirror keeps the bone as (host/oot_right_handed.c mirror_frames_publish; mirror_effect_frame_fix). VFX3 puts an
             // emitter's frame at the vertex stage's c14 (uniform slot 11): a 4x4 by rows (axes, then place) twice, then made
-            // apart a third time (the same to a few units in the last place); all three the reflection here. Either eye)
+            // apart a third time (the same to a few units in the last place); all three the reflection here)
             if (index == 3 + 11 && st.nvn_stage == 0 && n >= 0xc0 && n <= 0x10000 && mirror_effect_frames_live()) {
                 float head[48], to[16];
                 if (ub_read(u.addr, head, sizeof head) && mirror_effect_frame_fix(head, to) && stream_reserve(n, align)) {
@@ -6439,82 +6433,6 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
                 }
             }
         }
-        // ((Triforce VR) Threaded rendering: the scene's own walk's camera never older than the newest used (xr_cam_hold_fix)
-        if (!xr_eye.on && xr_hold_on() && xr_is_camera(u.addr) && stream_reserve(n, align)) {
-            xr_live_note();   // (a scene's submission: its uniforms read live from here, xr_live_sub_now)
-            float cam[0x230 / 4], was[0x230 / 4];
-            if (memory_read_as_submitted(u.addr, cam, sizeof cam) && xr_cam_hold_fix(u.addr, cam, was)) {
-                xr_hold_note(was, cam), xr_hold_swapping = true;   // (its copies elsewhere (foliage's, effects') made the held one's too)
-                uint64_t base = ub_overlay(u.addr, n, cur->mapped, stream_alloc, align);
-                if (base == UINT64_MAX && (base = stream_alloc(n, align)) != UINT64_MAX)
-                    memory_read_as_submitted(u.addr, cur->mapped + base, n);
-                if (base != UINT64_MAX) {
-                    std::memcpy(cur->mapped + base, cam, std::min<uint64_t>(n, sizeof cam));
-                    return {cur->stream, base, n};
-                }
-            }
-        }
-        // ((Triforce VR) the other eye's walk: a range holding a scene camera one copy (the overlay's when the stream's updates
-        // touch it, else as submitted) with that camera moved to the eye (xr_eye_shift)
-        if (xr_eye.on && xr_is_camera(u.addr) && stream_reserve(n, align)) {
-            uint64_t base = ub_overlay(u.addr, n, cur->mapped, stream_alloc, align);
-            if (base == UINT64_MAX && (base = stream_alloc(n, align)) != UINT64_MAX)
-                memory_read_as_submitted(u.addr, cur->mapped + base, n);
-            float cam[0x230 / 4];   // (the whole block moved, then as much of it as the draw binds put in its copy)
-            if (base != UINT64_MAX && memory_read_as_submitted(u.addr, cam, sizeof cam)) {
-                float was[0x230 / 4];
-                const bool held = xr_cam_hold_fix(u.addr, cam, was);   // ((Triforce VR) the same camera as the left eye's walk took
-                xr_eye_shift(cam);
-                if (held) xr_hold_note(was, cam);   // (copies still the older camera's: to this eye's too)
-                std::memcpy(cur->mapped + base, cam, std::min<uint64_t>(n, sizeof cam));
-                xr_eye.hits++;
-                if (xr_probe_on()) xr_probe_ubo(ub_prog_key, st.nvn_stage, index, u.addr, n, true);
-                return {cur->stream, base, n};
-            }
-        }
-        // ((Triforce VR) and any other range holding a copy of a scene camera's matrices (an effect's, a billboard's): a copy with
-        // them moved too, when it has one)
-        // ((Triforce VR) with the render thread, a scene's submission's uniform ranges read live from its camera on (not the menus' or
-        // the HUD's own, whose single blocks the game rewrites for the next frame at once): the game has finished writing its frame by the replay,
-        // and a copy as handed over was by turns from before it wrote the frame's camera, lighting and foliage (the scene a camera
-        // update back, lit from another, a smoky unlit frame: xr_cam_hold_fix). The other eye's moved copies of the camera made in
-        // them as below
-        if (xr_live_sub_now() && n <= 0x10000 && stream_reserve(n, align)) {
-            uint64_t base = ub_overlay(u.addr, n, cur->mapped, stream_alloc, align);
-            if (base != UINT64_MAX) return {cur->stream, base, n};
-            static thread_local std::vector<float> lv;
-            const uint64_t words = n / 4;
-            lv.resize((size_t)words);
-            if (host->gpu_read(u.addr, lv.data(), words * 4)) {
-                if ((xr_eye.on || xr_hold_swapping) && xr_n_swaps) xr_swap_copies(lv.data(), words * 4);
-                if ((base = stream_alloc(n, align)) != UINT64_MAX) {
-                    std::memcpy(cur->mapped + base, lv.data(), words * 4);
-                    if (n > words * 4) std::memset(cur->mapped + base + words * 4, 0, n - words * 4);
-                    return {cur->stream, base, n};
-                }
-            }
-        }
-        if ((xr_eye.on || xr_hold_swapping) && xr_n_swaps && n <= 0x10000 && stream_reserve(n, align)) {
-            xr_fix_slot = ub_prog_key * 0x9E3779B97F4A7C15ull ^ ((uint64_t)st.nvn_stage << 8) ^ (uint64_t)index;
-            static thread_local std::vector<float> scan;
-            const uint64_t words = n / 4;
-            scan.resize((size_t)words);
-            // ((Scout) the copy made and moved here in the CPU's memory, as the stream sees the range (ub_read: the capture with the
-            // stream's updates over it), and written to the stream once. Moving it in the stream's mapping read that memory back,
-            // which is the GPU's and slow to read (a thousand such copies a walk took the game to 1 frame a second); and a copy
-            // ub_overlay keeps for the recording may be one the first eye's draws read too)
-            if (ub_read(u.addr, scan.data(), words * 4) && xr_swap_copies(scan.data(), words * 4)) {
-                const uint64_t base = stream_alloc(n, align);
-                if (base != UINT64_MAX) {
-                    std::memcpy(cur->mapped + base, scan.data(), words * 4);
-                    if (n > words * 4) std::memset(cur->mapped + base + words * 4, 0, n - words * 4);
-                    xr_eye.copies++;
-                    if (xr_probe_on()) xr_probe_ubo(ub_prog_key, st.nvn_stage, index, u.addr, n, true);
-                    return {cur->stream, base, n};
-                }
-            }
-        }
-        if (xr_eye.on && xr_probe_on()) xr_probe_ubo(ub_prog_key, st.nvn_stage, index, u.addr, n, false);
         {   // ((Triforce) the Grass distance row: grass_reach. A copy in the stream, which the per-binding reuse never keeps)
             uint16_t words[2];
             int power[2];
@@ -7035,11 +6953,6 @@ VkDescriptorBufferInfo kept_uniform(desc_keep::Prog* kp, size_t j, const NvnStat
     const bool user = index >= 3 && index < 3 + 16 && st.nvn_stage >= 0 && st.nvn_stage < kNvnStages;
     const Kind k = !kp ? kNone : index == 1 ? kC1 : user ? kUbo : kNone;
     if (k == kNone) return uniform_range(s, st, index);
-    if (xr_eye.on && k == kUbo) {   // ((Triforce VR) the other eye's camera: a copy each time, never the kept binding)
-        const nvn_p_bind_buf& u = s.ubo[st.nvn_stage][index - 3];
-        (void)u;
-        return uniform_range(s, st, index);   // (every uniform buffer looked at: a camera, or a copy of one's matrices)
-    }
     const uint64_t in0 = k == kC1 ? (uint64_t)(uintptr_t)&st : s.ubo[st.nvn_stage][index - 3].addr;
     const uint64_t in1 = k == kC1 ? 0 : s.ubo[st.nvn_stage][index - 3].size;
     const Stamps now = buf_stamps(k);
@@ -7321,7 +7234,7 @@ void build_descriptors(const NvnState& s, const Program& p, bool keep = false, b
                 {   // (EvilOOT) the wanted programs' storage descriptors in order, once: descriptor n = the IR's "#n"
                     static std::mutex lm;
                     static std::unordered_set<uint64_t> told;
-                    static const bool stats_env = stats_dir_switch() != nullptr;
+                    static const bool stats_env = getenv("RX_VK_DRAW_STATS") != nullptr;
                     if (stats_env && stats_prog_wanted(p.key)) {
                         const size_t n_desc = (size_t)(&d - info.storage_buffers_descriptors.data());
                         std::lock_guard lk(lm);
@@ -9622,7 +9535,7 @@ void dynamic_state(VkCommandBuffer cmd, const NvnState& s, const Targets& at, Vk
     // The viewport is flipped (negative height), which reverses the screen-space winding, so NVN's front face maps
     // straight across: telling Vulkan the opposite is what culled every triangle (the frame was black).
     d.front = s.poly.front == NVN_FRONT_FACE_CCW ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
-    if (du[24] & 0x100u)   // ((Triforce VR) a mirrored thing: its faces turned (above))
+    if (du[24] & 0x100u)   // ((Triforce) a mirrored thing: its faces turned (above))
         d.front = d.front == VK_FRONT_FACE_COUNTER_CLOCKWISE ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
     if (fp) d.cull = VK_CULL_MODE_NONE;
     d.topo = mesh ? VK_PRIMITIVE_TOPOLOGY_MAX_ENUM : topo;
@@ -10907,7 +10820,6 @@ struct StatsMeta {
     uint8_t dispatch;                 // (a compute dispatch: its grid, or its indirect arguments as above)
     uint32_t grid[3];
     uint64_t args_vkbuf, args_vkoff;  // (the Vulkan buffer and offset the arguments were read from)
-    uint8_t walk2;                    // (Accurate: recorded in the second eye's walk)
 };
 VkQueryPool stats_pool = VK_NULL_HANDLE;
 // (indirect draws: after the draw, the first 16 bytes of its arguments and its count word as the GPU holds them, 32 bytes a
@@ -10999,7 +10911,7 @@ std::atomic<int64_t> stats_frame{-1};   // (the frame measured; -1 none)
 std::atomic<bool> stats_written{false};
 std::mutex stats_mu;
 const char* stats_dir() {
-    static const char* d = stats_dir_switch();
+    static const char* d = getenv("RX_VK_DRAW_STATS");
     return d && *d ? d : nullptr;
 }
 bool stats_frame_now() {
@@ -11095,7 +11007,6 @@ void stats_tick() {
                      : VK_SUCCESS;
     struct Sum {
         uint64_t draws = 0, vs = 0, clip_in = 0, clip_out = 0, fs = 0, cs = 0, task = 0, mesh = 0;
-        uint64_t r_draws = 0, r_mesh = 0, r_fs = 0, r_cs = 0;
         bool is_mesh = false, indirect = false, is_dispatch = false;
         std::string args;   // (indirect: the GPU's argument words and count of its first draws)
     };
@@ -11106,7 +11017,6 @@ void stats_tick() {
         const uint64_t* v = &r[(size_t)i * words];
         x.draws++, x.vs += v[0], x.clip_in += v[1], x.clip_out += v[2], x.fs += v[3], x.cs += v[4];
         if (stats_mesh_bits) x.task += v[5], x.mesh += v[6];
-        if (m.walk2) x.r_draws++, x.r_fs += v[3], x.r_cs += v[4], x.r_mesh += stats_mesh_bits ? v[6] : 0;
         x.is_mesh |= m.mesh != 0, x.indirect |= m.indirect != 0, x.is_dispatch |= m.dispatch != 0;
         if (m.dispatch && x.draws == 1) x.args += " #" + std::to_string(i);   // (its place in the frame's recording)
         if (m.dispatch && !m.indirect && x.args.size() < 200) {
@@ -11144,14 +11054,14 @@ void stats_tick() {
         for (const auto& [prog, x] : rows) {
             const int k = rank(x);
             if (x.is_dispatch) {   // (compute: its dispatches, the threads they ran)
-                fprintf(f, "comp %016llx %6llu | cs threads %12llu | [R %llu cs %llu] %s%s\n", (unsigned long long)prog, (unsigned long long)x.draws,
-                        (unsigned long long)x.cs, (unsigned long long)x.r_draws, (unsigned long long)x.r_cs, k == 4 ? "NO THREADS" : "", (x.indirect ? " (indirect)" + x.args : x.args).c_str());
+                fprintf(f, "comp %016llx %6llu | cs threads %12llu | %s%s\n", (unsigned long long)prog, (unsigned long long)x.draws,
+                        (unsigned long long)x.cs, k == 4 ? "NO THREADS" : "", (x.indirect ? " (indirect)" + x.args : x.args).c_str());
                 continue;
             }
-            fprintf(f, "%s %016llx %6llu | %10llu %8llu %10llu | %10llu %10llu | %11llu | [R %llu mesh %llu fs %llu] %s%s\n", x.is_mesh ? "mesh" : "draw",
+            fprintf(f, "%s %016llx %6llu | %10llu %8llu %10llu | %10llu %10llu | %11llu | %s%s\n", x.is_mesh ? "mesh" : "draw",
                     (unsigned long long)prog, (unsigned long long)x.draws, (unsigned long long)x.vs, (unsigned long long)x.task,
                     (unsigned long long)x.mesh, (unsigned long long)x.clip_in, (unsigned long long)x.clip_out,
-                    (unsigned long long)x.fs, (unsigned long long)x.r_draws, (unsigned long long)x.r_mesh, (unsigned long long)x.r_fs, k == 0 ? "RAN, NO PRIMITIVES" : k == 1 ? "primitives, no fragments" : k == 2 ? "no shader work" : "",
+                    (unsigned long long)x.fs, k == 0 ? "RAN, NO PRIMITIVES" : k == 1 ? "primitives, no fragments" : k == 2 ? "no shader work" : "",
                     x.indirect ? (" (indirect)" + x.args).c_str() : "");
         }
         // who binds each indirect draw's argument words in this frame: written (W) or only read (r), by which programs
@@ -11161,7 +11071,7 @@ void stats_tick() {
             binds = stats_binds;
         }
         // (RX_VK_DRAW_STATS_PROGS=<key>,...: every storage buffer those programs bound in this frame)
-        if (const char* want = stats_progs_switch()) {
+        if (const char* want = getenv("RX_VK_DRAW_STATS_PROGS")) {
             for (const char* q = want; *q;) {
                 char* end;
                 const uint64_t k = strtoull(q, &end, 16);
@@ -11348,14 +11258,6 @@ void stats_tick() {
             }
             if (!ptr_who.empty()) fprintf(f, "     pointed to by:%s\n", ptr_who.c_str());
         }
-        {
-            std::map<uint64_t, int> seen;
-            for (const StatsBind& sb : binds) if (sb.vkbuf) seen[sb.vkbuf]++;
-            for (uint32_t i = 0; i < n; i++) if (stats_meta[i].args_vkbuf) seen[stats_meta[i].args_vkbuf]++;
-            fprintf(f, "\n# Vulkan buffers seen\n");
-            for (const auto& [vb, c] : seen)
-                fprintf(f, "vk %llx (%d): %s\n", (unsigned long long)vb, c, memory_buffer_kind(vb).c_str());
-        }
         fclose(f);
     }
     logf("vk: draw stats: frame %lld, %u draws of %zu programs -> %s", (long long)at, n, rows.size(), path.c_str());
@@ -11384,7 +11286,6 @@ struct StatsQuery {
         if (i >= kStatsQueries) return;
         stats_meta[i] = {prog, (uint8_t)d.mesh, (uint8_t)(d.indirect != 0), (uint8_t)d.indexed, 0, d.count, d.instances, d.max,
                          d.stride, d.count_addr, d.indirect, {}, 0, (uint8_t)dispatch, {}, 0, 0};
-        stats_meta[i].walk2 = xr_eye.on && !xr_eye.prev_only;
         if (grid) std::memcpy(stats_meta[i].grid, grid, sizeof stats_meta[i].grid);
         if (d.indirect) {
             host->gpu_read(d.indirect, stats_meta[i].guest, dispatch ? 12 : 16);
@@ -13009,82 +12910,6 @@ static bool fallback_list_held(uint64_t list) {
 }
 
 static bool program_writes_memory(const Program& p);   // ((Triforce) writes_memory, kept per program: below draw())
-/// (Triforce VR) the scene's picture of this frame, once it is upscaled, and the HUD's own layer (xr_hud_begin)
-struct XrHud {
-    std::mutex mu;   // (the replay's helpers draw too)
-    const Texture* out = nullptr;
-    VkImageView view = VK_NULL_HANDLE;
-    uint64_t frame = 0;
-};
-static XrHud xr_hud;
-/// (Triforce VR) the HUD's own layer cleared: its left half black, its right white (a clear covers its render area alone)
-static void xr_hud_clear(VkCommandBuffer cmd, VkImageView view, uint32_t width, uint32_t height) {
-    for (int half = 0; half < 2; half++) {
-        VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-        ca.imageView = view, ca.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        ca.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        for (int k = 0; k < 4; k++) ca.clearValue.color.float32[k] = half ? 1.0f : 0.0f;
-        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
-        ri.renderArea = {{(int32_t)(half * width), 0}, {width, height}};
-        ri.layerCount = 1, ri.colorAttachmentCount = 1, ri.pColorAttachments = &ca;
-        vkCmdBeginRendering(cmd, &ri);
-        vkCmdEndRendering(cmd);
-        full_barrier(cmd);
-    }
-}
-/// (Triforce VR) the draw just made shows a picture of the scene (the item bar's background: the paused game's, the HUD's own target's
-/// format, which holds no transparency)
-static bool xr_hud_scene_picture(const Targets& at) {
-    for (const Texture* t : gfx_sampled())
-        if (t && t->format == at.color[0]->format && t->width * 4 >= at.width && t->height * 4 >= at.height) return true;
-    return false;
-}
-/// (Triforce VR) a HUD draw just recorded (into the upscale's output alone, no depth: none of the HUD's has one, nor reads the picture),
-/// recorded again (issue) into both halves of the HUD's own layer, with the same pipeline, descriptors and state but the viewport and
-/// the scissor, each kept to its half; those two set back after
-template <class Issue>
-static void xr_hud_again(VkCommandBuffer cmd, const Targets& at, Issue&& issue) {
-    if (at.n != 1 || at.depth || !last_dyn_valid) return;
-    VkImageView view;
-    const bool bar = vk_xr_item_bar_open();
-    bool fresh = false;
-    {
-        std::lock_guard<std::mutex> g(xr_hud.mu);
-        if (!xr_hud.out || at.color[0] != xr_hud.out) return;
-        if (xr_hud.frame != texture_frame_no()) {   // (the game paused, no scene drawn: the layer is the item bar's alone)
-            if (!bar || !vk_xr_item_bar_layer(at.color[0]->image, at.width, at.height)) return;
-            xr_hud.frame = texture_frame_no(), fresh = true;
-        }
-        view = xr_hud.view;
-    }
-    const bool behind = bar && xr_hud_scene_picture(at);
-    const VkViewport vp = last_dyn.vp;
-    const VkRect2D sc = last_dyn.sc;
-    end_pass(cmd);
-    full_barrier(cmd);
-    if (fresh || behind) xr_hud_clear(cmd, view, at.width, at.height);
-    if (behind) return;   // the item bar's background, and the HUD it covers
-    VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    ca.imageView = view, ca.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    ri.renderArea = {{0, 0}, {at.width * 2, at.height}};
-    ri.layerCount = 1, ri.colorAttachmentCount = 1, ri.pColorAttachments = &ca;
-    vkCmdBeginRendering(cmd, &ri);
-    for (int half = 0; half < 2; half++) {
-        VkViewport v = vp;
-        v.x += (float)(half * at.width);
-        const int64_t x0 = std::clamp<int64_t>(sc.offset.x, 0, at.width), x1 = std::clamp<int64_t>((int64_t)sc.offset.x + sc.extent.width, x0, at.width);
-        const VkRect2D r{{(int32_t)(x0 + half * (int64_t)at.width), sc.offset.y}, {(uint32_t)(x1 - x0), sc.extent.height}};
-        vkCmdSetViewportWithCount(cmd, 1, &v);
-        vkCmdSetScissorWithCount(cmd, 1, &r);
-        issue();
-    }
-    vkCmdEndRendering(cmd);
-    full_barrier(cmd);
-    vkCmdSetViewportWithCount(cmd, 1, &vp);
-    vkCmdSetScissorWithCount(cmd, 1, &sc);
-}
 void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     Pass& ps = pass();   // ((Triforce, 11-22, DESC-20) once a call: the thread's one Pass, reset in place, never swapped (TLS_OBJECT(pass))
     lab_ab::each(lab_ab::E_DRAW);   // ((Triforce, 11-22, REPLAY-51) the lab's e_draw: a wait at each draw, before the profile's clock
@@ -13127,24 +12952,6 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
         fsr3_inputs::note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
     }
-    {   // ((Triforce VR) Accurate stereo's test: the scene's size, from a draw into it whose camera block names it (as
-        // temporal_note_scene_draw checks: the scene's format, a depth target, the camera's target size at 0x120)
-        static const bool xr_double_env = getenv("RX_VK_XR_DOUBLE") != nullptr;
-        const bool xr_double = xr_double_env || vk_xr_accurate_shift() > 0.0f;
-        // (and that this command buffer draws the scene with a camera: only those are walked again, what follows them (the
-        // bloom, the tone mapping, the HUD) runs once, on the other eye's scene)
-        if (xr_double && !xr_eye.on && at.n && at.color[0] && at.depth && temporal_scene_format(at.color[0]->format) &&
-            s.ubo[0][0].addr && s.ubo[0][0].size >= 0x230)
-            xr_eye.cb_scene = true;
-        if (xr_double && !xr_eye.on && at.n && at.color[0] && at.depth && temporal_scene_format(at.color[0]->format) &&
-            s.ubo[0][0].addr && s.ubo[0][0].size >= 0x230 && at.width >= 640 && (at.width != xr_eye.w || at.height != xr_eye.h)) {
-            float wh[2];
-            if (memory_read_as_submitted(s.ubo[0][0].addr + 0x120, wh, sizeof wh) && wh[0] == (float)at.width && wh[1] == (float)at.height) {
-                xr_eye.w = at.width, xr_eye.h = at.height;
-                logf("vk: xr double: the scene is %ux%u", at.width, at.height);
-            }
-        }
-    }
     // ((Triforce, 11-24) Evil HD's light shafts: the sun's cascades' camera, for its direction)
     if (!told && !at.n && at.depth && at.width == at.height && at.width > 768 && evil_hd_now())
         temporal_note_cascade(s.ubo[0][0].addr, s.ubo[0][0].size, at.width, at.depth_layer);
@@ -13160,7 +12967,6 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         if (d.mesh) cp = program_for(s, ProgramKind::Mesh, types);
         else cp = program_for_wide(s, types);
     }
-    if (cp && xr_eye.on && xr_probe_on()) xr_probe_draw(cp->key, at.width, at.height);
     if (use.on) use.program(cp, cp && cp->ready.load(std::memory_order_acquire)), use.count_skips(&st_pending_skips);
     {   // (hookshot, a test) RX_VK_NO_MESH=1: task / mesh draws left out, to see what they draw; =2: the others left out
         static const int no_mesh = getenv("RX_VK_NO_MESH") ? atoi(getenv("RX_VK_NO_MESH")) : 0;
@@ -14187,12 +13993,8 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
                          (uint32_t)d.base_instance);
         st_draws++, ps.draws++;
         if (occ_live) occ_draw_issued();
-        xr_hud_again(cmd, at, [&] {
-            vkCmdDrawIndexed(cmd, quads * 6, (uint32_t)std::max(1, d.instances), 0, d.indexed ? d.base_vertex : 0, (uint32_t)d.base_instance);
-        });
         return;
     }
-    uint32_t again_first = 0;   // ((Triforce VR) an indexed draw's first index, as issued: xr_hud_again)
     if (d.indirect) {
         // (hookshot) the records the draw reads, at the stride it reads them with (20 for indexed draws), all bound; a
         // negative count or stride from the game is no draw
@@ -14230,7 +14032,6 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         }
         push_capture(cmd, p, s, d, at, topo, true);
         FINE_SCOPE(FT_DRAWCALL);
-        again_first = first_index;
         vkCmdDrawIndexed(cmd, (uint32_t)d.count, (uint32_t)std::max(1, d.instances), first_index, d.base_vertex, (uint32_t)d.base_instance);
         // ((Triforce, 12-08) the ray tracing scene's transform feedback capture of this draw: in its pass, which the capture ends
         // (end_pass ends an occlusion count begun in it first). RX_VK_DRAW_STATS's own query would straddle it: no capture then)
@@ -14245,11 +14046,6 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     }
     st_draws++, ps.draws++;
     if (occ_live) occ_draw_issued();
-    if (!d.indirect)
-        xr_hud_again(cmd, at, [&] {
-            if (d.indexed) vkCmdDrawIndexed(cmd, (uint32_t)d.count, (uint32_t)std::max(1, d.instances), again_first, d.base_vertex, (uint32_t)d.base_instance);
-            else vkCmdDraw(cmd, (uint32_t)d.count, (uint32_t)std::max(1, d.instances), (uint32_t)d.first, (uint32_t)d.base_instance);
-        });
 }
 // ((Triforce, redrawn.h) asked at every draw: a walk of the stages' few descriptor lists. Not kept in the Program: a field
 // there changes sizeof(Program), which the program cache's stamp holds (vk_shader.cpp disk_stamp), and every player's
@@ -14380,96 +14176,6 @@ static bool temporal_rejected_network(VkCommandBuffer cmd, uint64_t key, Texture
                                       const nvn_tex* out);
 void stub_picture_written(VkCommandBuffer cmd, Texture* hud, Texture* fx);   // ((Triforce) below: the ReShade preset's, after the lock)
 
-static Texture* xr_keep_scene_depth(VkCommandBuffer cmd, Texture* out, uint32_t level);
-/// (Triforce VR) The gameplay upscale for VR (vk_xr.cpp), found as temporal_stand_in finds it: before it, the scene's depth and
-/// camera kept for the headset's eyes; its output, returned, is then kept before the HUD is drawn over it (XrAfterUpscale, once
-/// the dispatch or whatever stands in for it is recorded). nullptr: not the gameplay upscale, or VR wants neither
-static Texture* xr_before_upscale(VkCommandBuffer cmd, const NvnState& s, const Program& p) {
-    if (!(vk_xr_active() || vk_xr_flat_wanted()) || p.stages.empty()) return nullptr;
-    const Stage& st = p.stages[0];
-    if (!gameplay_network(p.key) && !(st.info.uses_cooperative_matrix && st.info.texture_descriptors.size() == 1 &&
-                                      st.info.image_descriptors.size() == 1))
-        return nullptr;
-    if (st.info.image_descriptors.empty()) return vk_xr_note_upscale(0), nullptr;
-    Texture* out = nullptr;
-    uint32_t level = 0;
-    const auto& od = st.info.image_descriptors[0];
-    if (const uint32_t h = handle_of(s, st, od, 0))
-        texture_view_of(h, VK_IMAGE_VIEW_TYPE_2D, ViewUse::Storage, image_format(od.format), &out, &level);
-    vk_xr_note_upscale(out && out->image && !level);
-    return xr_keep_scene_depth(cmd, out, level);
-}
-/// (Triforce VR) an upscale's output (the gameplay network's, or what stands in for a network of another share that does not
-/// translate: upscale_stub): before it is written, the scene's depth and camera kept for the headset's eyes. nullptr: none
-static Texture* xr_keep_scene_depth(VkCommandBuffer cmd, Texture* out, uint32_t level) {
-    if (!out || !out->image || level) return nullptr;
-    float view[12];
-    VkImageView depth = VK_NULL_HANDLE;
-    uint32_t w = 0, h = 0;
-    if (vk_xr_depth_wanted() && temporal_xr_scene(out, level, view, &depth, &w, &h)) {
-        full_barrier(cmd);   // (the scene's draws into its depth, before the copy reads it)
-        vk_xr_keep_depth(cmd, depth, w, h);
-        xr_cam_hold_view(view);   // ((Triforce VR) the scene as drawn: the camera put in its place when it was older
-        vk_xr_scene_camera(view);
-        // (a compute pipeline and push descriptors of VR's own: the next draw or dispatch sets all of its again)
-        last_dyn_valid = false, last_desc_valid = false, last_vb_valid = false, last_pipeline = VK_NULL_HANDLE;
-        vertex_set.on = false, last_ib.on = false;
-        descriptors_disturbed();
-    }
-    return out;
-}
-/// (Triforce VR) The HUD's own layer (vk_xr_hud_layer) begun for this frame: its left half black, its right white. From here on the
-/// draws into the upscale's output (the HUD's) are drawn into both halves too (xr_hud_again)
-static void xr_hud_begin(VkCommandBuffer cmd, const Texture* out) {
-    VkImage image = VK_NULL_HANDLE;
-    int init = 0;
-    const VkImageView view = vk_xr_hud_layer(&image, &init);
-    std::lock_guard<std::mutex> g(xr_hud.mu);
-    xr_hud.out = nullptr;
-    if (!view) return;
-    if (init) {
-        VkImageMemoryBarrier2 ib{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-        ib.srcStageMask = ib.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-        ib.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-        ib.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, ib.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-        ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        ib.image = image, ib.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-        dep.imageMemoryBarrierCount = 1, dep.pImageMemoryBarriers = &ib;
-        vkCmdPipelineBarrier2(cmd, &dep);
-    }
-    xr_hud_clear(cmd, view, out->width, out->height);
-    xr_hud.out = out, xr_hud.view = view, xr_hud.frame = texture_frame_no();
-}
-/// (Triforce VR) the gameplay upscale's output, once recorded, copied for VR's HUD panel and depth stereo (vk_xr_scene_image)
-struct XrAfterUpscale {
-    VkCommandBuffer cmd;
-    Texture* out;
-    ~XrAfterUpscale() {
-        if (!out) return;
-        int init = 0;
-        const VkImage keep = vk_xr_scene_image(out->image, out->width, out->height, out->format, &init);
-        if (!keep) return;
-        full_barrier(cmd);
-        if (init) {
-            VkImageMemoryBarrier2 ib{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-            ib.srcStageMask = ib.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-            ib.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            ib.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, ib.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-            ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            ib.image = keep, ib.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-            VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-            dep.imageMemoryBarrierCount = 1, dep.pImageMemoryBarriers = &ib;
-            vkCmdPipelineBarrier2(cmd, &dep);
-        }
-        VkImageCopy cp{};
-        cp.srcSubresource = cp.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        cp.extent = {out->width, out->height, 1};
-        vkCmdCopyImage(cmd, out->image, VK_IMAGE_LAYOUT_GENERAL, keep, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
-        full_barrier(cmd);
-        xr_hud_begin(cmd, out);
-    }
-};
 bool upscale_stub(VkCommandBuffer cmd, const NvnState& s, uint64_t key) {
     static const bool off = getenv("RX_VK_NO_UPSCALE_STUB") != nullptr;
     if (off) return false;
@@ -14547,9 +14253,6 @@ bool upscale_stub(VkCommandBuffer cmd, const NvnState& s, uint64_t key) {
     // ((Triforce) RX_VK_FG_HOLD_2D: a gameplay upscale stood in for here is a 3D frame, as at dispatch (scene_upscale_at); a
     // movie's network, also stood in for here, is turned away by its formats)
     if (framegen_hold_2d() && framegen_on()) framegen_note_scene_upscale(gameplay, src, dst, 0);
-    // ((Triforce VR) the scene's upscale of another share (the game lowers its render size under load): the scene's depth and
-    // camera kept before it, its output once its commands are recorded, as at the gameplay network's own dispatch)
-    const XrAfterUpscale xr_after{cmd, (vk_xr_active() || vk_xr_flat_wanted()) && dst->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ? xr_keep_scene_depth(cmd, dst, 0) : nullptr};
     // (hookshot) an upscale network that did not translate here (the Render resolution's fixed shares have one each, and on a
     // GPU without cooperative matrices they are left out): the temporal upscaler is offered it first, as temporal_stand_in
     // offers the networks that did translate. It takes only the scene into the picture; anything else goes on below
@@ -18830,7 +18533,6 @@ void dispatch(VkCommandBuffer cmd, NvnState& s, uint32_t x, uint32_t y, uint32_t
     }
     scene_upscale_at(s, p);   // ((Triforce) RX_VK_FG_HOLD_2D: a gameplay upscale, whichever path draws it below, is a 3D frame)
     if (rt_ssao_stand_in(s, p)) return void(st_dispatches++);   // ((Triforce, 12-08) the traced AO is written in the game's SSAO dispatch's place: vk_rt_mask.cpp)
-    const XrAfterUpscale xr_after{cmd, xr_before_upscale(cmd, s, p)};   // (Triforce VR)
     if (fsr3_stand_in(cmd, s, p)) return void(st_dispatches++);
     if (temporal_stand_in(cmd, s, p)) return void(st_dispatches++);
     if (taau_stand_in(cmd, s, p)) return void(st_dispatches++);   // ((Triforce, FG-2) it takes the picture before the HUD itself)
@@ -19054,559 +18756,6 @@ bool upscale_dispatch(NvnState& s) {
     if (!cp->ready.load(std::memory_order_acquire) || cp->failed || cp->stages.empty()) return false;
     const auto& info = cp->stages[0].info;
     return info.uses_cooperative_matrix && info.texture_descriptors.size() == 1 && info.image_descriptors.size() == 1;
-}
-// (Triforce VR, RX_VK_XR_SPAN=1, a measuring probe for Accurate stereo's double render; with RX_VK_PARALLEL=0, the stream in
-// order) Every 600th frame, all the stream does in it: the targets drawn into (runs of draws, the cameras they bind), dispatches by program, uniform updates (those into
-// a camera's buffer marked), copies, clears, barriers, events, and where a command buffer or a recording begins
-namespace {
-struct XrSpan {
-    bool on = false;
-    uint64_t frame = ~0ull, done = ~0ull;
-    const uint8_t* cb = nullptr;
-    uint64_t rec = ~0ull;
-    const Texture* run_c = nullptr;
-    const Texture* run_d = nullptr;
-    uint32_t run_w = 0, run_h = 0, run_fmt = 0;
-    int run_n = 0, run_scene = 0, ncam = 0, lines = 0, rep = 0;
-    uint64_t cams[6]{}, all_cams[16]{};
-    int nall = 0;
-    std::string last;
-    std::vector<std::string> out;
-};
-XrSpan xs;
-void xs_line(const std::string& l) {
-    if (l == xs.last) { xs.rep++; return; }
-    if (xs.rep) xs.out.push_back("    (x" + std::to_string(xs.rep + 1) + ")"), xs.rep = 0;
-    xs.last = l;
-    if (xs.out.size() < 4000) xs.out.push_back(l);
-}
-void xs_run_end() {
-    if (!xs.run_n) return;
-    char b[256];
-    int n = snprintf(b, sizeof b, "  draws %d into %p fmt %u %ux%u depth %p (scene-camera draws %d) cams", xs.run_n, (const void*)xs.run_c,
-                     xs.run_fmt, xs.run_w, xs.run_h, (const void*)xs.run_d, xs.run_scene);
-    for (int i = 0; i < xs.ncam && n < 230; i++) n += snprintf(b + n, sizeof b - n, " %llx", (unsigned long long)xs.cams[i]);
-    xs.last.clear(), xs_line(b);
-    xs.run_n = xs.run_scene = xs.ncam = 0, xs.run_c = nullptr;
-}
-void xs_flush(const char* why) {
-    xs_run_end();
-    if (xs.rep) xs.out.push_back("    (x" + std::to_string(xs.rep + 1) + ")"), xs.rep = 0;
-    logf("vk: xr span: frame %llu, %zu lines, %s", (unsigned long long)xs.frame, xs.out.size(), why);
-    for (const std::string& l : xs.out) logf("vk: xr span: %s", l.c_str());
-    xs.out.clear(), xs.last.clear(), xs.on = false, xs.done = xs.frame, xs.nall = 0, xs.cb = nullptr, xs.rec = ~0ull;
-}
-bool xs_cam(uint64_t a) {
-    for (int i = 0; i < xs.nall; i++) if (a >= xs.all_cams[i] && a < xs.all_cams[i] + 0x230) return true;
-    return false;
-}
-}  // namespace
-XrEyeCam xr_eye;
-/// (Triforce) Right handed Link (host/oot_right_handed.c mirrors Link
-/// and what he carries as their bones go to the GPU): a draw whose bones' first matrix (a vertex storage buffer's, rows of a
-/// 3x4 after 16 bytes, as the game's skinned draws have them) turns space inside out is one of theirs, its faces turned so
-/// they are not culled from the inside
-static std::mutex mirror_mu;
-static float mirror_set[512][12];   // (the turns of what the game side mirrored lately: host/oot_right_handed.c, the shield)
-static int xr_mirror_at, xr_mirror_n, xr_mirror_last_n;
-}  // namespace mkwvk
-// ((Triforce VR) right-handed: the game side's mirrored shield's turns, whose draws get their faces turned; looked up by name
-// (host/rx_backend.c hos_vk_mirror_publish))
-extern "C"
-#ifdef _WIN32
-__declspec(dllexport)
-#else
-__attribute__((visibility("default")))
-#endif
-void hos_vk_mirror_publish(const float* turns, int n) {
-    using namespace mkwvk;
-    std::lock_guard<std::mutex> g(mirror_mu);
-    for (int i = 0; i < n; i++) {
-        memcpy(mirror_set[xr_mirror_at], turns + i * 12, sizeof mirror_set[0]);
-        xr_mirror_at = (xr_mirror_at + 1) % 512;
-        if (xr_mirror_n < 512) xr_mirror_n++;
-    }
-    xr_mirror_last_n = n;
-}
-namespace mkwvk {
-bool mirror_draw_reflected(const NvnState& s) {
-    // (the game side's mirrored things are drawn with their bone's world, rows, at the start of the vertex stage's uniform buffer
-    // 3: a draw with an inside-out turn there that the game side sent lately (512 kept: the renderer runs frames behind))
-    const nvn_p_bind_buf& b = s.ubo[0][3];
-    if (!b.addr || b.size < 48) return false;
-    // (a binding stays as it was set until another replaces it: a draw whose program never reads slot 3 still has the last thing's there)
-    const Shader::Info* vi = cur_program ? vertex_info(*cur_program) : nullptr;
-    if (!vi || Shader::Info::MAX_CBUFS <= 6 || vi->constant_buffer_used_sizes[6] < 48) return false;
-    float r[12];   // (as the stream sees it at this draw: the inline updates before it over the submission's capture)
-    if (!ub_read(b.addr, r, sizeof r)) return false;
-    const float det = r[0] * (r[5] * r[10] - r[6] * r[9]) - r[1] * (r[4] * r[10] - r[6] * r[8]) + r[2] * (r[4] * r[9] - r[5] * r[8]);
-    if (!(det < -0.04f)) return false;
-    std::lock_guard<std::mutex> g(mirror_mu);
-    for (int k = 0; k < xr_mirror_n; k++) {
-        const float* t = mirror_set[k];
-        bool same = true;
-        for (int q = 0; q < 12 && same; q++) same = fabsf(r[q] - t[q]) < 2e-3f;   // (rows with their places: no other thing shares one)
-        if (!same) continue;
-        return true;
-    }
-    return false;
-}
-// ((Scout, 11-26) right-handed Link: his mirrored center bones' frames, each as the GPU will see it and as the reflection of
-// the game's own pose (host/oot_right_handed.c mirror_frames_publish: 24 words a bone, column-major 3x4s), 1024 kept: the renderer
-// runs frames behind the game)
-static std::mutex xr_ef_mu;
-static float xr_ef_pairs[1024][24];
-static float xr_ef_lo[3], xr_ef_hi[3];   // (the box round every kept frame's place: an effect elsewhere is no match at once)
-static int xr_ef_at, xr_ef_n;
-static std::atomic<int64_t> xr_ef_last{0};
-static int64_t xr_ef_now() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-bool mirror_effect_frames_live() {
-    const int64_t at = xr_ef_last.load(std::memory_order_relaxed);
-    return at && xr_ef_now() - at < 2000;
-}
-bool mirror_effect_frame_fix(const float* h, float* to) {
-    // (an emitter's frame: the axes' w 0 and the place's 1, the second copy the first's, the third the first's to a few units
-    // in the last place: measured, it is made apart from the other two)
-    if (h[3] != 0.0f || h[7] != 0.0f || h[11] != 0.0f || h[15] != 1.0f || std::memcmp(h, h + 16, 64)) return false;
-    for (int i = 0; i < 16; i++)
-        if (fabsf(h[32 + i] - h[i]) > 1e-5f + 1e-6f * fabsf(h[i])) return false;
-    std::lock_guard<std::mutex> g(xr_ef_mu);
-    for (int r = 0; r < 3; r++)
-        if (!xr_ef_n || h[12 + r] < xr_ef_lo[r] - 0.01f || h[12 + r] > xr_ef_hi[r] + 0.01f) return false;
-    for (int i = 0; i < xr_ef_n; i++) {
-        const float* p = xr_ef_pairs[i];
-        bool same = true;
-        for (int k = 3; k >= 0 && same; k--)   // (the place first: most frames are elsewhere)
-            for (int r = 0; r < 3 && same; r++) same = fabsf(h[k * 4 + r] - p[k * 3 + r]) < (k == 3 ? 2e-3f : 1e-3f);
-        if (!same) continue;
-        for (int k = 0; k < 4; k++) {
-            for (int r = 0; r < 3; r++) to[k * 4 + r] = p[12 + k * 3 + r];
-            to[k * 4 + 3] = k == 3 ? 1.0f : 0.0f;
-        }
-        static std::atomic<int> told{0};
-        if (told.fetch_add(1) < 3)
-            logf("vk: xr mirror: an effect in a mirrored center bone's frame (at %.2f %.2f %.2f) drawn in the reflection of the game's own",
-                 h[12], h[13], h[14]);
-        return true;
-    }
-    return false;
-}
-}  // namespace mkwvk
-// ((Scout, 11-26) right-handed: the game side's mirrored center bones' frames (mirror_effect_frame_fix); looked up by name
-// (host/rx_backend.c hos_vk_mirror_frames_publish)
-extern "C"
-#ifdef _WIN32
-__declspec(dllexport)
-#else
-__attribute__((visibility("default")))
-#endif
-void hos_vk_mirror_frames_publish(const float* pairs, int n) {
-    using namespace mkwvk;
-    std::lock_guard<std::mutex> g(xr_ef_mu);
-    for (int i = 0; i < n; i++) {
-        memcpy(xr_ef_pairs[xr_ef_at], pairs + i * 24, sizeof xr_ef_pairs[0]);
-        xr_ef_at = (xr_ef_at + 1) % 1024;
-        if (xr_ef_n < 1024) xr_ef_n++;
-    }
-    for (int r = 0; r < 3; r++) xr_ef_lo[r] = 1e30f, xr_ef_hi[r] = -1e30f;
-    for (int i = 0; i < xr_ef_n; i++)
-        for (int r = 0; r < 3; r++)
-            xr_ef_lo[r] = std::min(xr_ef_lo[r], xr_ef_pairs[i][9 + r]), xr_ef_hi[r] = std::max(xr_ef_hi[r], xr_ef_pairs[i][9 + r]);
-    xr_ef_last.store(xr_ef_now(), std::memory_order_relaxed);
-}
-namespace mkwvk {
-/// (Triforce VR) a scene camera block at addr: its target's size the scene's (0x120), its projection's w row (0, 0, -1, 0) at 0xa0
-bool xr_is_camera(uint64_t addr) {
-    float c[0x130 / 4];
-    if (!memory_read_as_submitted(addr, c, sizeof c)) return false;
-    if (c[0xa0 / 4] != 0.0f || c[0xa4 / 4] != 0.0f || c[0xa8 / 4] != -1.0f || c[0xac / 4] != 0.0f) return false;   // (a perspective projection)
-    for (int r = 0; r < 3; r++) {   // (a view whose rotation's rows are unit length)
-        const float l = c[r * 4] * c[r * 4] + c[r * 4 + 1] * c[r * 4 + 1] + c[r * 4 + 2] * c[r * 4 + 2];
-        if (l < 0.98f || l > 1.02f) return false;
-    }
-    return c[0x120 / 4] >= 320.0f && c[0x124 / 4] >= 180.0f;   // (a target of a scene's size)
-}
-/// ((Triforce VR) Threaded rendering with a headset: the scene camera put right in both eyes' walks, its copies elsewhere with it
-/// (xr_hold_note), and as the scene the headset is told (xr_cam_hold_view): xr_cam_hold_fix below. Unthreaded, nothing changes
-extern "C" int vk_replay_async_on(void);
-static uint64_t xr_live_value = 0;   // (the submission the scene's camera was bound in: its uniforms read live from there)
-bool xr_live_sub_now() { return xr_live_value && xr_live_value == vk_replay_value_now() && xr_hold_on(); }
-void xr_live_note() { xr_live_value = vk_replay_value_now(); }
-static float xr_fresh_from[12], xr_fresh_to[12];   // (the last camera put right: its stale view and the fresh one, for the scene's)
-static bool xr_fresh_any = false;
-// ((Triforce VR) Stereo Balanced and Accurate alone, whose eyes' pictures need it (with the render thread, which is off for them now:
-// vk_main.cpp threaded_choice); Performant's one picture runs on the frames as handed over (its HUD in the scene's submission)
-bool xr_hold_on() { return vk_xr_active() && vk_replay_async_on() && vk_xr_stereo_eyes_apart(); }
-int64_t xr_cam_frame_of(const float* v) {
-    double at[3];   // (its place: -R^T t, as vk_xr_scene_camera)
-    for (int c = 0; c < 3; c++) at[c] = -((double)v[c] * v[3] + (double)v[4 + c] * v[7] + (double)v[8 + c] * v[11]);
-    return std::isfinite(at[0]) && std::isfinite(at[1]) && std::isfinite(at[2]) ? vk_xr_camera_frame(at) : -1;
-}
-bool xr_hold_swapping = false;
-void xr_swap_note(const float* from, const float* to, int n);
-void xr_hold_note(const float* from, const float* to) {   // (the view-projection, the view, the inverse view, the frame before's two)
-    xr_swap_note(from + 0x30 / 4, to + 0x30 / 4, 16), xr_swap_note(from, to, 12), xr_swap_note(from + 0xb0 / 4, to + 0xb0 / 4, 12);
-    xr_swap_note(from + 0x150 / 4 + 0x30 / 4, to + 0x150 / 4 + 0x30 / 4, 16), xr_swap_note(from + 0x150 / 4, to + 0x150 / 4, 12);
-}
-/// The game's scene camera block is two, used by turns, and the game writes a frame's into its one after it handed the frame's
-/// submission over (before the GPU may run it: the submission waits for the game's signal). The render thread's copy as submitted
-/// was then by turns the frame's or the last that used that block, one to three camera updates before as the game made one or two a
-/// frame (1 frame in 4 at Kokiri Forest: the scenes stepped back, Accurate's eyes from two updates, the foliage's lighting from a
-/// stale camera). So the camera read live is taken when it is one to three updates newer than the copy: the block is written again
-/// only two frames on, after the frame between has run, and the render thread is a frame behind at most
-bool xr_cam_hold_fix(uint64_t addr, float* cam, float* replaced) {
-    if (!xr_hold_on()) return false;
-    float live[0x230 / 4];
-    const int64_t fs = xr_cam_frame_of(cam);
-    if (fs < 0 || !host->gpu_read(addr, live, sizeof live)) return false;
-    const int64_t fl = xr_cam_frame_of(live);
-    if (fl <= fs || fl > fs + 3) return false;
-    if (replaced) std::memcpy(replaced, cam, sizeof live);
-    std::memcpy(xr_fresh_from, cam, sizeof xr_fresh_from), std::memcpy(xr_fresh_to, live, sizeof xr_fresh_to), xr_fresh_any = true;
-    std::memcpy(cam, live, sizeof live);
-    return true;
-}
-bool xr_cam_hold_view(float* view) {
-    if (!xr_hold_on() || !xr_fresh_any || std::memcmp(view, xr_fresh_from, sizeof xr_fresh_from)) return false;
-    std::memcpy(view, xr_fresh_to, sizeof xr_fresh_to);
-    return true;
-}
-/// (Triforce VR) a camera block moved xr_eye.d metres along its own right: the view's translation (0x00), the view-projection
-/// made again (0x30 = projection 0x70 times the view), the inverse view's place (0xb0)
-// (the other eye's walk) the matrices the scene cameras held and what they became: copies of them in other uniform buffers (an
-// effect's own camera, a billboard's) are moved too (xr_swap_copies)
-struct XrSwap { float from[16], to[16]; int n; };
-XrSwap xr_swaps[12];
-int xr_n_swaps = 0;
-void xr_swaps_reset() { xr_n_swaps = 0; extern uint64_t xr_fix_walks; xr_fix_walks++; }
-void xr_swap_note(const float* from, const float* to, int n) {
-    for (int i = 0; i < xr_n_swaps; i++)
-        if (xr_swaps[i].n == n && !std::memcmp(xr_swaps[i].from, from, n * 4)) return;
-    if (xr_n_swaps >= 12) return;
-    XrSwap& w = xr_swaps[xr_n_swaps++];
-    std::memcpy(w.from, from, n * 4), std::memcpy(w.to, to, n * 4), w.n = n;
-}
-/// copies of a scene camera's matrices in the n bytes at p (word aligned) swapped for the other eye's: how many
-int xr_swap_projected(float* p, uint64_t words);
-int xr_swap_copies(float* p, uint64_t n) {
-    int done = 0;
-    const uint64_t words = n / 4;
-    for (int i = 0; i < xr_n_swaps; i++) {
-        const XrSwap& w = xr_swaps[i];
-        for (uint64_t k = 0; k + (uint64_t)w.n <= words; k += 4)   // (matrices sit on 16-byte rows)
-            if (p[k] == w.from[0] && !std::memcmp(p + k, w.from, w.n * 4)) std::memcpy(p + k, w.to, w.n * 4), done++;
-    }
-    // ((Scout, RX_VK_XR_FIX=1, a test) and what is made from the camera without being a copy of its words: another projection
-    // times its view (an effect system's own view-projection: VFX3's ViewParam), and its place (an effect's eye position)
-    static const bool fix = !getenv("RX_VK_XR_FIX") || atoi(getenv("RX_VK_XR_FIX")) != 0;   // ((Triforce VR) on unless =0)
-    if (fix) done += xr_swap_projected(p, words);
-    return done;
-}
-namespace {
-bool xr_close(float a, float b) { return fabsf(a - b) <= 1e-3f * std::max(1.0f, fabsf(b)); }
-bool xr_close_pos(float a, float b) { return fabsf(a - b) <= 1e-4f + 1e-5f * fabsf(b); }   // (a place: millimetres)
-// (a noted view V, 3x4 rows with (0 0 0 1) under them, and its inverse: V's rotation is orthonormal, so R^T and -R^T t)
-void xr_view_inverse(const float* v, float inv[16]) {
-    for (int r = 0; r < 3; r++)
-        for (int c = 0; c < 3; c++) inv[r * 4 + c] = v[c * 4 + r];
-    for (int r = 0; r < 3; r++) inv[r * 4 + 3] = -(inv[r * 4] * v[3] + inv[r * 4 + 1] * v[7] + inv[r * 4 + 2] * v[11]);
-    inv[12] = inv[13] = inv[14] = 0, inv[15] = 1;
-}
-// M (4x4 rows at m) = Q V with Q a perspective projection: Q's bottom row (0 0 -1 0), no x or y shear or offset; Q out
-bool xr_projected_by(const float* m, const float* v, float q[16]) {
-    for (int c = 0; c < 4; c++)   // (M's bottom row is -V's third: the quick test first)
-        if (!xr_close(m[12 + c], -v[8 + c])) return false;
-    float inv[16];
-    xr_view_inverse(v, inv);
-    for (int r = 0; r < 4; r++)
-        for (int c = 0; c < 4; c++) {
-            float s = 0;
-            for (int k = 0; k < 4; k++) s += m[r * 4 + k] * inv[k * 4 + c];
-            q[r * 4 + c] = s;
-        }
-    const float sx = std::max(fabsf(q[0]), 1e-3f), sy = std::max(fabsf(q[5]), 1e-3f);
-    return fabsf(q[1]) < 1e-3f * sx && fabsf(q[3]) < 1e-3f * sx && fabsf(q[4]) < 1e-3f * sy && fabsf(q[7]) < 1e-3f * sy &&
-           fabsf(q[8]) < 1e-3f && fabsf(q[9]) < 1e-3f && fabsf(q[12]) < 1e-3f && fabsf(q[13]) < 1e-3f &&
-           xr_close(q[14], -1.0f) && fabsf(q[15]) < 1e-3f && fabsf(q[0]) > 1e-2f && fabsf(q[5]) > 1e-2f;
-}
-}  // namespace
-int xr_fix_row(float* p, uint64_t words, uint64_t k, bool patch);
-namespace {
-struct XrFixSlot { std::vector<uint32_t> rows; uint64_t scanned_walk = 0; bool any = false; };
-std::mutex xr_fix_mu;
-std::unordered_map<uint64_t, XrFixSlot> xr_fix_slots;   // (by xr_fix_slot: a program, a stage, a uniform buffer slot)
-}  // namespace
-uint64_t xr_fix_walks = 0;   // (xr_swaps_reset: a walk begins)
-int xr_swap_projected(float* p, uint64_t words) {
-    // (each program's slot scanned once for the rows that hold camera-made data (again every 600 walks while it has none),
-    // then only those rows: a full scan of every range at every binding took the game to 1 frame a second)
-    XrFixSlot* sl;
-    {
-        std::lock_guard<std::mutex> g(xr_fix_mu);
-        sl = &xr_fix_slots[xr_fix_slot];
-        if (!sl->any && (!sl->scanned_walk || xr_fix_walks >= sl->scanned_walk + 600)) {
-            sl->scanned_walk = xr_fix_walks + 1;
-            sl->rows.clear();
-            for (uint64_t k = 0; k + 3 <= words; k += 4)
-                if (xr_fix_row(p, words, k, false)) sl->rows.push_back((uint32_t)k);
-            sl->any = !sl->rows.empty();
-            if (sl->any) {
-                static int told;
-                if (told++ < 60) logf("vk: xr fix: program %016llx slot %llx: %zu rows of camera-made data, first at +%#x",
-                                      (unsigned long long)ub_prog_key, (unsigned long long)xr_fix_slot, sl->rows.size(), sl->rows[0] * 4);
-            }
-        }
-    }
-    int done = 0;
-    for (const uint32_t k : sl->rows)
-        if (k + 3 <= words) done += xr_fix_row(p, words, k, true);
-    return done;
-}
-// (one row k of a range: another projection times a noted view, a transposed copy of a noted matrix, or a noted inverse view's
-// place; patched for the other eye when patch is set. 1 when it is one)
-int xr_fix_row(float* p, uint64_t words, uint64_t k, bool patch) {
-    for (int i = 0; i < xr_n_swaps; i++) {
-        const XrSwap& w = xr_swaps[i];
-        if (w.n == 12 && k + 16 <= words) {
-            float q[16];
-            if (xr_projected_by(p + k, w.from, q)) {
-                if (patch) {
-                    const float* t = w.to;   // (Q times the moved view)
-                    float out[16];
-                    for (int r = 0; r < 4; r++)
-                        for (int c = 0; c < 4; c++)
-                            out[r * 4 + c] = q[r * 4] * t[c] + q[r * 4 + 1] * t[4 + c] + q[r * 4 + 2] * t[8 + c] + (c == 3 ? q[r * 4 + 3] : 0.0f);
-                    std::memcpy(p + k, out, sizeof out);
-                }
-                return 1;
-            }
-        }
-        const int rows = w.n / 4;
-        if (k + 16 <= words) {   // (stored by columns: column c holds row c's words of the noted rows)
-            bool tr = true;
-            for (int r = 0; r < rows && tr; r++)
-                for (int c = 0; c < 4 && tr; c++) tr = xr_close(p[k + c * 4 + r], w.from[r * 4 + c]);
-            if (tr) {
-                if (patch)
-                    for (int r = 0; r < rows; r++)
-                        for (int c = 0; c < 4; c++) p[k + c * 4 + r] = w.to[r * 4 + c];
-                return 1;
-            }
-        }
-        if (w.n == 12 && fabsf(w.from[3]) + fabsf(w.from[7]) + fabsf(w.from[11]) >= 0.5f && xr_close_pos(p[k], w.from[3]) &&
-            xr_close_pos(p[k + 1], w.from[7]) && xr_close_pos(p[k + 2], w.from[11])) {
-            if (patch) p[k] = w.to[3], p[k + 1] = w.to[7], p[k + 2] = w.to[11];
-            return 1;
-        }
-    }
-    return 0;
-}
-// ---- (Scout probe, RX_VK_XR_PROBE=1) what the other eye's walk moves and what it leaves: for the floating glows ----
-namespace {
-struct XrProbeProg { uint32_t draws = 0, ubos = 0, moved = 0, w = 0, h = 0; };
-std::mutex xr_probe_mu;
-std::unordered_map<uint64_t, XrProbeProg> xr_probe_walk;   // (this walk's programs)
-std::set<std::pair<uint64_t, uint64_t>> xr_probe_told;     // (program, stage | slot | offset | kind) already logged
-uint64_t xr_probe_walks = 0;
-bool xr_probe_near(float a, float b) { return fabsf(a - b) <= 1e-3f * std::max(1.0f, fabsf(b)); }
-}  // namespace
-bool xr_probe_on() {
-    static const bool v = getenv("RX_VK_XR_PROBE") && atoi(getenv("RX_VK_XR_PROBE")) != 0;
-    return v;
-}
-void xr_probe_draw(uint64_t prog, uint32_t w, uint32_t h) {
-    std::lock_guard<std::mutex> g(xr_probe_mu);
-    XrProbeProg& p = xr_probe_walk[prog];
-    p.draws++, p.w = w, p.h = h;
-}
-void xr_probe_ubo(uint64_t prog, int stage, uint32_t index, uint64_t addr, uint64_t n, bool moved) {
-    std::lock_guard<std::mutex> g(xr_probe_mu);
-    XrProbeProg& p = xr_probe_walk[prog];
-    p.ubos++;
-    if (moved) { p.moved++; return; }
-    if (xr_probe_told.size() >= 800 || !xr_n_swaps) return;
-    {   // (each program's slot scanned once every 600 walks: the scan is a few tens of thousands of compares)
-        static std::unordered_map<uint64_t, uint64_t> scanned;
-        const uint64_t slot = prog * 0x9E3779B97F4A7C15ull ^ ((uint64_t)stage << 8) ^ (uint64_t)index;
-        auto it = scanned.find(slot);
-        if (it != scanned.end() && xr_probe_walks < it->second + 600) return;
-        scanned[slot] = xr_probe_walks;
-    }
-    static std::vector<float> w;
-    const uint64_t words = std::min<uint64_t>(n, 0x4000) / 4;
-    w.resize((size_t)words);
-    if (!words || !memory_read_as_submitted(addr, w.data(), words * 4)) return;
-    static const char* const kinds[] = {"an exact copy (not swapped)", "a near copy", "a transposed copy", "the camera's place",
-                                        "another projection times the view"};
-    auto tell = [&](uint64_t k, int kind, int swap) {
-        const uint64_t tag = ((uint64_t)(stage & 0xff) << 56) | ((uint64_t)(index & 0xff) << 48) | (k * 4 << 8) | (uint64_t)kind;
-        if (!xr_probe_told.insert({prog, tag}).second) return;
-        logf("vk: xr probe: program %016llx stage %d c%u (%llu bytes) at +%#llx: %s of scene camera matrix %d (%d words: %s), "
-             "not moved for the other eye; words there %g %g %g %g", (unsigned long long)prog, stage, index, (unsigned long long)n,
-             (unsigned long long)(k * 4), kinds[kind], swap, xr_swaps[swap].n,
-             xr_swaps[swap].n == 16 ? "a view-projection" : "a view or its inverse", (double)w[k], (double)w[k + 1],
-             (double)w[k + 2], (double)w[k + 3]);
-    };
-    for (int i = 0; i < xr_n_swaps; i++) {
-        const XrSwap& s = xr_swaps[i];
-        const int rows = s.n / 4;
-        for (uint64_t k = 0; k + 4 <= words; k += 4) {
-            if (k + (uint64_t)s.n <= words) {
-                bool nearby = true, exact = true;
-                for (int q = 0; q < s.n && nearby; q++) exact = exact && w[k + q] == s.from[q], nearby = xr_probe_near(w[k + q], s.from[q]);
-                if (nearby) { tell(k, exact ? 0 : 1, i); continue; }
-            }
-            if (k + 16 <= words) {   // (stored by columns: column c holds row c's words of the noted rows)
-                bool tr = true;
-                for (int r = 0; r < rows && tr; r++)
-                    for (int c = 0; c < 4 && tr; c++) tr = xr_probe_near(w[k + c * 4 + r], s.from[r * 4 + c]);
-                if (tr) { tell(k, 2, i); continue; }
-            }
-            if (s.n == 12 && k + 3 <= words && xr_probe_near(w[k], s.from[3]) && xr_probe_near(w[k + 1], s.from[7]) &&
-                xr_probe_near(w[k + 2], s.from[11]) && fabsf(s.from[3]) + fabsf(s.from[7]) + fabsf(s.from[11]) > 0.5f)
-                tell(k, 3, i);
-            float q[16];
-            if (s.n == 12 && k + 16 <= words && xr_projected_by(w.data() + k, s.from, q)) tell(k, 4, i);
-        }
-    }
-}
-void xr_probe_walk_end() {
-    std::lock_guard<std::mutex> g(xr_probe_mu);
-    const uint64_t walk = ++xr_probe_walks;
-    if (walk == 120 || walk == 600 || walk % 1800 == 0) {
-        std::vector<std::pair<uint64_t, XrProbeProg>> v(xr_probe_walk.begin(), xr_probe_walk.end());
-        std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.draws > b.second.draws; });
-        int moved = 0, still = 0, comp = 0;
-        for (const auto& [k, p] : v) (p.moved ? moved : p.draws ? still : comp)++;
-        logf("vk: xr probe: walk %llu (frame %llu): %zu programs; %d moved something, %d drew with nothing moved, %d dispatched "
-             "with nothing moved", (unsigned long long)walk, (unsigned long long)texture_frame_no(), v.size(), moved, still, comp);
-        int lines = 0;
-        for (const auto& [k, p] : v)
-            if (!p.moved && p.draws && lines++ < 80)
-                logf("vk: xr probe: walk %llu: program %016llx drew %u times into %ux%u, %u uniform buffers, none moved",
-                     (unsigned long long)walk, (unsigned long long)k, p.draws, p.w, p.h, p.ubos);
-        lines = 0;
-        for (const auto& [k, p] : v)
-            if (p.moved && p.draws && lines++ < 80)
-                logf("vk: xr probe: walk %llu: program %016llx drew %u times into %ux%u, %u of %u uniform buffers moved",
-                     (unsigned long long)walk, (unsigned long long)k, p.draws, p.w, p.h, p.moved, p.ubos);
-    }
-    xr_probe_walk.clear();
-}
-void xr_eye_shift(float* c) {
-    float before[0x230 / 4];
-    std::memcpy(before, c, sizeof before);
-    const float d = xr_eye.d;
-    if (!xr_eye.prev_only) {   // (the current camera: Accurate's other eye)
-    c[3] -= d;
-    const float* P = c + 0x70 / 4;
-    const float V[16] = {c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], 0, 0, 0, 1};
-    for (int i = 0; i < 4; i++)
-        for (int j = 0; j < 4; j++) {
-            float v = 0;
-            for (int k = 0; k < 4; k++) v += P[i * 4 + k] * V[k * 4 + j];
-            c[0x30 / 4 + i * 4 + j] = v;
-        }
-    c[0xb0 / 4 + 3] += d * c[0], c[0xc0 / 4 + 3] += d * c[1], c[0xd0 / 4 + 3] += d * c[2];
-    }
-    {   // (the frame before's camera, 0x150 on in the same layout: moved alike, so what reprojects the frame before's pictures
-        // (foliage blended over frames, glows) finds this eye's own place then, not a jump of the eyes' distance)
-        float* q = c + 0x150 / 4;
-        if (q[0xa0 / 4] == 0.0f && q[0xa8 / 4] == -1.0f) {   // (its projection's w row, as the current one's)
-            q[3] -= d;
-            const float* Pq = q + 0x70 / 4;
-            const float Vq[16] = {q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], q[10], q[11], 0, 0, 0, 1};
-            for (int i = 0; i < 4; i++)
-                for (int j = 0; j < 4; j++) {
-                    float v = 0;
-                    for (int k = 0; k < 4; k++) v += Pq[i * 4 + k] * Vq[k * 4 + j];
-                    q[0x30 / 4 + i * 4 + j] = v;
-                }
-            q[0xb0 / 4 + 3] += d * q[0], q[0xc0 / 4 + 3] += d * q[1], q[0xd0 / 4 + 3] += d * q[2];
-            xr_swap_note(before + 0x150 / 4 + 0x30 / 4, q + 0x30 / 4, 16);
-        }
-    }
-    xr_swap_note(before + 0x30 / 4, c + 0x30 / 4, 16);   // (the view-projection, the view, the inverse view)
-    xr_swap_note(before, c, 12);
-    xr_swap_note(before + 0xb0 / 4, c + 0xb0 / 4, 12);
-}
-bool xr_span_wanted() {
-    static const bool v = getenv("RX_VK_XR_SPAN") && atoi(getenv("RX_VK_XR_SPAN")) != 0;
-    return v;
-}
-void xr_span_probe(uint32_t op, const uint8_t* a, uint32_t avail, const uint8_t* cb_start, uint64_t rec, NvnState& s) {
-    const uint64_t frame = texture_frame_no();
-    if (xs.on && frame != xs.frame) xs_flush("the frame ended");
-    const bool draw = op == NOP_DRAW || op == NOP_DRAW_IDX || op == NOP_DRAW_INDIRECT || op == NOP_DRAW_MESH;
-    if (!xs.on) {   // (the whole frame, from its first op)
-        if (frame % 600 || frame == xs.done) return;
-        xs.on = true, xs.frame = frame;
-    }
-    char b[200];
-    if (cb_start != xs.cb || rec != xs.rec) {
-        xs_run_end();
-        snprintf(b, sizeof b, "command buffer %p%s, recording %llu", (const void*)cb_start, rec != xs.rec ? " (new recording)" : "",
-                 (unsigned long long)rec);
-        xs_line(b);
-        xs.cb = cb_start, xs.rec = rec;
-    }
-    if (draw) {
-        const Targets at = bare_targets(s, targets(s));
-        if (at.color[0] != xs.run_c || at.depth != xs.run_d || at.width != xs.run_w || at.height != xs.run_h) {
-            xs_run_end();
-            xs.run_c = at.color[0], xs.run_d = at.depth, xs.run_w = at.width, xs.run_h = at.height;
-            xs.run_fmt = at.color[0] ? (uint32_t)at.color[0]->format : 0;
-        }
-        xs.run_n++;
-        const uint64_t cam = s.ubo[0][0].addr;
-        if (s.ubo[0][0].size >= 0x230 && at.depth) {
-            xs.run_scene++;
-            bool have = false;
-            for (int i = 0; i < xs.ncam; i++) have |= xs.cams[i] == cam;
-            if (!have && xs.ncam < 6) xs.cams[xs.ncam++] = cam;
-            have = false;
-            for (int i = 0; i < xs.nall; i++) have |= xs.all_cams[i] == cam;
-            if (!have && xs.nall < 16) xs.all_cams[xs.nall++] = cam;
-        }
-        return;
-    }
-    switch (op) {
-    case NOP_DISPATCH: case NOP_DISPATCH_INDIRECT: {
-        xs_run_end();
-        const uint8_t types[8]{};
-        const Program* cp = program_for(s, ProgramKind::Compute, types);
-        const bool up = upscale_dispatch(s);
-        snprintf(b, sizeof b, "  dispatch%s %016llx%s", op == NOP_DISPATCH_INDIRECT ? " indirect" : "",
-                 (unsigned long long)(cp ? cp->key : 0), up ? "  <- the gameplay upscale" : "");
-        xs_line(b);
-        return;
-    }
-    case NOP_UPDATE_UB: {
-        nvn_p_update_ub u{};
-        if (avail >= sizeof u) std::memcpy(&u, a, sizeof u);
-        snprintf(b, sizeof b, "  uniform update %llx +%llu%s", (unsigned long long)u.dst, (unsigned long long)u.size,
-                 xs_cam(u.dst) ? "  <- INTO A CAMERA" : "");
-        xs_line(b);
-        return;
-    }
-    case NOP_SIGNAL_EVENT: xs_run_end(), xs_line("  signal event"); return;
-    case NOP_WAIT_EVENT: xs_run_end(), xs_line("  wait event"); return;
-    case NOP_BARRIER: xs_line("  barrier"); return;
-    case NOP_COPY_B2B: case NOP_COPY_B2T: case NOP_COPY_T2B: case NOP_COPY_T2T:
-        xs_run_end();
-        snprintf(b, sizeof b, "  copy %s", op == NOP_COPY_B2B ? "buffer to buffer" : op == NOP_COPY_B2T ? "buffer to texture"
-                                         : op == NOP_COPY_T2B ? "texture to buffer" : "texture to texture");
-        xs_line(b);
-        return;
-    case NOP_CLEAR_COLOR: case NOP_CLEAR_DS: case NOP_CLEAR_TEX: case NOP_CLEAR_BUF:
-        xs_line(op == NOP_CLEAR_COLOR ? "  clear colour" : op == NOP_CLEAR_DS ? "  clear depth/stencil" : op == NOP_CLEAR_TEX ? "  clear texture" : "  clear buffer");
-        return;
-    case NOP_REPORT_COUNTER: case NOP_RESET_COUNTER: xs_line("  counter"); return;
-    case NOP_RENDER_COND: xs_line("  render condition"); return;
-    default: return;
-    }
 }
 void draw_tail_watch(bool on) { tail_watch_on.store(on, std::memory_order_relaxed); }
 uint64_t draw_tail_programs() { return st_tail_programs.load(std::memory_order_relaxed); }
@@ -20415,6 +19564,122 @@ UniformUpload uniform_upload(uint64_t size) {
     return {{cur->stream, at, size, 0}, cur->mapped + at, cur->stream_alloc};
 }
 } // namespace mkwvk
+
+namespace mkwvk {
+/// (Triforce) Right handed Link (host/oot_right_handed.c mirrors Link
+/// and what he carries as their bones go to the GPU): a draw whose bones' first matrix (a vertex storage buffer's, rows of a
+/// 3x4 after 16 bytes, as the game's skinned draws have them) turns space inside out is one of theirs, its faces turned so
+/// they are not culled from the inside
+static std::mutex mirror_mu;
+static float mirror_set[512][12];   // (the turns of what the game side mirrored lately: host/oot_right_handed.c, the shield)
+static int mirror_at, mirror_n, mirror_last_n;
+}  // namespace mkwvk
+// ((Triforce) Right handed Link: the game side's mirrored shield's turns, whose draws get their faces turned; looked up by name
+// (host/rx_backend.c hos_vk_mirror_publish))
+extern "C"
+#ifdef _WIN32
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+void hos_vk_mirror_publish(const float* turns, int n) {
+    using namespace mkwvk;
+    std::lock_guard<std::mutex> g(mirror_mu);
+    for (int i = 0; i < n; i++) {
+        memcpy(mirror_set[mirror_at], turns + i * 12, sizeof mirror_set[0]);
+        mirror_at = (mirror_at + 1) % 512;
+        if (mirror_n < 512) mirror_n++;
+    }
+    mirror_last_n = n;
+}
+namespace mkwvk {
+bool mirror_draw_reflected(const NvnState& s) {
+    // (the game side's mirrored things are drawn with their bone's world, rows, at the start of the vertex stage's uniform buffer
+    // 3: a draw with an inside-out turn there that the game side sent lately (512 kept: the renderer runs frames behind))
+    const nvn_p_bind_buf& b = s.ubo[0][3];
+    if (!b.addr || b.size < 48) return false;
+    // (a binding stays as it was set until another replaces it: a draw whose program never reads slot 3 still has the last thing's there)
+    const Shader::Info* vi = cur_program ? vertex_info(*cur_program) : nullptr;
+    if (!vi || Shader::Info::MAX_CBUFS <= 6 || vi->constant_buffer_used_sizes[6] < 48) return false;
+    float r[12];   // (as the stream sees it at this draw: the inline updates before it over the submission's capture)
+    if (!ub_read(b.addr, r, sizeof r)) return false;
+    const float det = r[0] * (r[5] * r[10] - r[6] * r[9]) - r[1] * (r[4] * r[10] - r[6] * r[8]) + r[2] * (r[4] * r[9] - r[5] * r[8]);
+    if (!(det < -0.04f)) return false;
+    std::lock_guard<std::mutex> g(mirror_mu);
+    for (int k = 0; k < mirror_n; k++) {
+        const float* t = mirror_set[k];
+        bool same = true;
+        for (int q = 0; q < 12 && same; q++) same = fabsf(r[q] - t[q]) < 2e-3f;   // (rows with their places: no other thing shares one)
+        if (!same) continue;
+        return true;
+    }
+    return false;
+}
+// ((Scout, 11-26) right-handed Link: his mirrored center bones' frames, each as the GPU will see it and as the reflection of
+// the game's own pose (host/oot_right_handed.c mirror_frames_publish: 24 words a bone, column-major 3x4s), 1024 kept: the renderer
+// runs frames behind the game)
+static std::mutex mirror_ef_mu;
+static float mirror_ef_pairs[1024][24];
+static float mirror_ef_lo[3], mirror_ef_hi[3];   // (the box round every kept frame's place: an effect elsewhere is no match at once)
+static int mirror_ef_at, mirror_ef_n;
+static std::atomic<int64_t> mirror_ef_last{0};
+static int64_t mirror_ef_now() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+bool mirror_effect_frames_live() {
+    const int64_t at = mirror_ef_last.load(std::memory_order_relaxed);
+    return at && mirror_ef_now() - at < 2000;
+}
+bool mirror_effect_frame_fix(const float* h, float* to) {
+    // (an emitter's frame: the axes' w 0 and the place's 1, the second copy the first's, the third the first's to a few units
+    // in the last place: measured, it is made apart from the other two)
+    if (h[3] != 0.0f || h[7] != 0.0f || h[11] != 0.0f || h[15] != 1.0f || std::memcmp(h, h + 16, 64)) return false;
+    for (int i = 0; i < 16; i++)
+        if (fabsf(h[32 + i] - h[i]) > 1e-5f + 1e-6f * fabsf(h[i])) return false;
+    std::lock_guard<std::mutex> g(mirror_ef_mu);
+    for (int r = 0; r < 3; r++)
+        if (!mirror_ef_n || h[12 + r] < mirror_ef_lo[r] - 0.01f || h[12 + r] > mirror_ef_hi[r] + 0.01f) return false;
+    for (int i = 0; i < mirror_ef_n; i++) {
+        const float* p = mirror_ef_pairs[i];
+        bool same = true;
+        for (int k = 3; k >= 0 && same; k--)   // (the place first: most frames are elsewhere)
+            for (int r = 0; r < 3 && same; r++) same = fabsf(h[k * 4 + r] - p[k * 3 + r]) < (k == 3 ? 2e-3f : 1e-3f);
+        if (!same) continue;
+        for (int k = 0; k < 4; k++) {
+            for (int r = 0; r < 3; r++) to[k * 4 + r] = p[12 + k * 3 + r];
+            to[k * 4 + 3] = k == 3 ? 1.0f : 0.0f;
+        }
+        static std::atomic<int> told{0};
+        if (told.fetch_add(1) < 3)
+            logf("vk: mirror: an effect in a mirrored center bone's frame (at %.2f %.2f %.2f) drawn in the reflection of the game's own",
+                 h[12], h[13], h[14]);
+        return true;
+    }
+    return false;
+}
+}  // namespace mkwvk
+// ((Scout, 11-26) right-handed: the game side's mirrored center bones' frames (mirror_effect_frame_fix); looked up by name
+// (host/rx_backend.c hos_vk_mirror_frames_publish)
+extern "C"
+#ifdef _WIN32
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+void hos_vk_mirror_frames_publish(const float* pairs, int n) {
+    using namespace mkwvk;
+    std::lock_guard<std::mutex> g(mirror_ef_mu);
+    for (int i = 0; i < n; i++) {
+        memcpy(mirror_ef_pairs[mirror_ef_at], pairs + i * 24, sizeof mirror_ef_pairs[0]);
+        mirror_ef_at = (mirror_ef_at + 1) % 1024;
+        if (mirror_ef_n < 1024) mirror_ef_n++;
+    }
+    for (int r = 0; r < 3; r++) mirror_ef_lo[r] = 1e30f, mirror_ef_hi[r] = -1e30f;
+    for (int i = 0; i < mirror_ef_n; i++)
+        for (int r = 0; r < 3; r++)
+            mirror_ef_lo[r] = std::min(mirror_ef_lo[r], mirror_ef_pairs[i][9 + r]), mirror_ef_hi[r] = std::max(mirror_ef_hi[r], mirror_ef_pairs[i][9 + r]);
+    mirror_ef_last.store(mirror_ef_now(), std::memory_order_relaxed);
+}
 
 namespace mkwvk {
 // ((Triforce) RX_VK_FALLBACK_OVERLAP, fallback_overlap.h: vk_draw.cpp's batch of the mesh fallback's draws, for the replay's loop)

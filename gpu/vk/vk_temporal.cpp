@@ -105,7 +105,6 @@
 #include "vk_renodx.h"   // (renodx_built: temporal_scene_format)
 #include "vk_n64.h"      // ((Triforce, N64 Classic) its 3D pass takes the gameplay upscale while it is on: temporal_mode)
 #include "vk_texture.h"
-#include "vk_xr.h"   // (Triforce VR: the scene's camera and depth for the headset)
 
 #include "shaders/dlss_actor_frag_spv.h"
 #include "shaders/dlss_capture_vert_spv.h"
@@ -1928,9 +1927,7 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     // below: the format, the camera's own size and perspective, the largest in the frame, and the upscale's input)
     // ((Triforce, 11-23) Evil HD's ambient occlusion with no upscaler: the upscale's output is never seen, so any size; the
     // largest of the frame with its own camera still wins below)
-    // ((Triforce VR) nor while the headset's eyes read the depth: the scene's size then, as for an upscaler)
-    const bool xr_depth = vk_xr_depth_wanted();
-    const bool ao_only = evil_hd_now() && !temporal_wanted() && !pre_wanted(ur::GAME) && !xr_depth;
+    const bool ao_only = evil_hd_now() && !temporal_wanted() && !pre_wanted(ur::GAME);
     if (!color0 || !depth || !camera || camera_size < 0x230) return;
     // ((Triforce) a ReShade preset that reads the depth (reshade/fx_runtime.cpp), whatever the Upscaler: the scene by the same
     // checks, at a size its picture can come from (that picture's, as the preset last ran on it). Without one, as before)
@@ -1940,7 +1937,7 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     if (!temporal_scene_size(width, height) && !fx && !ao_only) return;
     // (AMD FSR 3.1 before the bloom keeps the camera here too: the point is found from the scene's target; and while Evil HD
     // is on: its ambient occlusion reads the depth, vk_aa.cpp ao_after)
-    const bool own = (temporal_wanted() || pre_wanted(ur::GAME) || evil_hd_now() || xr_depth) &&
+    const bool own = (temporal_wanted() || pre_wanted(ur::GAME) || evil_hd_now()) &&
                      (!fx || ao_only || temporal_scene_size(width, height));
     if (!temporal_scene_format(color0->format) || !(own || fx)) return;
     State& s = st();
@@ -1970,20 +1967,6 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     k.color_id = color0->id, k.depth_id = depth->id, k.noted = texture_destroyed_count();
     k.valid = true;
     upscale_lod_scene(width, height);   // ((Triforce, S8) this frame's scene size for the texture LOD bias: vk_draw.cpp)
-    if (vk_xr_depth_wanted()) vk_xr_note_projection(k.proj, host->depth_minus_w());   // (Triforce VR: the depth's planes)
-}
-
-bool temporal_xr_scene(const Texture* out, uint32_t level, float view[12], VkImageView* depth, uint32_t* w, uint32_t* h) {
-    if (out) note_output(out, level);
-    State& s = st();
-    std::lock_guard lk(s.mu);
-    const Camera& k = s.cam;
-    if (!k.valid || texture_frame_no() - k.frame > 1 || !there_still(k) || !k.depth || !(k.depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) ||
-        k.depth->samples != VK_SAMPLE_COUNT_1_BIT || !(k.depth->aspect & VK_IMAGE_ASPECT_DEPTH_BIT))
-        return false;
-    std::memcpy(view, k.view, sizeof k.view);
-    *depth = depth_view(k.depth), *w = k.depth->width, *h = k.depth->height;
-    return *depth != VK_NULL_HANDLE;
 }
 
 /// ((Triforce) reshade/fx_runtime.cpp) The scene's depth for a ReShade preset that reads it, as a depth-only view: this frame's

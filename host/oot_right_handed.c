@@ -3,7 +3,7 @@
    (Wrist_L for Wrist_R; a centre bone its own) pose reflected in his model's x, through the two bones' rest frames, so the
    mesh is never turned inside out; what he holds and carries mirrored with him (a table of things and the axis each is
    reflected in), the renderer turning the faces of what is reflected (gpu/vk/vk_draw.cpp mirror_draw_reflected) and the
-   effects laid out in his centre bones' frames (mirror_effect_frame_fix). VR's own steps are its hooks (oot_rh_vr) */
+   effects laid out in his centre bones' frames (mirror_effect_frame_fix) */
 #include "oot_right_handed.h"
 
 #include <math.h>
@@ -15,8 +15,6 @@
 
 #include "oot_game.h"
 #include "../gpu/vk/vk_api.h"
-
-static OotRhVr vr;   /* (VR's hooks: none without it) */
 
 static struct {
     uint64_t actor, model;
@@ -49,8 +47,7 @@ static int ma_wanted(void) {
     static int64_t show_at;
     static int showing;
     if (now - show_at > 50000000LL) show_at = now, showing = oot_game_showing_item();
-    int r = vr.choice ? vr.choice(showing) : -1;   /* (VR's hands' own choice first) */
-    if (r < 0) r = (opt || (vr.sword_right && vr.sword_right())) != showing;
+    const int r = opt != showing;
     static int r_was = -1;   /* (logged when it changes) */
     if (r != r_was) r_was = r, hos_log("right handed: mirror %s (an item shown %d)", r ? "on" : "off", showing);
     return r;
@@ -154,35 +151,6 @@ static void ma_part_mirror(Ctx *c, int part, MaPart *mp) {
         xf_mul(&S, &M[mp->mate[b]], &t);
         xf_mul(&t, &mp->F[b], &Mm[b]);
     }
-    {   /* (moving sideways (VR's): from his waist down as the animation made it, not mirrored, so his legs go the way he goes */
-        if (vr.sidestep && vr.sidestep()) {
-            int waist = -1;
-            for (int b = 0; b < mp->n && waist < 0; b++)
-                if (mp->leg[b]) waist = b;
-            double d[3] = {0, 0, 0};   /* (moved so his waist stays where the mirrored body has it) */
-            if (waist >= 0)
-                for (int r = 0; r < 3; r++) d[r] = Mm[waist].m[r][3] - M[waist].m[r][3];
-            for (int b = 0; b < mp->n; b++)
-                if (mp->leg[b]) {
-                    Mm[b] = M[b];
-                    for (int r = 0; r < 3; r++) Mm[b].m[r][3] += d[r];
-                }
-            /* ((Triforce) and from his neck up as the animation made it too: the game turns his head the way he goes, or to what he
-               is locked on to, which the mirror turned the other way; moved so his neck stays where the mirrored body has it) */
-            int neck = -1;
-            for (int b = 0; b < mp->n && neck < 0; b++)
-                if (mp->head[b]) neck = b;
-            if (neck >= 0) {
-                double h[3];
-                for (int r = 0; r < 3; r++) h[r] = Mm[neck].m[r][3] - M[neck].m[r][3];
-                for (int b = 0; b < mp->n; b++)
-                    if (mp->head[b]) {
-                        Mm[b] = M[b];
-                        for (int r = 0; r < 3; r++) Mm[b].m[r][3] += h[r];
-                    }
-            }
-        }
-    }
     memcpy(mp->Mo, M, sizeof(Xf) * mp->n), memcpy(mp->Mmir, Mm, sizeof(Xf) * mp->n);
     if (mp->hand_l >= 0 && mp->hand_r >= 0) {   /* (what he holds in a hand to the other: his mirrored pose's sword hand is the right) */
         const Xf t = Mm[mp->hand_l];
@@ -200,7 +168,6 @@ static void ma_part_mirror(Ctx *c, int part, MaPart *mp) {
                     for (int k = 0; k < 3; k++)
                         if (k != ax) x->m[r][k] = -x->m[r][k];
             }
-        if (vr.hands) vr.hands(mp, Mm);   /* (VR: what is in his hands turned further) */
     }
     for (int b = 0; b < mp->n; b++) {
         Xf L, pi;
@@ -212,7 +179,6 @@ static void ma_part_mirror(Ctx *c, int part, MaPart *mp) {
         bone_write(c, ma.model, (uint32_t)part | ((uint32_t)b << 16), L.m);
     }
     for (int b = 0; b < mp->n; b++) ma_snap(c, slots, mp, b);
-    if (vr.mirrored) vr.mirrored(c, ma.model);   /* (VR: his arms and head as mirrored taken as its arms' hook's own) */
     mp->written = 1;
     ma_done++;
 }
@@ -566,7 +532,6 @@ static int mirror_attach(Ctx *c, uint64_t fn) {
         maker = n && strstr(n, "CreateAndDelete") != NULL;
     }
     if (maker) return 0;
-    if (vr.attach && vr.attach(c, fn)) return 1;   /* (VR's own placing first: its slingshot, its arrow, its cap) */
     if (shield_inside || !ma.parts) return 0;
     const int wanted = ma_wanted();
     if (wanted) bangle_place(c), mirror_frames_publish(c);
@@ -574,7 +539,6 @@ static int mirror_attach(Ctx *c, uint64_t fn) {
     const uint64_t base = c->x[1];
     if (it < 0 || !plausible(base, 64)) return 0;
     if (!on_him(c, it, base)) return 0;   /* ((Scout, 11-26) a thing of the same name placed elsewhere: not his */
-    if (mi_back[it] == -2 && vr.quest) vr.quest(mir_items[mi_item[it]].prefix);   /* (a thing only ever in his hand: a trade item) */
     const int hand = mi_back[it] == -2 ? 0 : in_his_hand(c, c->x[0], base);
     if (!wanted && (hand || !mi_always[it] || mi_back[it] != -1)) return 0;   /* (the mirror off: only the always-fixed, put away) */
     const int axes = hand ? mi_hand[it] : mi_back[it];
@@ -630,8 +594,7 @@ static int mirror_attach(Ctx *c, uint64_t fn) {
     /* (his strap and the shield's where the mirrored shield's would hang, not with a bow or the slingshot in his hand: the shield
        is on his back then, and its strap put at the animation's arm stretched from there to his hand, which the controller
        drawing it has elsewhere) */
-    const char *held = vr.held ? vr.held() : "";
-    if (wanted && !strstr(held, "Bow") && !strstr(held, "SlingShot")) strap_place(c, c->x[0], mi_inst[it], odd);
+    if (wanted) strap_place(c, c->x[0], mi_inst[it], odd);
     shield_inside = 0;
     if (odd) {   /* (reflected: its bones' turns, rows, to the renderer: the draws it turns the faces of) */
         extern void hos_vk_mirror_publish(const float *turns, int n);
@@ -700,13 +663,9 @@ void hos_oot_world_pass(Ctx *c) {
     while (i < ma.parts && ma.part[i].bones != bones) i++;
     if (i == 0) spin_names_place(c, ma_wanted());
     if (i == ma.parts || !ma_wanted()) return;
-    /* (VR's arms hook and the mirror as one step (host/vr_body.c): its lock held across both, its hook only for the
-       animation's new write in the first range of his world pass to get here; the other ranges find the mirror done and leave
-       his locals alone while they make their worlds from them) */
     static __thread int inside;   /* (a world pass started by the guest calls below: no lock taken twice) */
     if (inside) return;
     inside = 1;
-    if (vr.pass_lock) vr.pass_lock(1);
     AcquireSRWLockExclusive(&ma_lock);
     MaPart *mp = &ma.part[i];
     if (i < ma.parts && mp->bones == bones && recomp_load64(c, bones) == mp->res && plausible(ma.actor, 0x330) &&
@@ -715,7 +674,6 @@ void hos_oot_world_pass(Ctx *c) {
         int fresh = !mp->written;
         for (int b = 0; !fresh && b < mp->n; b++) fresh = !ma_same(c, slots, mp, b);
         if (fresh) {
-            if (i == 0 && vr.pass_arms) vr.pass_arms(c);   /* (VR: this write's arms on the controllers first) */
             const int part = ma_part_index(c, bones);
             if (part >= 0) ma_part_mirror(c, part, mp);
         } else ma_skipped++;
@@ -725,39 +683,9 @@ void hos_oot_world_pass(Ctx *c) {
         ma.told_at = now, ma_done = ma_skipped = 0;
     }
     ReleaseSRWLockExclusive(&ma_lock);
-    if (vr.pass_lock) vr.pass_lock(0);
     inside = 0;
 }
 
 
-/* ---- for VR (host/vr_body.c) ---- */
-void oot_rh_vr(const OotRhVr *hooks) { vr = *hooks; }
 void oot_rh_lift(Ctx *c, uint64_t actor) { ma_seen(c, actor); }
 int oot_rh_on(void) { return ma.parts && ma_wanted(); }
-uint64_t oot_rh_model(void) { return ma.model; }
-const MaPart *oot_rh_part0(void) { return &ma.part[0]; }   /* (zeroed until his model is found) */
-int oot_rh_part_index(Ctx *c, uint64_t bones) { return ma.model ? ma_part_index(c, bones) : -1; }
-int *oot_rh_placing(void) { return &shield_inside; }
-/* Weapon_L's and Weapon_R's world matrices now (rows of a 3x4, metres, his model's origin added): bits of the ones known */
-int oot_rh_hand_worlds(Ctx *c, float m[24]) {
-    int ok = 0;
-    memset(m, 0, 24 * sizeof *m);
-    const MaPart *mp = &ma.part[0];
-    const int part = ma.model ? ma_part_index(c, mp->bones) : -1;
-    const uint64_t inst = part >= 0 ? recomp_load64(c, recomp_load64(c, recomp_load64(c, ma.model + 0x28) + (uint64_t)part * 8)) : 0;
-    const uint64_t worlds = part >= 0 ? recomp_load64(c, mp->bones + 0x20) : 0;
-    if (part >= 0 && plausible(inst + 0x2d0, 12) && plausible(worlds, (uint64_t)mp->n * 64))
-        for (int h = 0; h < 2; h++) {
-            const int b = h ? mp->hand_r : mp->hand_l;
-            if (b < 0 || b >= mp->n) continue;
-            const uint64_t e = worlds + (uint64_t)b * 64;   /* (columns of 4 floats: the place last, from his model's origin) */
-            for (int r = 0; r < 3; r++) {
-                for (int k = 0; k < 4; k++) m[h * 12 + r * 4 + k] = ld_f(c, e + (uint64_t)k * 16 + (uint64_t)r * 4);
-                m[h * 12 + r * 4 + 3] += ld_f(c, inst + 0x2d0 + (uint64_t)r * 4);
-            }
-            int finite = 1;
-            for (int k = 0; k < 12; k++) finite &= isfinite(m[h * 12 + k]) != 0;
-            if (finite) ok |= 1 << h;
-        }
-    return ok;
-}

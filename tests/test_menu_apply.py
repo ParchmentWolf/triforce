@@ -134,7 +134,7 @@ def renderer():
     check("if (id == HOS_OPT_STEADY_ROW) return menu_steady_row();" in replay, "the host is not told the Steady row")
     api = (VK / "vk_api.h").read_text(encoding="utf-8")
     check("enum { HOS_OPT_STEADY_ROW = 430 };" in api and "enum { HOS_OPT_RES_HELD = 431 };" in api, "the two options' numbers")
-    check("#define MKWVK_API_VERSION 33" in api, "the options need no new function: MKWVK_API_VERSION stays")
+    check("#define MKWVK_API_VERSION 27" in api, "the options need no new function: MKWVK_API_VERSION is the radial menus' 27")
 
 
 def host():
@@ -195,11 +195,9 @@ def menu():
           "Auto (this PC)'s choice for new hardware waits for Apply at the start")
     check("applied_take_row(&opts.resolution);" in function(src, "void auto_tick() {"), "Auto (this PC)'s tuning waits for a restart")
     # (what runs for the host and the performance panel: the applied rows, the choice alone)
-    check("return vr ? 1 : applied_resolution();" in function(src, "static int resolution_in_effect() {"),
-          "resolution_in_effect is not the Render resolution as applied outside VR")
-    check("bool resolution_auto() { return resolution_in_effect() == 0; }" in src and
+    check("bool resolution_auto() { return applied_resolution() == 0; }" in src and
           "bool resolution_full() { return ur::full_scale(upscaler_of(applied_dlss(), false)); }" in src, "resolution_*")
-    check("ur::snap(upscaler_of(applied_dlss(), false), resolution_in_effect())" in function(src, "int resolution_scale() {"),
+    check("ur::snap(upscaler_of(applied_dlss(), false), applied_resolution())" in function(src, "int resolution_scale() {"),
           "resolution_scale is not the Render resolution as applied")
     perf = function(src, "const char* perf_upscaling_text(char* out, size_t n) {")
     check("upscaler_of(applied_dlss(), true)" in perf and "resolution_name(up, applied_resolution())" in perf,

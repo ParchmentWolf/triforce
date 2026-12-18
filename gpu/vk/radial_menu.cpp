@@ -17,7 +17,6 @@
 #include "vk_internal.h"
 #include "item_names.h"
 #include "radial_menu.h"
-#include "vk_xr.h"
 #include "vk_api.h"
 #include "renderer_guard.h"   // (the table's functions behind cxx_escape's Entry)
 
@@ -527,9 +526,8 @@ bool arrow_key(const char *k) {
 // new game, and before any save is loaded: all empty, nothing on any button. g_save_slot: the save played now (-1 none yet)
 std::atomic<int> g_save_slot{-1};
 std::mutex g_dpad_mu, g_cbtn_mu;   // (both taken together, in that order: buttons_load, the puts, buttons_save_to)
-std::string g_dpad_sets[2][2][4];  // (each age its own: [.][0] the child's, [.][1] the adult's; [1] DPad2, the Steam Frame's)
-std::atomic<int> g_dpad_set{0};    // ((Triforce VR) the set used: 1 DPad2 (radial_menu_dpad_set_swap), with the Frame's alone
-int dpad_set_now() { return g_dpad_set.load() && vk_xr_head_active() && vk_xr_pad_buttons() ? 1 : 0; }
+std::string g_dpad_sets[2][2][4];  // (each age its own: [.][0] the child's, [.][1] the adult's; [1] the file's second set, kept as read)
+int dpad_set_now() { return 0; }
 std::string g_cbtn[2][3];          // ((Triforce) the R Stick Mode's C buttons, directions 4, 5, 6 (C-left, C-right, C-down))
 int g_buttons_for = -2;            // (the save slot they were read for; -2 none yet)
 int dpad_age() { return radial_menu_child() ? 0 : 1; }
@@ -540,7 +538,7 @@ std::string buttons_file(int slot) {
     return slot >= 0 && slot < 100 && !g_slot_dir[slot].empty() ? g_slot_dir[slot] + "/Saved_Button_Assignments.txt" : std::string();
 }
 // (the file: the D-pad's eight, the child's four then the adult's, then the C buttons' six, the child's three then the adult's,
-// then DPad2's eight as the D-pad's; "-" an empty one)
+// then a second set's eight as the D-pad's, kept as read; "-" an empty one)
 void buttons_load() {
     std::scoped_lock lk(g_dpad_mu, g_cbtn_mu);
     const int slot = g_save_slot.load();
@@ -713,13 +711,6 @@ const char *n64_value(int cell, const char **icon, const char **label, int *gray
     return variant(&(child ? kN64[cell].adult : kN64[cell].child)[idx[cur]], icon, label);
 }
 }   // namespace
-
-void radial_menu_dpad_set_swap(void) {
-    if (!vk_xr_head_active() || !vk_xr_pad_buttons()) return;
-    const int now = g_dpad_set.load() ^ 1;
-    g_dpad_set.store(now);
-    mkwvk::logf("radial: DPad%d", now + 1);
-}
 
 int radial_menu_n64_cell(int cell, RadialMenuSlot *out) {
     memset(out, 0, sizeof *out);
@@ -1132,13 +1123,10 @@ int radial_menu_dpad_fly(int *dir, int *radial_kind, int *radial_slot, int *from
     return 1;
 }
 
-static std::atomic<int> g_hands{0};
-int radial_menu_hands(void) { return g_hands.load(std::memory_order_relaxed); }
 static bool in_play();
 int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int want) {
-    g_hands.store((want & RADIAL_MENU_HANDS) != 0, std::memory_order_relaxed);
     const bool pause = want & RADIAL_MENU_PAUSE;
-    want &= ~(RADIAL_MENU_HANDS | RADIAL_MENU_PAUSE);
+    want &= ~RADIAL_MENU_PAUSE;
     Menus &w = menus();
     const uint64_t now = radial_now_ns();
     std::lock_guard<std::mutex> lk(w.mu);

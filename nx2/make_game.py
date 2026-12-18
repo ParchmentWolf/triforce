@@ -2204,11 +2204,6 @@ def prompt_game_files(romfs):
     except Exception:   # (the tool is not beside this one, or does not load: the prompts are made at every build, as before)
         return None
     names = ["Pack/ZsDic.pack.zs", prompt_assets.FONT, prompt_assets.TEXTURES, prompt_assets.LAYOUTS, prompt_assets.CAMERA]
-    try:   # ((Triforce VR) the letters of the hand controllers' icons, nx2/prompt_vr.py)
-        import prompt_vr
-        names.append(prompt_vr.LETTERS)
-    except Exception:
-        pass
     try:   # (the first by name, as prompt_assets.read_size_table takes it)
         names += ["System/Resource/" + n for n in sorted(os.listdir(os.path.join(romfs, "System", "Resource")))
                   if n.startswith("ResourceSizeTable.") and n.endswith(".rsizetable.zs")][:1]
@@ -2247,8 +2242,7 @@ def prompts_key(out, romfs=None):
         stamp = None
     # (each file under a name that does not depend on where the tools are installed)
     files = [("nx2/" + n, os.path.join(HERE, n))
-             for n in ("prompt_assets.py", "prompt_draw.py", "prompt_faces.py", "prompt_requirements.txt", "prompt_keys.py",
-                       "prompt_vr.py")]   # ((Triforce VR) the hand controllers' icons and their MAP too
+             for n in ("prompt_assets.py", "prompt_draw.py", "prompt_faces.py", "prompt_requirements.txt", "prompt_keys.py")]
     labels = "third_party/fonts/libertinus/LibertinusSans-Bold.ttf"
     files.append((labels, os.path.join(ROOT, *labels.split("/"))))
     # ((Triforce, 11-21, IO-43) what reads the drawn files in the game, and which release these tools are)
@@ -2335,22 +2329,6 @@ def text_tweaks(out, romfs):
         print("the gameplay features' texts were not made: the game shows its own", flush=True)
     else:
         print("the gameplay features' texts made (text_tweak/)", flush=True)
-
-
-def vr_texts(out, romfs):
-    """((Triforce VR) VR's texts and HUD hints (scripts/vr_text: the team's wording in edits/, none of the game's): made from
-    this game's own files into <out>/vr_text/gesture and /simplified, one per Control Scheme; host/mods.c serves the scheme's
-    while VR is on, and none in flat-screen play. Without them, or when they fail, VR shows the game's own texts"""
-    tool = os.path.join(ROOT, "scripts", "vr_text", "vr_build.py")
-    folder = os.path.join(out, "vr_text")
-    shutil.rmtree(folder, ignore_errors=True)
-    if not os.path.exists(tool) or importlib.util.find_spec("zstandard") is None:
-        return
-    if run(PY + [tool, out, "--romfs", romfs], check=False, output=sys.stderr):
-        shutil.rmtree(folder, ignore_errors=True)
-        print("VR's texts were not made: VR shows the game's own", flush=True)
-    else:
-        print("VR's texts made (vr_text/)", flush=True)
 
 
 def add_anims(out, romfs):
@@ -2839,56 +2817,6 @@ def place_fsr_runtime(out, work, wanted):
     return placed
 
 
-def openxr_script():
-    """(Triforce VR) scripts/openxr_loader.py: Khronos's OpenXR loader; None where the builder carries no scripts/"""
-    import importlib.util
-    path = os.path.join(ROOT, "scripts", "openxr_loader.py")
-    if not os.path.isfile(path):
-        return None
-    spec = importlib.util.spec_from_file_location("openxr_loader", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def openxr_loader_dir(work):
-    """Where the OpenXR loader is kept between builds: HOOKSHOT_OPENXR_LOADER, else the openxr-loader folder of the work folder"""
-    return os.environ.get("HOOKSHOT_OPENXR_LOADER", "") or os.path.join(work, "openxr-loader")
-
-
-def fetch_openxr_loader(work):
-    """(Triforce VR, Windows) Khronos's OpenXR loader into openxr_loader_dir, once: place_openxr_loader puts it beside the
-    exe at the end. A download that fails is said and the build goes on (VR off on a PC with no loader of its own)"""
-    oxr = openxr_script()
-    if LINUX or oxr is None or oxr.complete(openxr_loader_dir(work)):
-        return
-    print(oxr.NOTICE, flush=True)
-    try:
-        oxr.fetch(openxr_loader_dir(work), say=lambda line: print(line, flush=True))
-    except (OSError, ValueError) as e:
-        print("the OpenXR loader could not be downloaded (%s): VR needs a loader of its own on this PC. Build again "
-              "with a connection to get it." % e, flush=True)
-
-
-def place_openxr_loader(out, work):
-    """(Triforce VR, Windows) Khronos's OpenXR loader and its license text beside the exe, where gpu/vk/vk_xr.cpp opens it
-    first, so VR needs no loader installed by hand: what fetch_openxr_loader kept, nothing downloaded here. Returns what
-    was placed"""
-    oxr = openxr_script()
-    if LINUX or oxr is None:
-        return []
-    folder = openxr_loader_dir(work)
-    if not oxr.complete(folder):
-        return []
-    try:
-        placed = oxr.install_runtime(folder, out)
-    except OSError as e:   # (the game running from this folder holds the DLL: the one there stays)
-        print("the OpenXR loader was not put beside the game (%s)" % e, flush=True)
-        return []
-    print("VR: %s (Khronos's, Apache License 2.0)" % ", ".join(os.path.basename(p) for p in placed), flush=True)
-    return placed
-
-
 def streamline_script():
     """scripts/streamline_sdk.py: NVIDIA's Streamline files for DLSS frame generation; None where the builder carries no
     scripts/ (frame generation is then left out, DLSS itself is not)"""
@@ -3197,7 +3125,6 @@ def main(a=None):
             os.environ.pop("HOOKSHOT_STREAMLINE_SDK", None)
     if LINUX:   # ((Triforce) every missing prerequisite at once, before the game is read: check_linux_prerequisites)
         check_windows_sdk(work)
-    fetch_openxr_loader(work)   # ((Triforce VR) the OpenXR loader, for the game folder: place_openxr_loader at the end)
     # (AMD FSR 4: the build's switch for nx2/build.py, and the folder's mark for the next --update)
     if fsr_wanted(a, out):
         os.environ["HOOKSHOT_FSR"] = "1"
@@ -3761,7 +3688,6 @@ def main(a=None):
     place_ngx_runtime(out)
     place_dlssg_runtime(out)
     place_fsr_runtime(out, work, os.environ.get("HOOKSHOT_FSR") == "1")
-    place_openxr_loader(out, work)   # ((Triforce VR) the OpenXR loader beside the exe, every Windows build)
     # every shader of the game, for its first start to translate (gpu/vk/vk_shader.cpp seed_open). Without it the game still runs, compiling them
     # as it meets them: not worth stopping a finished build for
     # ((Triforce) made again only when the game's shader files, the census or the list itself changed: SHADER_LIST_NOTE)
@@ -3774,9 +3700,8 @@ def main(a=None):
     # (hookshot) the button prompts of other controllers (host/prompts.c): the game's icon font redrawn per controller, with fontTools.
     # Without it the game shows its own icons. (Triforce: drawn since the game files were read, or kept: class Prompts)
     prompts.finish()
-    add_anims(out, romfs)   # (before VR's texts: their size tables are made over its)
+    add_anims(out, romfs)   # (before the texts: their size tables are made over its)
     text_tweaks(out, romfs)   # ((Triforce) the gameplay features' texts, from the prompts' text archive: after them
-    vr_texts(out, romfs)   # ((Triforce VR) VR's texts, from the prompts' text archive: after them
     # ((Triforce, 11-24) the Graphics page's Foliage and Rain rows: lighter copies of the game's own settings files, made from
     # the player's (host/scenes.c serves them). Without them those rows leave the game as it is
     make_scenes(romfs, out)
