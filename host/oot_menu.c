@@ -1371,6 +1371,8 @@ static Seen *screen_seen(uint64_t screen, int64_t now) {
 
 void hos_oot_menu_tick(Ctx *c, uint64_t screen) {
     if (!screen) return;
+    void hos_oot_timeless_menu(Ctx *c);   /* ((Triforce) the pause menu's Link's own clothes: host/oot_timeless.c) */
+    hos_oot_timeless_menu(c);
     void hos_radial_screen_tick(Ctx *c, uint64_t screen);   /* ((Triforce) the HUD's D-pad icons, on its own screen's update */
     hos_radial_screen_tick(c, screen);
     if (trace < 0) trace = getenv("HOS_MENU_TRACE") != NULL;
@@ -1507,6 +1509,8 @@ static void bench_focus_entry(int i, uint64_t entry, uint64_t button, void *arg)
 void hos_oot_menu_tick(Ctx *c, uint64_t screen) {
     uint64_t vt = 0;
     if (screen < 0x100000 || screen >= HOS_GUEST_SPACE - 8) return;
+    void hos_oot_timeless_menu(Ctx *c);   /* ((Triforce) as the Windows half */
+    hos_oot_timeless_menu(c);
     void hos_radial_screen_tick(Ctx *c, uint64_t screen);   /* ((Triforce) the HUD's D-pad icons, as the Windows half */
     hos_radial_screen_tick(c, screen);
     memcpy(&vt, GP(screen), 8);
