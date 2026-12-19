@@ -414,6 +414,124 @@ static int timeless_romfs(const char *rel, const char *key, const Entry *e, char
     return 1;
 }
 
+/* ((Triforce) A mod's own size table (Playable Linkle ships one) is served over ours, and ours carry what the game's lacks: the
+   animations Timeless Equipment lends had no figure then, and the game crashed loading Link. When a mod has one, the table
+   served is made here at each start from all of them (add_anims', timeless', the texts', every mod's): each entry its largest
+   figure, in <game>/mods_sizes/ */
+#include "../third_party/zstd/lib/zstd.h"
+typedef struct { uint32_t crc, size; } SizeRow;
+static int size_row_cmp(const void *a, const void *b) {
+    const SizeRow *x = (const SizeRow *)a, *y = (const SizeRow *)b;
+    return x->crc < y->crc ? -1 : x->crc > y->crc ? 1 : x->size > y->size ? -1 : x->size < y->size;
+}
+static uint8_t *unzs_file(const char *path, size_t *n) {
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);   /* (not fopen: its backslashes on Linux) */
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    LARGE_INTEGER sz = {0};
+    size_t pn = GetFileSizeEx(h, &sz) && sz.QuadPart > 0 && sz.QuadPart < (64LL << 20) ? (size_t)sz.QuadPart : 0, got = 0;
+    uint8_t *p = pn ? (uint8_t *)malloc(pn) : NULL;
+    DWORD r = 0;
+    while (p && got < pn && ReadFile(h, p + got, (DWORD)(pn - got), &r, NULL) && r) got += r;
+    CloseHandle(h);
+    if (!p || got != pn) { free(p); return NULL; }
+    const unsigned long long size = ZSTD_getFrameContentSize(p, pn);
+    uint8_t *d = size && size < (64ull << 20) && size != ZSTD_CONTENTSIZE_UNKNOWN && size != ZSTD_CONTENTSIZE_ERROR ? (uint8_t *)malloc((size_t)size) : NULL;
+    if (d && ZSTD_decompress(d, (size_t)size, p, pn) != size) free(d), d = NULL;
+    free(p);
+    *n = d ? (size_t)size : 0;
+    return d;
+}
+static void merge_size_tables(void) {
+    char game[MAX_PATH];
+    hos_game_path_a(game, sizeof game);
+    char *slash = (char *)last_sep(game);
+    if (!slash || !table_cap) return;
+    slash[1] = 0;
+    for (size_t t = 0; t < table_cap; t++) {
+        const char *key = table[t].key;
+        static const char prefix[] = "system/resource/resourcesizetable.";
+        const size_t kn = key ? strlen(key) : 0;
+        if (!key || table[t].is_dir || strncmp(key, prefix, sizeof prefix - 1) || kn < 15 || strcmp(key + kn - 14, ".rsizetable.zs")) continue;
+        const char *sep = last_sep(table[t].host), *name = sep ? sep + 1 : table[t].host;   /* (its name as on disk: not the key's lower case) */
+        char paths[40][MAX_PATH];
+        int np = 0, from_mods = 0;
+        static const char *const ours[] = {"add_anims", "timeless", "text_tweak"};
+        for (size_t i = 0; i < sizeof ours / sizeof *ours; i++)
+            snprintf(paths[np++], MAX_PATH, "%s%s\\romfs\\System\\Resource\\%s", game, ours[i], name);
+        for (int m = 0; m < nmods && np < 40; m++) {
+            snprintf(paths[np], MAX_PATH, "%s\\romfs\\System\\Resource\\%s", mods[m].path, name);
+            if (GetFileAttributesA(paths[np]) != INVALID_FILE_ATTRIBUTES) np++, from_mods++;
+        }
+        if (!from_mods) return;
+        SizeRow *rows = NULL;
+        size_t nrows = 0, cap_rows = 0, nnames = 0;
+        uint8_t *names = NULL;
+        uint32_t ver = 0, strsz = 0;
+        int used = 0;
+        for (int i = 0; i < np; i++) {
+            size_t n = 0;
+            uint8_t *b = GetFileAttributesA(paths[i]) != INVALID_FILE_ATTRIBUTES ? unzs_file(paths[i], &n) : NULL;
+            uint32_t h[4];
+            if (b && n >= 22 && !memcmp(b, "RESTBL", 6)) memcpy(h, b + 6, sizeof h);
+            if (!b || n < 22 || memcmp(b, "RESTBL", 6) || (strsz && h[1] != strsz) || 22 + 8ull * h[2] + (uint64_t)(h[1] + 4) * h[3] > n) { free(b); continue; }
+            ver = h[0], strsz = h[1], used++;
+            if (nrows + h[2] > cap_rows) rows = (SizeRow *)realloc(rows, sizeof *rows * (cap_rows = (nrows + h[2]) * 2));
+            memcpy(rows + nrows, b + 22, 8ull * h[2]), nrows += h[2];
+            const uint8_t *list = b + 22 + 8ull * h[2];
+            for (uint32_t k = 0; k < h[3]; k++) {   /* (the names it keeps whole: the largest figure each) */
+                const uint8_t *e = list + (size_t)(strsz + 4) * k;
+                size_t j = 0;
+                while (j < nnames && memcmp(names + (size_t)(strsz + 4) * j, e, strsz)) j++;
+                if (j == nnames) names = (uint8_t *)realloc(names, (size_t)(strsz + 4) * ++nnames), memcpy(names + (size_t)(strsz + 4) * j, e, strsz + 4);
+                uint32_t a, c;
+                memcpy(&a, names + (size_t)(strsz + 4) * j + strsz, 4), memcpy(&c, e + strsz, 4);
+                if (c > a) memcpy(names + (size_t)(strsz + 4) * j + strsz, &c, 4);
+            }
+            free(b);
+        }
+        qsort(rows, nrows, sizeof *rows, size_row_cmp);
+        size_t kept = 0;
+        for (size_t i = 0; i < nrows; i++) if (!kept || rows[kept - 1].crc != rows[i].crc) rows[kept++] = rows[i];
+        const size_t body = 22 + 8 * kept + (size_t)(strsz + 4) * nnames, blocks = (body + (128u << 10) - 1) / (128u << 10);
+        uint8_t *out = used ? (uint8_t *)malloc(9 + 3 * blocks + body) : NULL;
+        if (out) {   /* (a zstd frame of raw blocks: host/prompts.c) */
+            uint8_t *d = out + 9 + 3 * blocks;   /* (the table first, then moved into its blocks) */
+            uint32_t h[4] = {ver, strsz, (uint32_t)kept, (uint32_t)nnames};
+            memcpy(d, "RESTBL", 6), memcpy(d + 6, h, sizeof h), memcpy(d + 22, rows, 8 * kept);
+            if (nnames) memcpy(d + 22 + 8 * kept, names, (size_t)(strsz + 4) * nnames);
+            uint8_t *tmp = (uint8_t *)malloc(body);
+            if (tmp) {
+                memcpy(tmp, d, body);
+                size_t o = 0, at = 0;
+                out[o++] = 0x28, out[o++] = 0xb5, out[o++] = 0x2f, out[o++] = 0xfd, out[o++] = 0xa0;
+                for (int k = 0; k < 4; k++) out[o++] = (uint8_t)(body >> (8 * k));
+                while (at < body) {
+                    const size_t part = body - at > (128u << 10) ? (128u << 10) : body - at;
+                    const uint32_t bh = (uint32_t)(at + part >= body) | (uint32_t)(part << 3);
+                    out[o++] = (uint8_t)bh, out[o++] = (uint8_t)(bh >> 8), out[o++] = (uint8_t)(bh >> 16);
+                    memcpy(out + o, tmp + at, part), o += part, at += part;
+                }
+                free(tmp);
+                char dir[MAX_PATH], path[MAX_PATH];
+                snprintf(dir, sizeof dir, "%smods_sizes", game);
+                CreateDirectoryA(dir, NULL);
+                snprintf(path, sizeof path, "%s\\%s", dir, name);
+                HANDLE f = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+                DWORD put_n = 0;
+                const int ok = f != INVALID_HANDLE_VALUE && WriteFile(f, out, (DWORD)o, &put_n, NULL) && put_n == o;
+                if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+                if (ok) {
+                    put(key, path, o, 0);
+                    hos_log("mods: %d mod(s) carry a size table: the one served is made from %d tables, every entry at its largest (%zu entries)",
+                            from_mods, used, kept);
+                }
+            }
+        }
+        free(out), free(rows), free(names);
+        return;
+    }
+}
+
 /* hos_main.c, once the image is loaded (image_path: not used; exefs patches are applied when the game is built) */
 void hos_mods_init(const char *image_path) {
     void hos_mod_cheats_ready(void);
@@ -423,6 +541,7 @@ void hos_mods_init(const char *image_path) {
     timeless_scan();
     all_text_scan();
     mods_scan();
+    merge_size_tables();
     code_patches_gone();
     hos_mod_cheats_ready();   /* (mod_cheats.c: every mod's cheat file is read) */
 }
