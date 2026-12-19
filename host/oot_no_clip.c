@@ -4,7 +4,11 @@
    contact each step and decides whether it pushes back (bit 0x40 of the contact's cache, +0x30, says it does not), then tells it to
    the bodies' controllers: his slows down against a wall told as solid. hos_oot_no_clip_contact (nx2/oot_patches.py patch_no_clip),
    asked first, sets the bit and has the rest left out for a contact of his with a surface that stands up: a wall's, a door's, a block's, the red ice's, a chest's, the barrier's. His controller has three bodies (the main one, a
-   slimmer and heavier WeightBody inside it, and the climbing one): all of them pass. Floors, slopes and ceilings stay. A solid thing he
+   slimmer and heavier WeightBody inside it, and the climbing one): all of them pass. Floors, slopes and ceilings stay. A cave's
+   walls lean: what is too steep for him to stand on (50 degrees, his controller's own limit) is a wall while he walks into it, and
+   solid when he comes down it or lands on it; one that curves in over his head is a wall too, but not from below (a jump, Moon
+   Jump). What only reaches his shins is a step, solid, or he would walk into the stairs; a floor above them or a ceiling below his
+   chest has him inside it and lets go. A solid thing he
    walked into would push him up or down once he is deeper in it than its side is away: its contacts stay off while he is in it.
    What hurts him for being there has an attack area beside its body: the barrier's and the falling icicles' are switched off
    (f_8017b800, as the game's own OneShotSensorHitAtSensorOff does) while the row is on, and those back on after it.
@@ -15,6 +19,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "oot_body.h"
@@ -26,16 +31,22 @@ uint64_t hos_oot_gameplay_view(Ctx *c);         /* host/hos_main.c */
 int64_t hos_now_ns(void);
 
 #define CONTROLLER_VTABLE 0x84c54f10ULL
+#define CHANGE_POSITION 0x806d2530ULL /* (the controller's +0xe8: x1 the place, 4 floats; OneShotPhysicsCctChangePosition's) */
 #define SET_SPEED 0x80149940ULL      /* (the controller's +0x138: x1 the speed, 3 floats) */
 #define ATTACK_BODY 0x80236670ULL    /* (x0 an actor's hit component, x1 a kind of its areas: that area's body) */
 #define ATTACK_SWITCH 0x8017b800ULL  /* (x0 a body, x1 0 off, 1 on; off reads bit 0x40 of its +0x70) */
 #define WALL_STANDS 0.35f            /* (the contact's way up or down at most: about 70 degrees and steeper) */
+#define WALL_LEANS 0.64f             /* (steeper than 50 degrees: Player.phive__CharacterControllerParam's LimitAngleDeg) */
+#define CEILING_FLAT 0.98f           /* (a ceiling within about 11 degrees of level is never a wall) */
+#define STEP_HEIGHT 0.40f            /* (metres over his feet: Player_cct_step's HeightStep is 0.45, the child's 0.35) */
+#define CHEST_HEIGHT 0.70f
+#define RISING 0.5f                  /* (metres a second) */
 #define INSIDE_DEPTH (-0.25f)
 #define INSIDE_NS 150000000LL
 
 #define LINK_BODIES 6
 static uint64_t link_bodies[LINK_BODIES];   /* (his controller's bodies while No Clip is on, else 0: read by the physics' threads) */
-static int told, told_floors;   /* (the contacts still to be told in the log since it was switched on: those passed, those left) */
+static int told, told_floors;   /* (the contacts still to be told in the log, HOS_NO_CLIP_TRACE: those passed, those left) */
 
 /* Link's controller, as OneShotPhysicsCctChangePosition finds it */
 static uint64_t link_controller(Ctx *c, uint64_t components) {
@@ -47,6 +58,28 @@ static uint64_t link_controller(Ctx *c, uint64_t components) {
     }
     return plausible(at, 0x30) && recomp_load64(c, at) == CONTROLLER_VTABLE ? at : 0;
 }
+
+/* the way the left stick points as the camera sees it (x and z, 1 at most): 0 while it rests */
+static int stick_way(Ctx *c, uint64_t input, float *x, float *z) {
+    const float right = (int16_t)input / 32767.0f, ahead = (int16_t)(input >> 16) / 32767.0f;
+    float rx = 1, rz = 0;
+    *x = *z = 0;
+    if (hypotf(right, ahead) <= 0.15f) return 0;
+    const uint64_t view = hos_oot_gameplay_view(c);
+    if (view && recomp_load64(c, view) == 0x84c18a88ULL) {
+        const float vx = ld_f(c, view + 8), vz = ld_f(c, view + 16), length = hypotf(vx, vz);
+        if (length > 0.01f) rx = vx / length, rz = vz / length;
+    }
+    *x = rx * right + rz * ahead, *z = rz * right - rx * ahead;
+    return 1;
+}
+/* the same for the physics' threads, both in one word; 0 at rest */
+static uint64_t walk_way;
+typedef union { uint64_t u; float f[2]; } Way;
+/* the last wall he was let through: the way it pushes (as walk_way), and when */
+static uint64_t wall_way;
+static int64_t wall_ns;
+static int64_t floor_ns;   /* (the last floor under his feet that stayed) */
 
 /* his controller's bodies (its +0x58: +0x10 how many, +0x18 the list); on 0: none of them */
 static void link_bodies_set(Ctx *c, uint64_t controller, int on) {
@@ -84,7 +117,8 @@ static uint32_t layer_of(Ctx *c, uint64_t body) {
     const uint64_t info = plausible(body, 0x158) ? recomp_load64(c, body + 0x150) : 0;
     return plausible(info, 0x10) ? recomp_load32(c, info + 8) & 0x3f : 0xff;
 }
-/* f_8023fd40's start, on the physics' threads (1: he passes, the game is not to look at it): contact (+0x30 how far apart each of its points, +0x58 how many, +0x60 the way it
+/* f_8023fd40's start, on the physics' threads (1: he passes, the game is not to look at it): contact (+0x40 its first point, 3 doubles, the
+   others from it 4 floats each from +0; +0x30 how far apart each of its points, +0x58 how many, +0x60 the way it
    pushes, +0xa0 its cache, +0xa8 and +0xac which part of a's and b's shape), a and b the two bodies' (+0: Havok's, its +0xb8 the
    game's) */
 int hos_oot_no_clip_contact(Ctx *c, uint64_t contact, uint64_t a, uint64_t b) {
@@ -103,12 +137,43 @@ int hos_oot_no_clip_contact(Ctx *c, uint64_t contact, uint64_t a, uint64_t b) {
     for (uint32_t i = 0; i < points; i++) depth = fminf(depth, ld_f(c, contact + 0x30 + 4ULL * i));
     const uint64_t other = his_a ? bb : ba;
     const uint32_t part = recomp_load32(c, contact + (his_a ? 0xac : 0xa8));
-    const int wall = fabsf(y) < WALL_STANDS;
-    const int off = wall ? (passing_look(other, part, hos_now_ns(), 1), 1) : depth < INSIDE_DEPTH && passing_look(other, part, hos_now_ns(), 0);
+    /* how high over his feet its points are (his body's place: +0x8c, +0x9c, +0xac), and how fast he rises */
+    const uint64_t mine = his_a ? ba : bb;
+    union { uint64_t u; double d; } first = {.u = recomp_load64(c, contact + 0x48)};
+    const float at = (float)(first.d - ld_f(c, mine + 0x9c)), rising = ld_f(c, mine + 0xe4);
+    float low = at, top = at;
+    for (uint32_t i = 1; i < points; i++) {
+        const float h = at + ld_f(c, contact + 16ULL * (i - 1) + 4);
+        low = fminf(low, h), top = fmaxf(top, h);
+    }
+    const int64_t now = hos_now_ns();
+    /* (the heights count once a level floor was where his feet should be: were his place another, floors would let go) */
+    static int feet;
+    if (y > 0.95f && fabsf(depth) < 0.06f && fabsf(low) < 0.15f && !__atomic_exchange_n(&feet, 1, __ATOMIC_RELAXED))
+        hos_log("cheats: No Clip: his feet found, the floor %.2f m from them", low);
+    const int placed = __atomic_load_n(&feet, __ATOMIC_RELAXED);
+    /* (a step for his main body alone: the slim one touches a wall at his shins. And not the foot of a wall he is passing) */
+    const Way last = {.u = __atomic_load_n(&wall_way, __ATOMIC_RELAXED)};
+    const int foot = now - __atomic_load_n(&wall_ns, __ATOMIC_RELAXED) < INSIDE_NS && last.f[0] * x + last.f[1] * z > 0.7f * hypotf(x, z);
+    const int step = placed && (his_a ? his_a : his_b) == 1 && y > -WALL_STANDS && top < STEP_HEIGHT && !(foot && fabsf(y) < WALL_STANDS);
+    int wall = !step && fabsf(y) < WALL_STANDS;
+    if (!step && !wall && (y > 0 ? y < WALL_LEANS : y > -CEILING_FLAT && rising < RISING)) {
+        const Way way = {.u = __atomic_load_n(&walk_way, __ATOMIC_RELAXED)};
+        wall = way.f[0] * x + way.f[1] * z < -0.2f * hypotf(x, z) || passing_look(other, part, now, 0);
+    }
+    const int within = placed && (y >= WALL_LEANS ? low > STEP_HEIGHT : y <= -WALL_LEANS && low < CHEST_HEIGHT);
+    const int off = wall ? (passing_look(other, part, now, 1), 1) : within || (!step && depth < INSIDE_DEPTH && passing_look(other, part, now, 0));
+    if (wall && depth < 0.05f) {
+        const float flat = hypotf(x, z);
+        const Way to = {.f = {x / flat, z / flat}};
+        __atomic_store_n(&wall_way, to.u, __ATOMIC_RELAXED);
+        __atomic_store_n(&wall_ns, now, __ATOMIC_RELAXED);
+    }
+    if (!off && y >= WALL_LEANS && low < STEP_HEIGHT && depth < 0.05f) __atomic_store_n(&floor_ns, now, __ATOMIC_RELAXED);
     int *const left = off ? &told : &told_floors;   /* (a flat floor he stands on says nothing) */
     if ((off || y < 0.95f || depth < -0.05f) && __atomic_load_n(left, __ATOMIC_RELAXED) > 0 && __atomic_fetch_sub(left, 1, __ATOMIC_RELAXED) > 0)
-        hos_log("cheats: No Clip: his body %d: pushes %.2f %.2f %.2f, %.3f m apart, layer %u: %s", his_a ? his_a : his_b, x, y, z, depth, layer_of(c, other),
-                !off ? "left" : wall ? "a wall: off" : "inside: off");
+        hos_log("cheats: No Clip: his body %d%s: pushes %.2f %.2f %.2f, %.3f m apart, %.2f to %.2f m up, layer %u: %s", his_a ? his_a : his_b, his_a ? "" : "b", x, y, z, depth, low, top, layer_of(c, other),
+                !off ? step ? "a step" : "left" : wall ? "a wall: off" : "inside: off");
     if (off) recomp_store64(c, cache + 0x30, recomp_load64(c, cache + 0x30) | 0x40);
     return off;
 }
@@ -166,6 +231,67 @@ static void areas_back(Ctx *c) {   /* (those switched off here, where they still
     n_areas = 0;
 }
 
+/* the controller's next speed, after the game's own for this update */
+static void set_speed(Ctx *c, uint64_t controller, const float v[3]) {
+    const uint64_t sp = (c->x[31] - 64) & ~15ULL;
+    for (int i = 0; i < 3; i++) {
+        union { float f; uint32_t u; } bits = {.f = v[i]};
+        recomp_store32_sp(c, sp + 4ULL * i, bits.u);
+    }
+    Ctx call = *c;
+    call.x[31] = sp;
+    oot_call(&call, SET_SPEED, controller, sp, 0, 0);
+}
+
+/* ---- walking through a wall. With its contacts off as well the game puts him back out of one once he is about 20 cm in (his slim
+   body reaches it). So from the push into a wall he is carried at his running speed through the controller's own change of
+   position, from a place kept here: being put back does not undo it. In a thick wall there is nothing to touch and often no
+   floor: he goes on, level, until he stands on a floor with no wall about him, the stick is let go, or ALONE_NS have passed */
+#define THROUGH 5.0f         /* (metres a second) */
+#define ALONE_NS 2500000000LL
+static void walk_through(Ctx *c, uint64_t controller, float x, float z, int64_t now) {
+    static float tx, ty, tz;
+    static int64_t last, told_at;
+    static int carried;
+    const Way wall = {.u = __atomic_load_n(&wall_way, __ATOMIC_RELAXED)};
+    const float push = hypotf(x, z), into = -(wall.f[0] * x + wall.f[1] * z);
+    const int64_t alone = now - __atomic_load_n(&wall_ns, __ATOMIC_RELAXED);
+    const int floor = now - __atomic_load_n(&floor_ns, __ATOMIC_RELAXED) < 60000000LL;
+    const uint64_t body = controller ? recomp_load64(c, controller + 0x20) : 0;
+    const int can = push >= 0.3f && plausible(body, 0xf0) && recomp_load64(c, CONTROLLER_VTABLE + 0xe8) == CHANGE_POSITION;
+    const float dt = last && now > last ? fminf((float)(now - last) * 1e-9f, 0.05f) : 0.0f;
+    last = now;
+    if (carried && (!can || alone > ALONE_NS || (floor && alone > INSIDE_NS))) {
+        hos_log("cheats: No Clip: let go: %s", !can ? "the stick" : floor ? "through" : "no wall and no floor");
+        carried = 0;
+    }
+    if (!can) return;
+    const float bx = ld_f(c, body + 0x8c), by = ld_f(c, body + 0x9c), bz = ld_f(c, body + 0xac);
+    if (!carried) {
+        if (alone > 50000000LL || into < 0.5f * push) return;   /* (pushed into it, within 60 degrees of straight) */
+        carried = 1, tx = bx, ty = by, tz = bz, told_at = 0;
+    }
+    const float off = hypotf(bx - tx, bz - tz);
+    if (off > 3.0f) { carried = 0; return; }   /* (a warp, a door's event) */
+    if (floor || by > ty || (hos_jump_input() >> 32 & 1)) ty = by;
+    if (now - told_at > 1000000000LL) {
+        hos_log("cheats: No Clip: carried: put back %.2f m, %.2f m lower, the last wall %.2f s ago, %s", off, ty - by, (float)alone * 1e-9f,
+                floor ? "on a floor" : "no floor");
+        told_at = now;
+    }
+    const float step = THROUGH * fminf(push, 1.0f) * dt;
+    tx += x / push * step, tz += z / push * step;
+    const float place[4] = {tx, ty, tz, 0};
+    const uint64_t sp = (c->x[31] - 64) & ~15ULL;
+    for (int i = 0; i < 4; i++) {
+        union { float f; uint32_t u; } bits = {.f = place[i]};
+        recomp_store32_sp(c, sp + 4ULL * i, bits.u);
+    }
+    Ctx call = *c;
+    call.x[31] = sp;
+    oot_call(&call, CHANGE_POSITION, controller, sp, 0, 0);
+}
+
 /* ---- Moon Jump */
 #define RISE 5.0f            /* (metres a second) */
 #define STEER 6.0f
@@ -183,26 +309,14 @@ static void moon_jump(Ctx *c, uint64_t controller, int event, int64_t now) {
     if (!plausible(body, 0xf0) || set != SET_SPEED) return;
     float v[3];
     for (int i = 0; i < 3; i++) v[i] = ld_f(c, body + 0xe0 + 4ULL * i);
-    const float blend = 1.0f - expf(-10.0f * dt), right = (int16_t)input / 32767.0f, ahead = (int16_t)(input >> 16) / 32767.0f;
+    const float blend = 1.0f - expf(-10.0f * dt);
+    float wx, wz;
     v[1] += (RISE - v[1]) * blend;
-    if (hypotf(right, ahead) > 0.15f) {   /* (the stick's way as the camera sees it) */
-        const uint64_t view = hos_oot_gameplay_view(c);
-        float rx = 1, rz = 0;
-        if (view && recomp_load64(c, view) == 0x84c18a88ULL) {
-            const float vx = ld_f(c, view + 8), vz = ld_f(c, view + 16), length = hypotf(vx, vz);
-            if (length > 0.01f) rx = vx / length, rz = vz / length;
-        }
-        v[0] += ((rx * right + rz * ahead) * STEER - v[0]) * blend * 0.5f;
-        v[2] += ((rz * right - rx * ahead) * STEER - v[2]) * blend * 0.5f;
+    if (stick_way(c, input, &wx, &wz)) {
+        v[0] += (wx * STEER - v[0]) * blend * 0.5f;
+        v[2] += (wz * STEER - v[2]) * blend * 0.5f;
     }
-    const uint64_t sp = (c->x[31] - 64) & ~15ULL;
-    for (int i = 0; i < 3; i++) {
-        union { float f; uint32_t u; } bits = {.f = v[i]};
-        recomp_store32_sp(c, sp + 4ULL * i, bits.u);
-    }
-    Ctx call = *c;
-    call.x[31] = sp;
-    oot_call(&call, SET_SPEED, controller, sp, 0, 0);
+    set_speed(c, controller, v);
 }
 
 /* Link's update (host/hos_main.c), the game's thread; event: 1 while an event plays */
@@ -212,13 +326,21 @@ void hos_oot_no_clip_update(Ctx *c, uint64_t components, int event) {
     const int64_t now = hos_now_ns();
     const int on = rx_option(HOS_OPT_NO_CLIP, 0) > 0;
     const uint64_t controller = on || rx_option(HOS_OPT_MOON_JUMP, 0) > 0 ? link_controller(c, components) : 0;
-    if (on && !was) __atomic_store_n(&told, 40, __ATOMIC_RELAXED), __atomic_store_n(&told_floors, 40, __ATOMIC_RELAXED);
+    static int64_t told_next;   /* (HOS_NO_CLIP_TRACE: the contacts in the log, 6 of each kind every half second) */
+    static int trace = -1;
+    if (trace < 0) trace = getenv("HOS_NO_CLIP_TRACE") != NULL;
+    if (trace && on && now > told_next)
+        told_next = now + 500000000LL, __atomic_store_n(&told, 6, __ATOMIC_RELAXED), __atomic_store_n(&told_floors, 6, __ATOMIC_RELAXED);
     link_bodies_set(c, controller, on);
+    Way way = {0};
+    if (on && !event) stick_way(c, hos_jump_input(), &way.f[0], &way.f[1]);
+    __atomic_store_n(&walk_way, way.u, __ATOMIC_RELAXED);
     if (on != was) hos_log("cheats: No Clip %s", on ? "on" : "off");
     if (on) {
         if (!was || now - found_at > 250000000LL) areas_find(c), found_at = now;
         areas_off(c);
     } else if (was) areas_back(c);
     was = on;
+    if (on && !event) walk_through(c, controller, way.f[0], way.f[1], now);
     moon_jump(c, controller, event, now);
 }
