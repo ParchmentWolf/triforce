@@ -952,7 +952,8 @@ class OotOptionsScreenTests(unittest.TestCase):
 MENU_TICK = ("\nvoid oot_menu_screen_tick(unsigned long long screen_class) { (void)screen_class; }\n"
              # ((Triforce) host/radial_menu_game.c: the radial menus' pause page focus and the HUD's D-pad icons: none here)
              "void hos_radial_menu_focus(uint64_t screen, uint64_t pane) { (void)screen, (void)pane; }\n"
-             "void hos_radial_screen_tick(Ctx *c, uint64_t screen) { (void)c, (void)screen; }\n")
+             "void hos_radial_screen_tick(Ctx *c, uint64_t screen) { (void)c, (void)screen; }\n"
+             "void hos_oot_timeless_menu(Ctx *c) { (void)c; }\n")
 # ((Triforce, 11-19) host/hos_bench.h's two calls oot_menu.c makes, benchmark mode off: the menus as a player has them)
 HOS_BENCH_H = """#pragma once
 #include <stdint.h>
