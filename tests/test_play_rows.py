@@ -566,6 +566,14 @@ class PlayRowsTest(unittest.TestCase):
         self.assertIn("if (id == HOS_OPT_LEAVE_MENUS) return menu_take_leave();", (ROOT / "gpu/vk/vk_replay.cpp").read_text(encoding="utf-8"))
         self.assertIn("    leave_menus(hos_now_ns());", (ROOT / "host/nn_hid.c").read_text(encoding="utf-8"))
 
+    def test_lent_animations_sizes_kept(self):
+        """A mod's own size table is served merged with ours: without timeless' figures the game crashes loading Link"""
+        mods = (ROOT / "host/mods.c").read_text(encoding="utf-8")
+        merge = mods[mods.index("static void merge_size_tables(void) {"):mods.index("void hos_mods_init(")]
+        self.assertIn('"timeless"', merge[merge.index("ours[] = {"):merge.index("};")])
+        start = mods[mods.index("void hos_mods_init("):]
+        self.assertLess(start.index("    mods_scan();"), start.index("    merge_size_tables();"))
+
     def test_misc_cheats_off(self):
         """No Clip and Moon Jump are Off by default, and with them off nothing of Link's is touched (host/oot_no_clip.c)"""
         host = (ROOT / "host/oot_no_clip.c").read_text(encoding="utf-8")
