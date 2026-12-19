@@ -149,6 +149,20 @@ static const SlotDef kSlots[RADIAL_MENU_ITEM_SLOTS] = {
      0, 1},
     {ONE("MagicBean"), {{{"Armor_Adult_HeavyBoot"}}, {{"Armor_Adult_HoverBoot"}}}, 0},   // (the beans a child's alone)
 };
+namespace mkwvk { int menu_timeless_equipment(); }   // (vk_menu.cpp)
+// ((Triforce) with Cheats' Timeless Equipment on, the slots whose items are one age's alone hold both ages'
+#define BOTH(...) {{__VA_ARGS__}, {__VA_ARGS__}, 0, 0}
+static const struct { int slot; SlotDef def; } kTimelessSlots[] = {
+    {3, BOTH({{"DekuStick"}}, {{"Boomerang"}}, {{"Hammer"}}, {{"Longshot", "Hookshot"}})},
+    {15, BOTH({{"MagicBean"}}, {{"Armor_Adult_HeavyBoot"}}, {{"Armor_Adult_HoverBoot"}})},
+};
+#undef BOTH
+static const SlotDef &slot_def(int slot) {
+    if (mkwvk::menu_timeless_equipment())
+        for (const auto &t : kTimelessSlots)
+            if (t.slot == slot) return t.def;
+    return kSlots[slot];
+}
 static std::atomic<int> g_mem[RADIAL_MENU_ITEM_SLOTS];   // each slot's variant chosen last (its index in its list)
 
 // A bottle's contents (its BottleItem enum's values), their icons and names
@@ -277,7 +291,7 @@ static int count_of(const char *value, int *max) {
 
 // The item slot now: its variants owned (their indices in the list, *n of them) and the one in use (an index of those)
 static const Var *slot_vars(int slot, int *count) {
-    const Var *vars = radial_menu_child() ? kSlots[slot].child : kSlots[slot].adult;
+    const Var *vars = radial_menu_child() ? slot_def(slot).child : slot_def(slot).adult;
     *count = 0;
     while (*count < 4 && vars[*count].alt[0]) (*count)++;
     return vars;
@@ -293,6 +307,9 @@ static int slot_current(int slot, const Var *vars, int count, int owned_idx[4], 
         if (owned_idx[k] == want) return k;
     return 0;
 }
+
+// ((Triforce) a gear made for these ages worn now: by Link's age, or any with Cheats' Timeless Equipment on (vk_menu.cpp))
+static bool wearable_now(bool child, bool adult) { return mkwvk::menu_timeless_equipment() || (radial_menu_child() ? child : adult); }
 
 int radial_menu_slots(int kind) { return kind == RADIAL_MENU_GEAR ? RADIAL_MENU_GEAR_SLOTS : RADIAL_MENU_ITEM_SLOTS; }
 
@@ -319,7 +336,7 @@ static const char *gear_slot_owned(int slot, int *wearable) {
     for (int i = 0; i < 3 && kGearSlots[slot].alt[i]; i++) {
         snprintf(key, sizeof key, "IsGet.%s", kGearSlots[slot].alt[i]);
         if (!flag(key)) continue;
-        *wearable = radial_menu_child() ? kGearSlots[slot].child : kGearSlots[slot].adult;
+        *wearable = wearable_now(kGearSlots[slot].child, kGearSlots[slot].adult);
         return kGearSlots[slot].alt[i];
     }
     return NULL;
@@ -361,8 +378,8 @@ int radial_menu_slot(int kind, int slot, RadialMenuSlot *out) {
     const char *value = variant(&vars[owned_idx[cur]], &icon, &label);
     out->label = item_name_text(icon, label);   // (an item's icon is named as the item is)
     out->count = count_of(value, &out->max);   // (the arrows share one count, the bow's)
-    icon_file(&out->now, owned_idx[cur] == 0 || !kSlots[slot].arrows ? icon : kArrowIcon[owned_idx[cur] & 3]);
-    if (kSlots[slot].arrows && !radial_menu_child()) {   // the bow, its arrows under it, the one in use framed
+    icon_file(&out->now, owned_idx[cur] == 0 || !slot_def(slot).arrows ? icon : kArrowIcon[owned_idx[cur] & 3]);
+    if (slot_def(slot).arrows && !radial_menu_child()) {   // the bow, its arrows under it, the one in use framed
         icon_file(&out->main, "Weapon_Range_Bow");
         for (int k = 0; k < n_owned; k++) {
             icon_file(&out->mini[out->minis], kArrowIcon[owned_idx[k] & 3]);
@@ -474,7 +491,7 @@ const Gear *gear_usable(int stored) {
     const Item *it = item_of(g->name);   // (a mask: the one held, OWN_HELD)
     const char *icon, *label;
     if (it ? !owned(it, &icon, &label) : !flag((std::string("IsGet.") + g->name).c_str())) return nullptr;
-    return (radial_menu_child() ? g->child : g->adult) ? g : nullptr;
+    return wearable_now(g->child, g->adult) ? g : nullptr;
 }
 }   // namespace
 
@@ -501,9 +518,12 @@ const char *var_key(const char *value) {
 }
 // (a variant of Link's age now has the value)
 bool in_age(const char *value) {
+    if (mkwvk::menu_timeless_equipment())   // ((Triforce) the other age's bow or slingshot draws his own: host/radial_menu_game.c)
+        for (const char *v : {"SlingShot", "Bow", "FireArrow", "IceArrow", "LightArrow"})
+            if (!strcmp(v, value)) return true;
     const bool child = radial_menu_child() != 0;
     for (int slot = 0; slot < RADIAL_MENU_ITEM_SLOTS; slot++) {
-        const Var *vars = child ? kSlots[slot].child : kSlots[slot].adult;
+        const Var *vars = child ? slot_def(slot).child : slot_def(slot).adult;
         for (int v = 0; v < 4 && vars[v].alt[0]; v++)
             for (int k = 0; k < ALTS && vars[v].alt[k]; k++)
                 if (!strcmp(vars[v].alt[k], value)) return true;
@@ -646,7 +666,7 @@ int dpad_item(int dir, const char **value, const char **icon, const char **label
             const Var *vars = (pass == 0) == child ? kSlots[slot].child : kSlots[slot].adult;
             for (int v = 0; v < 4 && vars[v].alt[0]; v++) {
                 if (k != vars[v].alt[0]) continue;
-                if (const char *owned_value = variant(&vars[v], icon, label)) return *value = owned_value, pass == 0 ? 1 : 2;
+                if (const char *owned_value = variant(&vars[v], icon, label)) return *value = owned_value, pass == 0 || in_age(owned_value) ? 1 : 2;
                 if (pass == 0 && bag_held(k))
                     if (const Item *it = item_of(vars[v].alt[0])) return *value = it->value, *icon = it->name, *label = it->label, 1;
                 if (!any) any = item_of(vars[v].alt[0]);
@@ -809,7 +829,7 @@ bool boots_worn() {
 // (the cell's gear owned, its icon; *wearable at Link's age; NULL none owned)
 const char *n64_gear_owned(int cell, int *wearable) {
     const N64Gear &g = kN64Gear[cell];
-    *wearable = radial_menu_child() ? g.child : g.adult;
+    *wearable = wearable_now(g.child, g.adult);
     for (int i = 0; i < 3 && g.alt[i]; i++)
         if (g.always || flag((std::string("IsGet.") + g.alt[i]).c_str())) return g.alt[i];
     return nullptr;
@@ -819,8 +839,8 @@ bool n64_gear_worn(int cell) {
     const N64Gear &g = kN64Gear[cell];
     if (cell == kN64Agony) return agony_on();
     if (cell == 9) return !n64_gear_worn(10) && !n64_gear_worn(11);   // (the Kokiri Boots: neither other pair on)
-    if (cell == 6 && radial_menu_child())
-        return true;   // (the child's tunic, his alone)
+    if (cell == 6 && radial_menu_child())   // (the child's tunic: his alone, or with Timeless Equipment neither other on)
+        return !mkwvk::menu_timeless_equipment() || (!n64_gear_worn(7) && !n64_gear_worn(8));
     char key[48], now[64] = "";
     snprintf(key, sizeof key, "PlayerStatus.%s", g.member);
     const OotDataMem m = mem();
@@ -871,6 +891,8 @@ static int n64_upgrade(int i, RadialMenuTex *out, const char **label) {
     case 1: got = first_got(kUpBomb); break;
     case 2:
         got = child ? first_got(kUpChildStr) : first_got(kUpAdultStr);
+        if (child && mkwvk::menu_timeless_equipment())   // ((Triforce) the gauntlets his too)
+            if (const char *adult = first_got(kUpAdultStr)) got = adult;
         if (!got && !child && (got = first_got(kUpChildStr))) gray = 1;
         break;
     case 3: got = first_got(kUpScale); break;
@@ -992,7 +1014,7 @@ static const char *n64_gear_equip(int cell) {
             if (n64_gear_worn(b)) return n64_gear_owned(b, &wearable);
         return nullptr;
     }
-    if (cell == 6 && radial_menu_child()) return nullptr;   // (the child's tunic: nothing to change)
+    if (cell == 6 && radial_menu_child() && !mkwvk::menu_timeless_equipment()) return nullptr;   // (the child's tunic: nothing to change)
     return name;   // (boots worn: taken off, as the game's page does)
 }
 

@@ -61,7 +61,7 @@
          200-348 a pouch, 999 the age, 1000 + i a teleport, OOT_CHEAT_ITEM_ACTION + an item's edit. A replay takes the live ones no more and gives
          these at their frame
      {"f":F,"cmd":"option","id":I,"v":V}
-         a Debug tools row the host reads (MOVIE_OPTION_IDS: heart protection, flight, the free camera, Link's speed,
+         a cheat's or Debug tools row the host reads (MOVIE_OPTION_IDS: Health, flight, the free camera, Link's speed,
          damage taken) as it was from frame F: each at frame 0, then at each change. A replay answers rx_option with these
      {"f":F,"cmd":"anchor","n":N,"gap":G}
          Link's first update after G frames without one (a load: a teleport, a door, the age), the N-th since the start,

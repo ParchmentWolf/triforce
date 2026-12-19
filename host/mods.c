@@ -24,6 +24,7 @@
 #include <ctype.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "../gpu/vk/vk_api.h"     /* ((Triforce) HOS_OPT_TIMELESS */
 
 typedef struct { char *key; char *host; uint64_t size; int is_dir, logged; volatile uint64_t need; } Entry;   /* key: romfs path, lower case, '/'; need: hos_mods_table_size's */
 static Entry *table;
@@ -378,12 +379,48 @@ static void add_anims_scan(void) {
     if (GetFileAttributesA(root) != INVALID_FILE_ATTRIBUTES) hos_log("mods: added animations: %d RomFS files", index_romfs(root, "", 0));
 }
 
+/* ((Triforce) timeless/romfs: the animations each Link lacks, lent by the other (scripts/add_anims/lend_anims.py), for Cheats'
+   Timeless Equipment. The game reads Link's pack when it loads him at an age, and the pack names his animation files: it is the
+   one that names the lent ones too only if the row is on then. With it off the game's own (or add_anims') is given, as on the
+   console. A lent file itself is asked for by that pack alone. The size table with their room is the one always served: it is
+   read once, at the start */
+static char timeless_root[MAX_PATH];
+static void timeless_scan(void) {
+    char root[MAX_PATH], sys[MAX_PATH + 16];
+    hos_game_path_a(root, sizeof root);
+    char *slash = (char *)last_sep(root);
+    if (!slash) return;
+    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "timeless\\romfs");
+    if (GetFileAttributesA(root) == INVALID_FILE_ATTRIBUTES) return;
+    snprintf(timeless_root, sizeof timeless_root, "%s", root);
+    snprintf(sys, sizeof sys, "%s\\System", root);
+    index_romfs(sys, "system", 0);
+}
+static int timeless_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
+    int rx_option(int id, int otherwise);
+    int hos_ini_option(const char *name, int otherwise);
+    if (!timeless_root[0]) return 0;
+    if (!strncmp(key, "model/triforce_lent_", 20) || !strncmp(key, "animationevent/animation/triforce_lent_", 39)) {
+        snprintf(out, cap, "%s\\%s", timeless_root, rel);
+        return 1;
+    }
+    const int child = !strcmp(key, "pack/actor/player_child.pack.zs");
+    if (!child && strcmp(key, "pack/actor/player_adult.pack.zs")) return 0;
+    if (e && !strstr(e->host, "add_anims")) return 0;   /* (a mod's own Link) */
+    const int on = rx_option(HOS_OPT_TIMELESS, hos_ini_option("timeless_equipment", 0)) > 0;
+    hos_log("mods: Link's pack (%s) loaded %s the lent animations", child ? "child" : "adult", on ? "with" : "without");
+    if (!on) return 0;
+    snprintf(out, cap, "%s\\Pack\\Actor\\Player_%s.pack.zs", timeless_root, child ? "Child" : "Adult");
+    return 1;
+}
+
 /* hos_main.c, once the image is loaded (image_path: not used; exefs patches are applied when the game is built) */
 void hos_mods_init(const char *image_path) {
     void hos_mod_cheats_ready(void);
     (void)image_path;
     code_record_load();
     add_anims_scan();
+    timeless_scan();
     all_text_scan();
     mods_scan();
     code_patches_gone();
@@ -398,6 +435,7 @@ int hos_mods_romfs(const char *rel, char *out, size_t cap) {
     int hos_prompts_romfs(const char *key, char *out, size_t cap);   /* prompts.c: the button prompts, where no mod has the file */
     int hos_scenes_romfs(const char *key, char *out, size_t cap);    /* ((Triforce, 11-24) scenes.c: the Foliage and Rain rows' files */
     Entry *e = table_n ? find(key) : NULL;
+    if (timeless_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
     if (!e || e->is_dir) return hos_prompts_romfs(key, out, cap) || hos_scenes_romfs(key, out, cap);
     snprintf(out, cap, "%s", e->host);
     static volatile LONG logged;

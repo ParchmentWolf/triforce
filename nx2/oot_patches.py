@@ -2356,6 +2356,72 @@ SPEED_PLACES = (   # (the function's head, the text in it the call follows, and 
 SPEED_DECL = "extern void hos_oot_cct_speed(Ctx *c, uint64_t controller, int per_second);\n"
 
 
+# ((Triforce) Cheats' Epona Boost row, host/hos_main.c hos_oot_epona_boost) The ridden horse's gears, f_82726df0 (x0 the ride's
+# state, +0x230 the top gear's frames, counted up to 0): asked before it counts them
+BOOST_HEAD = "void f_82726df0(Ctx *__restrict A64_NOESC c) {\n"
+BOOST_HOOK = "    hos_oot_epona_boost(c, c->x[0]);   /* (nx2/oot_patches.py: Cheats' Epona Boost) */\n"
+BOOST_DECL = "extern void hos_oot_epona_boost(Ctx *c, uint64_t ride);\n"
+
+
+def patch_epona_boost(s):
+    """The Epona Boost row's call: (s, 1) when it is in s (made now or before), (s, 0) when its function is not here"""
+    at = _function(s, BOOST_HEAD)
+    if at is None:
+        return s, 0
+    if BOOST_HOOK in s[at[0]:at[1]]:
+        return s, 1
+    place = head_end(s, at[0] + len(BOOST_HEAD))
+    s = s[:place] + BOOST_HOOK + s[place:]
+    if BOOST_DECL not in s:
+        s = s.replace('#include "a64.h"\n', '#include "a64.h"\n' + BOOST_DECL, 1)
+    return s, 1
+
+
+# ((Triforce) Cheats' Timeless Equipment row, host/oot_timeless.c) Where the game asks whether Link is the child before it fills a
+# slot (x20) of what he wears: the answer is no for the tunic, the boots and the gauntlets while the row is on; the bind of a tunic to
+# its wearer, before each bone's place is given to it; the most Link can lift, as his model has it; and whether
+# the boots he wears do anything; the item he is to draw, looked for among those he keeps ready; and, for the Super Tunic row, what his
+# clothes keep off him
+TIMELESS_SLOT = "    if (hos_oot_timeless_slot((uint32_t)c->x[20])) c->x[0] = 0;   /* (nx2/oot_patches.py: Timeless Equipment) */\n"
+TIMELESS_BONE = "    hos_oot_timeless_bone(c);   /* (nx2/oot_patches.py: Timeless Equipment) */\n"
+TIMELESS_LIFT = "    c->x[9]=hos_oot_timeless_lift((uint32_t)c->x[9]);   /* (nx2/oot_patches.py: Timeless Equipment) */\n"
+TIMELESS_BOOTS = "    if (hos_oot_timeless_boots()) c->x[0] = 0;   /* (nx2/oot_patches.py: Timeless Equipment) */\n"
+SUPER_TUNIC = "    hos_oot_super_tunic(c);   /* (nx2/oot_patches.py: Super Tunic) */\n"
+TIMELESS_DRAW = "    c->x[0]=hos_oot_timeless_draw(c, c->x[0], (uint32_t)c->x[24], c->x[21]);   /* (nx2/oot_patches.py: Timeless Equipment) */\n"
+TIMELESS_PLACES = (   # (the function's head, the call, the hook, 1 when it goes before the call)
+    ("void f_82e16c80(Ctx *__restrict A64_NOESC c) {\n", "c->x[30] = 0x82e16d88ULL; f_804d6db0(c);\n", TIMELESS_SLOT, 0),
+    ("void f_81033f20(Ctx *__restrict A64_NOESC c) {\n", "c->x[30] = 0x81034014ULL; f_804d6db0(c);\n", TIMELESS_SLOT, 0),
+    ("void f_82ec2050(Ctx *__restrict A64_NOESC c) {\n", "c->x[30] = 0x82ec215cULL; f_835aeee0(c);\n", TIMELESS_BONE, 1),
+    ("void f_82ea78d0(Ctx *__restrict A64_NOESC c) {\n", "    c->x[9]=recomp_load32(c,c->x[19] + 760);\n", TIMELESS_LIFT, 0),
+    ("void f_804d6eb0(Ctx *__restrict A64_NOESC c) {\n", "c->x[30] = 0x804d6ed8ULL; f_804d6db0(c);\n", TIMELESS_BOOTS, 0),
+    ("void f_830350a0(Ctx *__restrict A64_NOESC c) {\n", "c->x[30] = 0x83035360ULL; f_82dd7f60(c);\n", TIMELESS_DRAW, 0),
+    ("void f_80398360(Ctx *__restrict A64_NOESC c) {\n", "    recomp_store8(c,(c->x[19] + c->x[24]),(uint64_t)0);\n", SUPER_TUNIC, 0),
+)
+TIMELESS_DECL = ("extern int hos_oot_timeless_slot(uint32_t slot);\nextern void hos_oot_timeless_bone(Ctx *c);\n"
+                 "extern uint32_t hos_oot_timeless_lift(uint32_t most);\nextern int hos_oot_timeless_boots(void);\n"
+                 "extern uint64_t hos_oot_timeless_draw(Ctx *c, uint64_t found, uint32_t key, uint64_t holder);\nextern void hos_oot_super_tunic(Ctx *c);\n")
+
+
+def patch_timeless(s):
+    """The Timeless Equipment row's calls: (s, how many of its places are in s, made now or before)"""
+    done = 0
+    for head, call, hook, before in TIMELESS_PLACES:
+        at = _function(s, head)
+        if at is None:
+            continue
+        start, end = at
+        body = s[start:end]
+        new = hook + call if before else call + hook
+        if body.count(new) == 1:
+            done += 1
+        elif body.count(call) == 1:
+            s = s[:start] + body.replace(call, new, 1) + s[end:]
+            done += 1
+    if done and TIMELESS_DECL not in s:
+        s = s.replace('#include "a64.h"\n', '#include "a64.h"\n' + TIMELESS_DECL, 1)
+    return s, done
+
+
 def patch_cct_speed(s):
     """The Movement speed tool's calls: (s, how many of the four places are in s with their call, made now or before). A place
     whose function is not here, or whose code differs (another game version), is left as it is"""
@@ -2744,6 +2810,8 @@ def apply(gen, *, protect_hearts=False, required=False):
     autosave_sites = 0   # ((Triforce) patch_autosave: the Autosave row's one call)
     amiibo_sites = 0   # ((Triforce) patch_amiibo_uses: the Unlimited amiibo uses row's one call)
     speed_sites = 0   # ((Triforce) patch_cct_speed: the Movement speed tool's four calls)
+    boost_sites = 0   # ((Triforce) patch_epona_boost: the Epona Boost row's call)
+    timeless_sites = 0   # ((Triforce) patch_timeless: the Timeless Equipment row's calls)
     barrier_sites = 0   # ((Triforce) 11-24: patch_barrier_wait: the three job functions, the supported build's alone)
     for path in sorted(glob.glob(os.path.join(glob.escape(gen), "code_*.c"))):
         with open(path, encoding="utf-8", newline="") as f:
@@ -3133,6 +3201,16 @@ def apply(gen, *, protect_hearts=False, required=False):
             if sped != out:
                 print("oot_patches: the Movement speed tool's call(s) in", os.path.basename(path))
             out = sped
+            boosted, found = patch_epona_boost(out)
+            boost_sites += found
+            if boosted != out:
+                print("oot_patches: the Epona Boost row's call in", os.path.basename(path))
+            out = boosted
+            ageless, found = patch_timeless(out)
+            timeless_sites += found
+            if ageless != out:
+                print("oot_patches: the Timeless Equipment row's call(s) in", os.path.basename(path))
+            out = ageless
             waited, found = patch_barrier_wait(out)
             barrier_sites += found
             if waited != out:
@@ -3241,6 +3319,10 @@ def apply(gen, *, protect_hearts=False, required=False):
         print("oot_patches: WARNING: the save request for the Autosave row was found at %d of 1 place" % autosave_sites)
     if protect_hearts and amiibo_sites != 1:   # (without it the Unlimited amiibo uses row does nothing: host/oot_amiibo_uses.c)
         print("oot_patches: WARNING: the amiibo's once-a-day check for the Unlimited amiibo uses row was found at %d of 1 place" % amiibo_sites)
+    if protect_hearts and timeless_sites != len(TIMELESS_PLACES):   # (without them young Link wears no tunic or boots, or a giant's)
+        print("oot_patches: WARNING: the Timeless Equipment row's places were found %d times, not %d" % (timeless_sites, len(TIMELESS_PLACES)))
+    if protect_hearts and boost_sites != 1:   # (without it Cheats' Epona Boost does nothing)
+        print("oot_patches: WARNING: the Epona Boost row's place was found %d times, not 1" % boost_sites)
     if protect_hearts and speed_sites != len(SPEED_PLACES):   # (without them FasterQuest's Movement speed does nothing, or part)
         print("oot_patches: WARNING: the Movement speed tool's places were found %d times, not %d" % (speed_sites, len(SPEED_PLACES)))
     if protect_hearts and tex_ask_sites != 1:   # (without it the compaction may be asked for every frame: host/oot_tex_compact.c)
