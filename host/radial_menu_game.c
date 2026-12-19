@@ -244,6 +244,26 @@ void hos_radial_player(Ctx *c) {
     radial_run(c);
     ReleaseSRWLockExclusive(&run_lock);
 }
+/* (the game's own item bar puts its choice in the game data itself: put right here, looked at a few times a second) */
+static void timeless_button(Ctx *c, const OotDataMem *m) {
+    static const char *const values[] = {"SlingShot", "Bow", "FireArrow", "IceArrow", "LightArrow"};
+    static int64_t next;
+    const int64_t now = hos_now_ns();
+    if (now < next || rx_option(HOS_OPT_TIMELESS, 0) <= 0) return;
+    next = now + 100000000LL;
+    const char *timeless_ranged(const char *value);
+    int child = 1;
+    oot_data_flag(m, "Sequence_IsChildhood", &child);
+    const char *const name = child ? "PlayerStatus.AssignableItem.Child" : "PlayerStatus.AssignableItem.Adult";
+    uint32_t on = 0;
+    if (!oot_data_enum(m, name, &on)) return;
+    for (int i = 0; i < 5; i++) {
+        if (on != oot_data_hash(values[i])) continue;
+        const char *use = timeless_ranged(values[i]);
+        if (use != values[i] && strcmp(use, values[i])) oot_enum_set(c, name, use);
+        return;
+    }
+}
 static void radial_run(Ctx *c) {
     Act got[4];
     int n = 0;
@@ -254,8 +274,9 @@ static void radial_run(Ctx *c) {
         act_n = 0;
         ReleaseSRWLockExclusive(&act_lock);
     }
-    if (!n && !sync_until) return;
     const OotDataMem m = mem_now();
+    timeless_button(c, &m);   /* ((Triforce) the bow and the slingshot by age */
+    if (!n && !sync_until) return;
     for (int i = 0; i < n; i++) {
         if (got[i].kind == ACT_ASSIGN) {
             int child = 1;
@@ -473,8 +494,22 @@ static int game_dpad_bit = -1, game_dpad_reads;
 /* a value from a radial menu or the D-pad used: an ocarina played (the game's D-pad left), a gear worn (or taken off: the
    boots, a mask, the Lens), the rest put on the game's own item button, ZR (its AssignableItem, at Link's next update). The
    ticket of that last one, 0 for the others */
+/* ((Triforce) with Cheats' Timeless Equipment on, the bow and its arrows used by young Link are his slingshot, and the slingshot
+   used by the adult his bow, as the N64's game does: value, or the other when he has it */
+const char *timeless_ranged(const char *value) {
+    static const char *const bows[] = {"Bow", "FireArrow", "IceArrow", "LightArrow"};
+    if (!value || rx_option(HOS_OPT_TIMELESS, 0) <= 0) return value;
+    const OotDataMem m = mem_now();
+    int child = 1, got = 0, bow = 0;
+    oot_data_flag(&m, "Sequence_IsChildhood", &child);
+    for (int i = 0; i < 4; i++) bow |= !strcmp(value, bows[i]);
+    if (child ? !bow : strcmp(value, "SlingShot")) return value;
+    oot_data_flag(&m, child ? "IsGet.Weapon_Range_SlingShot" : "IsGet.Weapon_Range_Bow", &got);
+    return !got ? value : child ? "SlingShot" : "Bow";
+}
 static uint32_t use_value(const MkwVkRadialMenu *w, const char *value) {
     if (!value) return 0;
+    value = timeless_ranged(value);
     if (!strncmp(value, "Item_Ocarina_", 13)) return game_dpad_bit = 12, game_dpad_reads = 0, 0;
     const char *member = w->gear_member(value);
     if (member) return act_put(ACT_GEAR, member, value), 0;

@@ -114,8 +114,9 @@ def base_layout(flags):
     return out, at
 
 
-def build_bfres(name, clips):
-    """one BFRES 10.4 holding clips [(clip name, Bfres, FSKA offset, hold)] (the layout of the game's own small archives)"""
+def build_bfres(name, clips, lengths=None):
+    """one BFRES 10.4 holding clips [(clip name, Bfres, FSKA offset, hold)] (the layout of the game's own small archives);
+    lengths: {bone: what its places are multiplied by} (lend_anims.py)"""
     w = Writer()
     w.put(bytes(0xF0))
     w.b[0:16] = b"FRES    " + struct.pack("<IHBB", 0x000A0400, 0xFEFF, 3, 0)
@@ -152,6 +153,10 @@ def build_bfres(name, clips):
             ncurves = d[sb + 0x2E]
             layout, size = base_layout(bflags)
             base = bytearray(d[src.q(sb + 0x10):src.q(sb + 0x10) + size]) if size else None
+            longer = lengths.get(bone, 1.0) if lengths else 1.0
+            if longer != 1.0 and "translate" in layout:
+                at3 = layout["translate"][0]
+                struct.pack_into("<3f", base, at3, *(v * longer for v in struct.unpack_from("<3f", base, at3)))
             pose = hold.get(bone)
             if pose is not None:
                 held.add(bone)
@@ -178,6 +183,10 @@ def build_bfres(name, clips):
             sc = src.q(sb + 0x08)
             curves = w.put(d[sc:sc + 0x30 * ncurves])
             w.ptr(ob + 0x08, curves)
+            for c in range(ncurves if longer != 1.0 else 0):   # (a curve: +0x14 what it moves, +0x20 its scale, offset and delta)
+                if struct.unpack_from("<I", w.b, curves + 0x30 * c + 0x14)[0] in (0x10, 0x14, 0x18):
+                    at3 = curves + 0x30 * c + 0x20
+                    struct.pack_into("<3f", w.b, at3, *(v * longer for v in struct.unpack_from("<3f", w.b, at3)))
             for c in range(ncurves):
                 for o in (0, 8):
                     a = src.q(sc + 0x30 * c + o)
@@ -230,7 +239,7 @@ def byml_strings(b, off):
 
 
 def byml_read(b):
-    """a BYML v7 (little-endian) of dictionaries, arrays and strings only"""
+    """a BYML v7 (little-endian) of dictionaries, arrays, strings and 32-bit values (each as (its type, its bits))"""
     if b[:2] != b"YB":
         fail("the AnimationParam is not a little-endian BYML")
     keys_off, strs_off, root = struct.unpack_from("<III", b, 4)
@@ -239,6 +248,8 @@ def byml_read(b):
     def value(t, raw):
         if t == 0xA0:
             return strs[raw]
+        if 0xD0 <= t <= 0xD3:
+            return t, raw
         if t in (0xC0, 0xC1):
             return node(raw)
         fail("the AnimationParam holds a value of type %#x this tool does not write" % t)
@@ -267,7 +278,7 @@ def byml_write(root, version):
         elif isinstance(v, list):
             for x in v:
                 walk(x)
-        else:
+        elif isinstance(v, str):
             strs.add(v)
     walk(root)
     keys, strs = sorted(keys, key=str.encode), sorted(strs, key=str.encode)
@@ -309,12 +320,14 @@ def byml_write(root, version):
     def cell(x):
         if isinstance(x, str):
             return 0xA0, si[x]
+        if isinstance(x, tuple):
+            return x
         return (0xC1 if isinstance(x, dict) else 0xC0), node(x)
     struct.pack_into("<I", out, 12, node(root))
     return bytes(out)
 
 
-def register(pack_bytes, project, age):
+def register(pack_bytes, project, age, first=False):
     """Link's actor pack with project added to his AnimationParam's AnimationResources (the one listing his own clips); and that
     file's name in the pack and how many bytes it grew (the game reads it into a heap its size table entry sizes: size_table)"""
     hl, = struct.unpack_from("<H", pack_bytes, 4)
@@ -335,7 +348,7 @@ def register(pack_bytes, project, age):
         fail("Link's %s pack has %d AnimationParams listing his clips, not one" % (age, len(found)))
     name, root, version, res, old_size = found[0]
     if not any(isinstance(r, dict) and r.get("ModelProjectName") == project for r in res):
-        res.append({"ModelProjectName": project})   # (last: of clips with one name, the last project's plays)
+        res.insert(0 if first else len(res), {"ModelProjectName": project})   # (of clips with one name, the last project's plays)
     new = byml_write(root, version)
     if byml_read(new)[0] != root:
         fail("the AnimationParam did not read back as written")

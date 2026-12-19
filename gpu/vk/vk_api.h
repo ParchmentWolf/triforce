@@ -463,6 +463,15 @@ enum { HOS_OPT_BUG_SETTINGS = 286 };
    the right stick put it until R3 or ZL), 1 to 4: it follows Link again 1, 2, 3 or 5 s after the stick was let go
    (host/mouse_native.c camera_follow_again). No new function, so MKWVK_API_VERSION stays */
 enum { HOS_OPT_CAMERA_FOLLOW = 212 };
+/* ((Triforce) HOS_OPT_INFINITE: Cheats' Infinite rows that are on, as bits (host/hos_main.c oot_infinite_tick and
+   hos_oot_epona_boost); Health keeps hits off as HOS_OPT_CHEAT_HEARTS and fills the hearts here. No new function, so MKWVK_API_VERSION stays */
+enum { HOS_OPT_INFINITE = 473 };
+/* ((Triforce) HOS_OPT_TIMELESS: Cheats' Timeless Equipment, 1 on (host/hos_main.c oot_timeless_tick)) */
+enum { HOS_OPT_TIMELESS = 474 };
+/* ((Triforce) HOS_OPT_SUPER_TUNIC: Cheats' Super Tunic, 1 on (host/oot_timeless.c hos_oot_super_tunic)) */
+enum { HOS_OPT_SUPER_TUNIC = 475 };
+enum { HOS_INFINITE_MONEY = 1, HOS_INFINITE_AMMO = 2, HOS_INFINITE_MAGIC = 4, HOS_INFINITE_NAYRU = 8, HOS_INFINITE_EPONA = 16,
+       HOS_INFINITE_HEALTH = 32 };
 
 /* (hookshot) the mouse over the window while it is free (not captured): the Insert menu's (host/display.c,
    host/posix/display_sdl.c). x and y: the cursor in the window's pixels, of a window width x height pixels (the

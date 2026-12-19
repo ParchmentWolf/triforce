@@ -208,7 +208,15 @@ saved in `triforce_options.ini` beside the game.
 | Bug capture (F8) | One folder with what a problem report needs (System tab; see *Bug capture* below) |
 | Scan amiibo | A dump of one of your own figures from a folder `amiibo` beside the game (`.bin`, as the figure's tag has it: 532, 540 or 572 bytes, or a Flipper Zero `.nfc` file of it), put on the reader when the game looks for a figure. Only the figure's serial number and which figure it is are read from the file: no key is needed. Your dump is never written: data a game keeps on a figure goes to `amiibo/areas`. On the Gameplay tab under amiibo, and on the Debug tab (with Debug tools On) |
 | Unlimited amiibo uses | Off, On: Off keeps the game's own rule, each figure gives its reward once a day. On lets a figure be scanned again at once, any number of times, and it gives its reward each time: choose it again in Scan amiibo for each scan. Your dumps are not changed; the game still notes each use in your save, so a figure used today with the row On counts as used today once it is Off (Gameplay tab, amiibo) |
-| Movement speed | 1x, 1.25x, 1.5x, 2x, 3x: how fast Link walks, runs and swims, a testing tool (Debug tab, with Debug tools on) |
+| Movement speed | 1x, 1.25x, 1.5x, 2x, 3x: how fast Link walks, runs and swims (Gameplay tab, *FasterQuest*) |
+| Money | Off, On: the wallet stays full (Gameplay tab, *Cheats*) |
+| Health | Off, On: Link's hearts stay full; hits can still knock him back (Gameplay tab, *Cheats*) |
+| Ammo | Off, On: Deku Seeds, Deku Nuts, Deku Sticks, Magic Beans, Business Scrub Seeds, Arrows, Bombs and Bombchus stay full once you have them (Gameplay tab, *Cheats*) |
+| Magic | Off, On: the Magic Meter stays full (Gameplay tab, *Cheats*) |
+| Nayru's Love | Off, On: once cast, it does not run out (Gameplay tab, *Cheats*) |
+| Epona Boost | Off, On: once spurred, Epona keeps her top speed until she slows down or stops (Gameplay tab, *Cheats*) |
+| Timeless Equipment | Off, On: Link wears and uses the swords, shields, tunics, boots, gauntlets and items of both ages, as a child or as an adult; restart the game after turning it on. The other age's bow or slingshot draws Link's own, as on the N64. Off, the game's own rules stand, for gear a glitch gives him too (Gameplay tab, *Cheats*) |
+| Super Tunic | Off, On: every tunic protects Link from both heat and drowning, as a child or as an adult |
 | Game flags | The game's story and world flags by name, read from your game files: see which are set in your save, and set or clear one (Debug tab) |
 | Cutscenes | The game's events by name, read from your game files: start one (Debug tab) |
 | No-clip flight | With the row on, double-tap Jump to take off and land: X (Space), or B with the game's Swap Jump Controls; hold Jump or R to climb, L to descend (Debug tab) |

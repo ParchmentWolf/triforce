@@ -52,7 +52,7 @@ struct { int debug_tools, reuse, robust; } opts;
 struct Row { MenuTab tab; const char* name; int* value; signed char cheat; bool heading; };
 // (the tab's rows in the table's order, as vk_menu.cpp has them: the switch, the tools by their number, Developer)
 Row rows[] = {{TAB_DISPLAY, "Elsewhere", &opts.reuse, -1, false}, {TAB_DEBUG, "Debug tools", &opts.debug_tools, -1, false},
-              {TAB_DEBUG, "Heart protection", nullptr, 0, false}, {TAB_DEBUG, "No-clip flight", nullptr, 1, false},
+              {TAB_DEBUG, "No-clip flight", nullptr, 1, false},
               {TAB_DEBUG, "Mark position", nullptr, 2, false}, {TAB_DEBUG, "Return to mark", nullptr, 3, false},
               {TAB_DEBUG, "Set time", nullptr, 4, false}, {TAB_DEBUG, "Inventory item", nullptr, 5, false},
               {TAB_DEBUG, "Change quantity", nullptr, 6, false}, {TAB_DEBUG, "Free camera", nullptr, 7, false},
@@ -102,32 +102,32 @@ static int local(const char* name) {   // (a row's number on the tab)
     return -1;
 }
 int main() {
-    hidden[7] = hidden[8] = true;   // (Inventory item and Change quantity: never on the tab)
+    hidden[6] = hidden[7] = true;   // (Inventory item and Change quantity: never on the tab)
     std::vector<const char*> v = names();
-    if (!same(v, {"Debug tools", "Player", "Heart protection", "No-clip flight", "Switch age", "Inventory", "Story & amiibo",
+    if (!same(v, {"Debug tools", "Player", "No-clip flight", "Switch age", "Inventory", "Story & amiibo",
                   "Game flags", "Cutscenes", "Scan amiibo", "Travel", "Teleport", "Mark position", "Return to mark",
                   "Camera & world", "Free camera", "Set time", "Developer", "Descriptor reuse", "Robust buffers"})) {
         show(v);
         CHECK(!"the tab's list with every tool");
     }
     // (the tools off: they are not shown, nor their headings)
-    for (int i = 2; i <= 15; i++) hidden[i] = true;
+    for (int i = 2; i <= 14; i++) hidden[i] = true;
     v = names();
     if (!same(v, {"Debug tools", "Developer", "Descriptor reuse", "Robust buffers"})) {
         show(v);
         CHECK(!"the tab's list with the tools off");
     }
     // (a group none of whose rows is shown: no heading, no room)
-    for (int i = 2; i <= 15; i++) hidden[i] = i == 7 || i == 8 || i == 4 || i == 5 || i == 10;
+    for (int i = 2; i <= 14; i++) hidden[i] = i == 6 || i == 7 || i == 3 || i == 4 || i == 9;
     v = names();
-    if (!same(v, {"Debug tools", "Player", "Heart protection", "No-clip flight", "Switch age", "Inventory", "Story & amiibo",
+    if (!same(v, {"Debug tools", "Player", "No-clip flight", "Switch age", "Inventory", "Story & amiibo",
                   "Game flags", "Cutscenes", "Scan amiibo", "Camera & world", "Free camera", "Set time", "Developer",
                   "Descriptor reuse", "Robust buffers"})) {
         show(v);
         CHECK(!"the tab's list without the Travel rows");
     }
     // Up and Down: the rows in the list's order, over the headings, round at the ends
-    CHECK(debug_step(local("Debug tools"), 1) == local("Heart protection"));
+    CHECK(debug_step(local("Debug tools"), 1) == local("No-clip flight"));
     CHECK(debug_step(local("Inventory"), 1) == local("Game flags"));
     CHECK(debug_step(local("Set time"), 1) == local("Descriptor reuse"));
     CHECK(debug_step(local("Robust buffers"), 1) == local("Debug tools"));

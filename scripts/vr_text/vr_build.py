@@ -366,6 +366,8 @@ def size_table(game, romfs, langs, over=None):
     mals = os.path.join(romfs, "Mals")
     game_name = next(n for n in os.listdir(os.path.join(game_romfs(game), "System", "Resource")) if n.endswith(".rsizetable.zs"))
     src = os.path.join(over, "System", "Resource", game_name) if over else ""
+    if not os.path.exists(src):
+        src = os.path.join(game, "timeless", "romfs", "System", "Resource", game_name)   # ((Triforce) the lent animations' room, over NetPlay's puppets' and the added ones')
     if not os.path.exists(src):   # ((Triforce) NetPlay's puppets' room, made over the added animations')
         src = os.path.join(game, "netplay", "romfs", "System", "Resource", game_name)
     if not os.path.exists(src):
