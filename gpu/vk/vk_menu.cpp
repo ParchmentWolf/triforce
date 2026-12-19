@@ -3196,6 +3196,12 @@ Row rows[] = {
     // (Triforce: host/oot_timeless.c fireproof_update)
     {TAB_CHEATS, "Fireproof Deku Shield", &opts.fireproof_shield, 0, 1, 1, tx_onoff,
      "Fire doesn't burn up Link's Deku Shield.", nullptr, false, true, -1, false, "fireproof_shield"},
+    MENU_HEADING(TAB_CHEATS, "Misc"),
+    // (Triforce: host/oot_no_clip.c)
+    {TAB_CHEATS, "No Clip", &opts.no_clip, 0, 1, 1, tx_onoff,
+     "Link walks through walls, doors, blocks, ice and chests. Floors and ceilings stay solid.", nullptr, false, true, -1, false, "no_clip"},
+    {TAB_CHEATS, "Moon Jump", &opts.moon_jump, 0, 1, 1, tx_onoff,
+     "Hold Jump to fly up: X, or B with the game's Swap Jump Controls. Let go to fall.", nullptr, false, true, -1, false, "moon_jump"},
     // (Triforce, after NX2navi's Cheats tab: the cheats of the mods' cheat files, a row each once the host has named them)
     MENU_HEADING(TAB_GAMEPLAY, "Mod cheats"),   // (kModCheatHeading)
     MOD_CHEAT_ROWS8(0) MOD_CHEAT_ROWS8(8) MOD_CHEAT_ROWS8(16) MOD_CHEAT_ROWS8(24) MOD_CHEAT_ROWS8(32) MOD_CHEAT_ROWS8(40)
@@ -3236,12 +3242,9 @@ Row rows[] = {
     // ---- Debug: the tools' switch, the tools themselves below it while they are on (cheat: menu_tick does what they do),
     // then the developer's rows ----
     {TAB_DEBUG, "Debug tools", &opts.debug_tools, 0, 1, 1, tx_onoff,
-     "Testing tools: flight, a free camera, teleport, Link's age, items and the clock."
-     " Off puts flight and the free camera away.", nullptr,
+     "Testing tools: a free camera, teleport, Link's age, items and the clock."
+     " Off puts the free camera away.", nullptr,
      false, true},
-    {TAB_DEBUG, "No-clip flight", nullptr, 0, 0, 0, nullptr,
-     "Double-tap Jump to take off and land: X (Space), or B with the game's Swap Jump Controls. Hold Jump or R to "
-     "climb, L to descend.", nullptr, false, true, 1},
     {TAB_DEBUG, "Mark position", nullptr, 0, 0, 0, nullptr,
      "Remembers where Link stands in this area.", nullptr, false, true, 2},
     {TAB_DEBUG, "Return to mark", nullptr, 0, 0, 0, nullptr,
@@ -3587,9 +3590,10 @@ bool game_options_shown() {
 char notice_text[64] = "";
 int64_t notice_until = 0;
 // -1 disables the shortcut, 0 enables it on the ground, and 1 means flying.
-std::atomic<int> player_flight{-1};
 std::atomic<int> free_camera{0};
 std::atomic<int> cheat_action{0};
+std::atomic<int> clock_action{0};   // ((Triforce) the clock's, beside it: neither replaces the other while the game is paused)
+std::atomic<int> leave_ask{0};   // ((Triforce) 1: the game's own menus are to be left too, for the host (menu_take_leave))
 std::atomic<int> link_age{-1};   // (the game side's report, OOT_CHEAT_AGE_ID: 0 child, 1 adult, -1 no save loaded)
 int clock_hour = 12;
 int pouch_item = 0;
@@ -3678,6 +3682,7 @@ int teleport_step_rows(int i, int rows) {
 constexpr const char* item_names[] = {OOT_CHEAT_ITEMS(OOT_MENU_NO_SECTION, OOT_MENU_ITEM_LABEL)};
 constexpr unsigned char item_kinds[] = {OOT_CHEAT_ITEMS(OOT_MENU_NO_SECTION, OOT_MENU_ITEM_KIND)};
 constexpr int kItems = sizeof item_names / sizeof item_names[0];
+debug_pending::Edits<kItems> item_edits;   // ((Triforce) the Inventory's changes waiting for the game, one an item)
 // (each section's first item: a counter that a section heading reads and an item bumps)
 constexpr int item_section_count() {
     int n = 0;
@@ -3712,12 +3717,11 @@ void choose_inventory_filter(int filter) {
     inventory_amount = false;
     inventory_reveal();
 }
-constexpr int kCheatRows = 14;   // (the debug tools' rows: Row::cheat 1 to 13; 11 to 13 Triforce's name pages)
+constexpr int kCheatRows = 14;   // (the debug tools' rows: Row::cheat 2 to 13; 11 to 13 Triforce's name pages)
 /// A debug tool's value as its row shows it ("" an action: confirm does it)
 std::string cheat_value(int i) {
     char t[16];
     switch (i) {
-    case 1: return tx_onoff(player_flight.load() >= 0);
     case 4: return snprintf(t, sizeof t, "%02d:00", clock_hour), t;
     case 5: return pouch_items[pouch_item];
     case 6: return snprintf(t, sizeof t, "%+d", pouch_delta), t;
@@ -5713,8 +5717,8 @@ std::string apply_line(ui::Ctx& c, float px, float width) {
 /// and Change quantity are not shown (the Inventory page edits every amount)
 struct DebugGroup { const char* title; int from, to; };   // (debug_tools_order[from, to))
 // ((Triforce) Story & amiibo: the name pages' rows, after Player
-constexpr int debug_tools_order[] = {1, 9, 10, 11, 12, 13, 8, 2, 3, 7, 4};
-constexpr DebugGroup debug_groups[] = {{"Player", 0, 3}, {"Story & amiibo", 3, 6}, {"Travel", 6, 9}, {"Camera & world", 9, 11}};
+constexpr int debug_tools_order[] = {9, 10, 11, 12, 13, 8, 2, 3, 7, 4};
+constexpr DebugGroup debug_groups[] = {{"Player", 0, 2}, {"Story & amiibo", 2, 5}, {"Travel", 5, 8}, {"Camera & world", 8, 10}};
 constexpr int kDebugGroups = sizeof debug_groups / sizeof debug_groups[0];
 /// (Triforce) The Debug tab's list from the top, drawn as every other tab's (draw_options: the same column, rows and headings):
 /// the Debug tools switch; while the tools are on, each group of them under its heading (a group with no row shown has
@@ -5864,7 +5868,7 @@ float row_value_cell(ui::Ctx& c, const Row& r, ImVec2 va, ImVec2 vb, bool select
             vm = halves_meet(va, vb);
         }
     } else if (r.cheat >= 0) {   // (a debug tool: On and Off, Link's age, a choice of its own, or a button that acts)
-        if (r.cheat == 1 || r.cheat == 7) {
+        if (r.cheat == 7) {
             halves_cell(c, va, vb, "On", "Off", cheat_value(r.cheat) != "On", selected, false);
             vm = halves_meet(va, vb);
         } else if (age_shown(r.cheat)) {   // (Link's age now: the other half switches)
@@ -6000,7 +6004,7 @@ void draw_options(ui::Ctx& c) {
     if (is_sim_turf_reset_row(selr)) prompt_list[0] = {ui::kConfirm, "Reset"};
     if (selr.cheat >= 0) {   // (a debug tool: Change when Left and Right do something, then what confirm does)
         prompts_n = 0;
-        if (selr.cheat <= 1 || selr.cheat == 7 || cheat_chooses(selr.cheat) || age_shown(selr.cheat))
+        if (selr.cheat == 7 || cheat_chooses(selr.cheat) || age_shown(selr.cheat))
             prompt_list[prompts_n++] = {ui::kLeftRight, "Change"};
         if (const char* says = cheat_confirm(selr.cheat)) prompt_list[prompts_n++] = {ui::kConfirm, says};
         prompt_list[prompts_n++] = {ui::kTabs, "Category"}, prompt_list[prompts_n++] = {ui::kBack, "Back"};
@@ -6383,6 +6387,11 @@ void names_open(int kind) {
         if (names_scan.compare_exchange_strong(none, 1)) std::thread(names_scan_thread).detach();
     }
 }
+/// A flag's state as its card shows it: the change waiting for the game, else what the game last said (names_mu held)
+char flag_shown(uint32_t hash) {
+    const char said = names_states.of(hash), waits = names_ask.flag_waits(hash);
+    return waits && said != '-' ? waits : said;
+}
 /// The chosen flag asked to be set or cleared. Once: Left or Right held repeats the key, and the same request is not queued
 /// again behind itself
 void names_send_flag(bool on) {
@@ -6390,7 +6399,7 @@ void names_send_flag(bool on) {
     char line[32];
     if (p.empty() || !oot_ask_flag(line, sizeof line, p.list.hashes[p.choice], on)) return;
     std::lock_guard lk(names_mu);
-    if (!names_ask.repeats(line)) names_ask.push(line);
+    names_ask.push_flag(line);
     names_asked.store(true, std::memory_order_relaxed);
     names_status = on ? "Asked to set it: done when the game runs." : "Asked to clear it: done when the game runs.";
     names_status_of = p.list.names[p.choice], names_status_kind = kNamesFlags;
@@ -6569,8 +6578,7 @@ void draw_inventory(ui::Ctx& c) {
     const float hh = title_banner(c, "Inventory", count_text);
     // ((Triforce) the cards and the amount show the change asked and not yet taken by the game: in its paused Options screen
     // it is taken when the game goes on, and a press that changed nothing on the screen read as one that did nothing)
-    const int pending = cheat_action.load(std::memory_order_relaxed);
-    const int have = debug_pending::shown(pending, item_choice, item_counts[item_choice].load(std::memory_order_relaxed));
+    const int have = debug_pending::shown(item_edits.at(item_choice), item_choice, item_counts[item_choice].load(std::memory_order_relaxed));
     const char* edit = item_kinds[item_choice] ? (inventory_amount ? "Done" : "Edit amount") : (have ? "Relock" : "Unlock");
     // ((Triforce) no "Move" for Up and Down while an amount is changed: they do nothing then)
     ui::Prompt prompts[5];
@@ -6649,7 +6657,7 @@ void draw_inventory(ui::Ctx& c) {
         const int cell = i - first;
         const ImVec2 a(left + (cell % inventory_columns) * width, top + (cell / inventory_columns) * pitch);
         const ImVec2 b(a.x + width - gap, a.y + pitch - gap);
-        const int count = debug_pending::shown(pending, i, item_counts[i].load(std::memory_order_relaxed));
+        const int count = debug_pending::shown(item_edits.at(i), i, item_counts[i].load(std::memory_order_relaxed));
         const bool selected = i == item_choice, owned = count > 0, editing = selected && inventory_amount;
         ui::plate(c, a, b, owned);
         c.d->PushClipRect(a + ImVec2(8 * s, 0), b - ImVec2(8 * s, 0), true);
@@ -6859,8 +6867,8 @@ void draw_names(ui::Ctx& c) {
     {
         std::lock_guard lk(names_mu);
         if (flags) {
-            for (int i = p.first(); i < p.last(); ++i) states += names_states.of(p.list.hashes[i]);
-            if (!p.empty()) state = names_states.of(p.list.hashes[p.choice]);
+            for (int i = p.first(); i < p.last(); ++i) states += flag_shown(p.list.hashes[i]);
+            if (!p.empty()) state = flag_shown(p.list.hashes[p.choice]);
         }
         if (!p.empty() && names_kind == names_status_kind && names_status_of == p.list.names[p.choice]) status = names_status;
     }
@@ -11771,21 +11779,29 @@ int menu_heart_protection() { return opts.infinite_health ? 1 : -1; }
 int menu_timeless_equipment() { return opts.timeless_equipment != 0; }
 int menu_super_tunic() { return opts.super_tunic != 0; }
 int menu_fireproof_shield() { return opts.fireproof_shield != 0; }
+int menu_no_clip() { return opts.no_clip != 0; }
+int menu_moon_jump() { return opts.moon_jump != 0; }
 int menu_infinite() {
     return (opts.infinite_money ? HOS_INFINITE_MONEY : 0) | (opts.infinite_ammo ? HOS_INFINITE_AMMO : 0) |
            (opts.infinite_magic ? HOS_INFINITE_MAGIC : 0) | (opts.infinite_nayru ? HOS_INFINITE_NAYRU : 0) |
            (opts.infinite_epona ? HOS_INFINITE_EPONA : 0) | (opts.infinite_health ? HOS_INFINITE_HEALTH : 0);
 }
-// (the tools off on the Debug tab: flight and the free camera put away)
-int menu_player_flight() { return cheats_on() ? player_flight.load(std::memory_order_relaxed) : -1; }
+// (the tools off on the Debug tab: the free camera put away)
 int menu_free_camera() { return cheats_on() ? free_camera.load(std::memory_order_relaxed) : 0; }
 int menu_link_speed() { return link_speeds[std::clamp(opts.move_speed, 0, kLinkSpeeds - 1)]; }
 /// (Triforce: with the Debug tools turned off meanwhile, what a tool asked and the game's side had not yet taken is dropped,
 /// as flight and the free camera are put away: the game's side takes it at Link's update, not while paused)
+/// ((Triforce) one a call: the items' changes first, then the clock, then what may leave the map)
 int menu_take_cheat_action() {
-    const int action = cheat_action.exchange(0, std::memory_order_relaxed);
-    return cheats_on() ? action : 0;
+    if (!cheats_on()) {
+        item_edits.drop(), clock_action.store(0), cheat_action.store(0);
+        return 0;
+    }
+    if (const int item = item_edits.take()) return item;
+    if (const int hour = clock_action.exchange(0, std::memory_order_relaxed)) return hour;
+    return cheat_action.exchange(0, std::memory_order_relaxed);
 }
+int menu_take_leave() { return leave_ask.exchange(0, std::memory_order_relaxed); }
 int menu_take_share_ask() { return share_ask.exchange(0, std::memory_order_relaxed); }
 int menu_take_debug_ask() {
     std::lock_guard lk(names_mu);
@@ -11881,7 +11897,7 @@ static menu_sound::State sound_state() {
         s.mode = inventory_amount ? menu_sound::kModeEdit : menu_sound::kModeNone;
         // ((Triforce) what the card shows for the chosen item, the change waiting for the game included: an amount stepped
         // or an item unlocked ticks as a value of a tab's row does)
-        s.value = debug_pending::shown(cheat_action.load(std::memory_order_relaxed), item_choice,
+        s.value = debug_pending::shown(item_edits.at(item_choice), item_choice,
                                        item_counts[item_choice].load(std::memory_order_relaxed));
     } else if (page == 5) {
         s.cursor = ask_sel;
@@ -12455,13 +12471,6 @@ void menu_option_set(int id, int value) {
             menu_refresh = true;
         return;
     }
-    if (id == HOS_OPT_CHEAT_FLIGHT) {
-        if (cheats_on()) {
-            int expected = value ? 0 : 1;
-            player_flight.compare_exchange_strong(expected, value != 0, std::memory_order_relaxed);
-        }
-        return;
-    }
     if (id == HOS_OPT_DEBUG_TEXT) {   // (Triforce: the game side's line for the name pages, a byte a call: host/hos_main.c)
         std::lock_guard lk(names_mu);
         if (value > 0 && value < 256 && names_in.size() < 600) names_in += (char)value;
@@ -12753,15 +12762,15 @@ void teleport_mouse(const MkwVkPointer& ptr, int mx, int my, bool moved, bool* p
     if (ptr.pressed & HOS_MOUSE_RIGHT) press[5] = true;
     if (ptr.wheel && !bar) teleport_wheel += ptr.wheel, teleport_follow = false, changed = true;
 }
+/// ((Triforce) The menu shut for something the game takes in play alone (a teleport, an age switch), and with it the game's pause
+/// menu and Options it was opened over (host/nn_hid.c leave_menus)
+void leave_for_play() {
+    open_now = false, page = 0;
+    leave_ask.store(1, std::memory_order_relaxed);
+}
 /// A debug tool's row on the Debug tab (Row::cheat i): Left and Right, and confirm (press[7]: A, Enter, a click). Teleport and
 /// Inventory open their pages; back from them comes to the Debug tab, the row still selected
 void cheat_press(int i, const bool* press, bool& changed) {
-    if (i == 1 && (press[3] || press[4] || press[7])) {   // (Left On, Right Off, as they are drawn; confirm flips)
-        const bool was = player_flight.load() >= 0;
-        const bool on = press[7] ? !was : press[3];
-        if (on != was) player_flight.store(on ? 0 : -1);
-        changed = true;
-    }
     if (i == 4 && (press[3] || press[4])) {
         clock_hour = (clock_hour + (press[4] ? 1 : 23)) % 24;
         changed = true;
@@ -12776,7 +12785,7 @@ void cheat_press(int i, const bool* press, bool& changed) {
         if (!pouch_delta) pouch_delta = step;
         changed = true;
     }
-    if (press[7] && i >= 2 && i <= 4) cheat_action.store(i == 4 ? 100 + clock_hour : i);
+    if (press[7] && i >= 2 && i <= 4) (i == 4 ? clock_action : cheat_action).store(i == 4 ? 100 + clock_hour : i);
     if (press[7] && i == 6) cheat_action.store(200 + pouch_item * 32 + pouch_delta + 10);
     if ((press[3] || press[4] || press[7]) && i == 7) {   // (an On / Off as the first two: Left On, Right Off, confirm flips)
         free_camera.store(press[7] ? !free_camera.load() : press[3] ? 1 : 0);
@@ -12789,13 +12798,13 @@ void cheat_press(int i, const bool* press, bool& changed) {
         const int age = link_age.load(std::memory_order_relaxed);
         if (age >= 0 && age != (press[4] ? 1 : 0)) {
             cheat_action.store(999);
-            open_now = false;
+            leave_for_play();
             changed = true;
         }
     }
     if (press[7] && i == 9) {
         cheat_action.store(999);   // (host/hos_main.c OOT_AGE_ACTION)
-        open_now = false;
+        leave_for_play();
         changed = true;
     }
 }
@@ -13968,9 +13977,7 @@ void menu_tick() {
             if (press[7]) inventory_amount = false, changed = true;
             else if (press[3] || press[4]) {   // ((Triforce) added to the change still waiting, debug_pending.h: each press counts)
                 const int count = item_counts[item_choice].load(std::memory_order_relaxed);
-                int was = cheat_action.load(std::memory_order_relaxed);
-                while (count >= 0 && !cheat_action.compare_exchange_weak(was, debug_pending::amount_step(was, item_choice, count, press[4] ? 1 : -1),
-                                                                         std::memory_order_relaxed)) {}
+                if (count >= 0) item_edits.step(item_choice, count, press[4] ? 1 : -1);
                 changed = true;
             }
         } else {
@@ -13984,8 +13991,7 @@ void menu_tick() {
             } else if (press[7] && item_counts[item_choice].load(std::memory_order_relaxed) >= 0) {
                 if (item_kinds[item_choice]) inventory_amount = true, changed = true;   // (an amount: Left and Right change it)
                 else {   // (unlock or relock; (Triforce) a second press before the game took the first takes it back)
-                    int was = cheat_action.load(std::memory_order_relaxed);
-                    while (!cheat_action.compare_exchange_weak(was, debug_pending::toggle(was, item_choice), std::memory_order_relaxed)) {}
+                    item_edits.press(item_choice);
                     changed = true;
                 }
             }
@@ -13999,7 +14005,7 @@ void menu_tick() {
         if (press[5]) page = 0, changed = true;   // (to the Debug tab, Teleport still selected)
         else if (press[7]) {
             cheat_action.store(1000 + teleport_choice);
-            open_now = false, page = 0;   // (back to the game: the map change starts with an event)
+            leave_for_play();   // (back to the game: the map change starts with an event)
             changed = true;
         } else if (tab_left || tab_right) {   // (the first map of the previous or next section)
             const int section = (teleport_section_of(teleport_choice) + kTeleportSections + (tab_left ? -1 : 1)) % kTeleportSections;
@@ -14175,7 +14181,7 @@ void menu_tick() {
                     apply_press = true;   // ((Triforce, 11-26) the Apply guide clicked: as its key, below)
                 } else if (hit.part == menu_hit::kRow) {
                     Row& d = rows[tab_row_to_global(cur_tab, hit.index)];
-                    if (!d.value && d.cheat >= 0 && (cheat_chooses(d.cheat) || age_shown(d.cheat) || d.cheat <= 1 || d.cheat == 7) &&
+                    if (!d.value && d.cheat >= 0 && (cheat_chooses(d.cheat) || age_shown(d.cheat) || d.cheat == 7) &&
                         hit.side != 0)
                         press[hit.side < 0 ? 3 : 4] = true;   // (a tool's choice: its halves as Left and Right)
                     else if (!d.value && hit.halves && mod_cheat_slot(d.name) >= 0)

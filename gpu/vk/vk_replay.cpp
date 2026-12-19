@@ -11619,7 +11619,9 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_TIMELESS) return menu_timeless_equipment();
         if (id == HOS_OPT_SUPER_TUNIC) return menu_super_tunic();
         if (id == HOS_OPT_FIREPROOF_SHIELD) return menu_fireproof_shield();
-        if (id == HOS_OPT_CHEAT_FLIGHT) return menu_player_flight();
+        if (id == HOS_OPT_NO_CLIP) return menu_no_clip();
+        if (id == HOS_OPT_MOON_JUMP) return menu_moon_jump();
+        if (id == HOS_OPT_LEAVE_MENUS) return menu_take_leave();
         if (id == HOS_OPT_CHEAT_ACTION) return menu_take_cheat_action();
         if (id == HOS_OPT_CHEAT_CAMERA) return menu_free_camera();
         if (id == HOS_OPT_DEBUG_ASK) return menu_take_debug_ask();     // (Triforce: the Debug tab's Game flags and Cutscenes pages, host/hos_main.c)

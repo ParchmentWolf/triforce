@@ -24,7 +24,7 @@
    longer it waits at the anchor's frame (the pad given again) until its own: the input after a load is where it was
    against the game, however long the load took.
    The Debug tools' actions (teleports, the age, items, Mark and Return, the hour) are recorded where the game takes them,
-   and the rows that change what the game does (Cheats' Health, the Debug tools' flight, the free camera, Link's speed,
+   and the rows that change what the game does (Cheats' Health, No Clip and Moon Jump, the Debug tools' free camera, Link's speed,
    damage taken) at the start and at each change: a replay takes no live action (the menu's, HOS_INPUT_LIVE's or the
    bridge's), gives the recorded ones at their frame, and answers rx_option for those rows with the recording's values,
    so the player's own menu does not change the replay, nor the replay the player's menu.

@@ -25,7 +25,7 @@ extern "C" {
    made: the host tags a speech bubble's draws, host/hos_ui_tag.h). 27: MkwVkRenderer's radial_menu at its end, the radial
    menus' and the Assignable D-Pad's table (MkwVkRadialMenu: gpu/vk/radial_menu.cpp, host/radial_menu_game.c) */
 #define MKWVK_API_VERSION 27
-enum { HOS_OPT_CHEAT_HEARTS = 32, HOS_OPT_CHEAT_FLIGHT, HOS_OPT_CHEAT_ACTION, HOS_OPT_CHEAT_CAMERA };
+enum { HOS_OPT_CHEAT_HEARTS = 32, HOS_OPT_CHEAT_ACTION = 34, HOS_OPT_CHEAT_CAMERA };
 /* (hookshot) the Motion page's rows (host/pad_sdl.c reads them, vk_replay.cpp's option answers them): Motion controls on
    or off, the horizontal's and the vertical's sensitivity in percent, each turned around, and the deadzone (0 to 2) */
 enum { HOS_OPT_GYRO = 18, HOS_OPT_GYRO_SENS_X, HOS_OPT_GYRO_INV_X, HOS_OPT_GYRO_INV_Y, HOS_OPT_GYRO_SENS_Y, HOS_OPT_GYRO_DEADZONE };
@@ -446,6 +446,11 @@ enum { HOS_OPT_TIMELESS = 474 };
 enum { HOS_OPT_SUPER_TUNIC = 475 };
 /* ((Triforce) HOS_OPT_FIREPROOF_SHIELD: Cheats' Fireproof Deku Shield, 1 on (host/oot_timeless.c fireproof_update)) */
 enum { HOS_OPT_FIREPROOF_SHIELD = 476 };
+/* ((Triforce) HOS_OPT_NO_CLIP and HOS_OPT_MOON_JUMP: Cheats' Misc rows, 1 on (host/oot_no_clip.c)) */
+enum { HOS_OPT_NO_CLIP = 477, HOS_OPT_MOON_JUMP = 478 };
+/* ((Triforce) taken once: 1 when the menu closed for a teleport or an age switch, which the game takes in play alone: the host
+   leaves the game's pause menu and Options as well (host/nn_hid.c leave_menus) */
+enum { HOS_OPT_LEAVE_MENUS = 479 };
 enum { HOS_INFINITE_MONEY = 1, HOS_INFINITE_AMMO = 2, HOS_INFINITE_MAGIC = 4, HOS_INFINITE_NAYRU = 8, HOS_INFINITE_EPONA = 16,
        HOS_INFINITE_HEALTH = 32 };
 

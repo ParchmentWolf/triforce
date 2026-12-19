@@ -102,9 +102,9 @@ def main():
     start = hid.index("typedef struct { int64_t start_ms, end_ms;")
     script = block(hid, "static void scripted_input(")
     end = hid.index(script) + len(script)
-    cheat_state = re.search(r"^static uint64_t flight_input;\nstatic uint64_t free_camera_axes;\nstatic int free_camera_height;\n"
+    cheat_state = re.search(r"^static uint64_t jump_input;\nstatic uint64_t free_camera_axes;\nstatic int free_camera_height;\n"
                             r"static int move_stick_held;", hid, re.M).group(0)
-    # ((Triforce, 11-24) the no-clip flight's Jump: host/flight_jump.h, the game's option not read yet, as at the start)
+    # ((Triforce, 11-24) Moon Jump's button: host/flight_jump.h, the game's option not read yet, as at the start)
     cheat_state += "\n" + (ROOT / "host/flight_jump.h").read_text(encoding="utf-8")
     cheat_spies = """
 volatile int hos_oot_jump_swapped = -1;
@@ -150,7 +150,7 @@ void radial_menu_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) { (void)c
         block(hid, "static int walk_key_code("), block(hid, "static void walk_keys("),
         # ((Triforce) 11-24: the ocarina's note layer, which read_input runs first and npad_states asks last)
         block(hid, "static void oc_notes("), block(hid, "static uint64_t oc_pad_word("),
-        block(hid, "static uint64_t flight_jump(void) {"), block(hid, "static int flight_jump_shortcut("), read, block(hid, "static void npad_states(")))
+        block(hid, "static uint64_t flight_jump(void) {"), read, block(hid, "static void npad_states(")))
     glue = (ROOT / "host/mkw_glue.c").read_text(encoding="utf-8")
     actual += "\n" + "\n".join(block(glue, "uint64_t " + name + "(")
                                   for name in ("hos_title_input", "hos_frame_step_buttons"))
