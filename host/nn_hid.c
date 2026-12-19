@@ -42,7 +42,7 @@
 #include "vr_game.h"   /* ((Triforce VR) vr_pad_read, vr_session_on) */
 #include "input_movie.h"   /* ((Triforce) MoviePad, MovieMotion: input recordings, host/input_movie.c) */
 _Static_assert(sizeof(HosMotionState) == sizeof(((MovieMotion *)0)->v), "a motion reading is 18 floats in a recording");
-#include "flight_jump.h"   /* ((Triforce, 11-24) the no-clip flight's Jump) */
+#include "flight_jump.h"   /* ((Triforce, 11-24) Moon Jump's button) */
 #include "radial_menu_game.h"   /* ((Triforce) hos_radial_pad_read) */
 
 enum { B_A = 0, B_B, B_X, B_Y, B_LS, B_RS, B_L, B_R, B_ZL, B_ZR, B_PLUS, B_MINUS, B_LEFT, B_UP, B_RIGHT, B_DOWN };
@@ -1624,7 +1624,7 @@ static void walk_keys(int32_t keys[4], int percent) {
     }
 }
 
-static uint64_t flight_input;
+static uint64_t jump_input;
 static uint64_t free_camera_axes;
 static int free_camera_height;
 static int move_stick_held;   /* ((Triforce) the left stick pushed, as the game got it: hos_move_stick_held) */
@@ -1633,62 +1633,27 @@ static int move_stick_held;   /* ((Triforce) the left stick pushed, as the game 
    last given is pushed past an eighth of its travel: the player steers Link */
 int hos_move_stick_held(void) { return __atomic_load_n(&move_stick_held, __ATOMIC_RELAXED); }
 
-uint64_t hos_flight_input(void) {
-    return __atomic_load_n(&flight_input, __ATOMIC_RELAXED);
-}
+/* ((Triforce) Cheats' Moon Jump, host/oot_no_clip.c) what the game was last given: the left stick (bits 0-15 across, 16-31 up),
+   and bit 32 while its Jump is held in play */
+uint64_t hos_jump_input(void) { return __atomic_load_n(&jump_input, __ATOMIC_RELAXED); }
 
 uint64_t hos_free_camera_input(int *height) {
     *height = __atomic_load_n(&free_camera_height, __ATOMIC_RELAXED);
     return __atomic_load_n(&free_camera_axes, __ATOMIC_RELAXED);
 }
 
-/* ((Triforce, 11-24) The no-clip flight's Jump, as the game has it: X, or B with its Swap Jump Controls (host/flight_jump.h;
-   Link's update reads the option, host/hos_main.c). It was B always, which this game's Jump is not by default, so a
-   double-tap of Jump never took off. HOS_FLIGHT_JUMP=B: B always, as before) */
+/* ((Triforce) the game's Jump, for Cheats' Moon Jump: X, or B with its Swap Jump Controls (host/flight_jump.h; Link's update
+   reads the option, host/hos_main.c). HOS_FLIGHT_JUMP=B: B always, =X: X */
 static uint64_t flight_jump(void) {
     extern volatile int hos_oot_jump_swapped;
     static int mode = -1;
     if (mode < 0) {
         mode = flight_jump_mode_env(getenv("HOS_FLIGHT_JUMP"));
         if (mode != FLIGHT_JUMP_GAME)
-            hos_log("hid: no-clip flight takes off with %s, whatever the game's Swap Jump Controls says (HOS_FLIGHT_JUMP)",
+            hos_log("hid: Moon Jump's button is %s, whatever the game's Swap Jump Controls says (HOS_FLIGHT_JUMP)",
                     mode == FLIGHT_JUMP_ALWAYS_B ? "B" : "X");
     }
     return flight_jump_bit(mode, __atomic_load_n(&hos_oot_jump_swapped, __ATOMIC_RELAXED));
-}
-
-static int flight_jump_shortcut(uint64_t *buttons, int mode, int menu_open, int free_camera) {
-    int hos_oot_flight_shortcut_ready(void);
-    static int64_t first_press;
-    static int held, consume_jump;
-    const uint64_t jump = flight_jump();
-    const int down = !!(*buttons & jump);
-    /* ((Triforce) nor while the game waits for ocarina notes: X, the game's Jump, is one of them) */
-    if (mode < 0 || menu_open || free_camera || hos_oc_wait == 1 || !hos_oot_flight_shortcut_ready() || !game_in_front()) {
-        first_press = 0;
-        held = 1;
-        consume_jump = 0;
-        return mode > 0;
-    }
-    if (down && !held) {
-        const int64_t now = hos_now_ns();
-        if (first_press && now - first_press <= 300000000) {
-            mode = !mode;
-            rx_option_set(HOS_OPT_CHEAT_FLIGHT, mode);
-            mode = rx_option(HOS_OPT_CHEAT_FLIGHT, -1);
-            first_press = 0;
-            consume_jump = mode == 0;
-            hos_log("cheats: no-clip flight %s (a double-tap of %s)", mode > 0 ? "took off" : "landed",
-                    jump == 1ULL << B_B ? "B" : "X");
-        } else {
-            first_press = now;
-        }
-    } else if (!down) {
-        consume_jump = 0;
-    }
-    held = down;
-    if (consume_jump) *buttons &= ~jump;
-    return mode > 0;
 }
 
 /* ((Triforce) 11-24) The ocarina's note layer, rebuilt at every read_input: the note rows held, then their inputs
@@ -1805,6 +1770,25 @@ static void compare_to_play(int64_t now) {
         asked_ns = 0;
     }
 }
+/* ((Triforce) a teleport or an age switch chosen in the menu: the game takes it at Link's update, so the game's menus under it
+   are left as compare_to_play leaves them: B on the Options, then on the pause menu, again if its screen still runs 1.5 s later.
+   Done once neither ran for 300 ms, given up after 5 s (the game takes it whenever they are left then) */
+static void leave_menus(int64_t now) {
+    static int64_t asked_ns, menus_ns, tap_ns[2];
+    if (rx_option(HOS_OPT_LEAVE_MENUS, 0) == 1) asked_ns = menus_ns = now, tap_ns[0] = tap_ns[1] = 0;
+    if (!asked_ns) return;
+    const int options = hos_oot_options_front(), pause = !options && hos_oot_pause_front();
+    if (options || pause) {
+        const int i = options ? 0 : 1;
+        menus_ns = now;
+        if (!tap_ns[i] || now - tap_ns[i] >= 1500000000LL) {
+            hos_hid_tap("0:B/80");
+            hos_log("hid: to play for a teleport or an age switch: B on the %s", i ? "pause menu" : "Options");
+            tap_ns[i] = now;
+        }
+    }
+    if (now - menus_ns >= 300000000LL || now - asked_ns >= 5000000000LL) asked_ns = 0;
+}
 static void read_input(uint64_t *buttons, int32_t stick[4]) {
     *buttons = 0;
     memset(stick, 0, 4 * sizeof *stick);
@@ -1897,6 +1881,7 @@ static void read_input(uint64_t *buttons, int32_t stick[4]) {
         }
         was_open = open;
     }
+    leave_menus(hos_now_ns());
     compare_to_play(hos_now_ns());   /* ((Triforce, 11-30) the ReShade comparison asked from the pause menu's Options) */
     uint64_t down = 0;   /* (the pads' buttons and the bound keys down at this read) */
     {   /* (hookshot) while the Insert menu is open the pads are its own, as the keyboard is (key()), and after it
@@ -2163,7 +2148,7 @@ static void npad_states(Ctx *c) {
     void hos_input_movie_end(const MoviePad *p);
     MoviePad given;
     const int played = connected && hos_input_movie_begin(&given);
-    uint64_t axes = 0, flight = 0;   /* (the free camera and flight cheats' inputs, taken from the sticks) */
+    uint64_t axes = 0;   /* (the free camera's input, taken from the sticks) */
     int height = 0;
     if (played) {   /* (the pads still read for the Insert menu (hos_pad_raw), not the game's input; behind other windows
                        only as the player's Controller in background row lets them) */
@@ -2225,21 +2210,12 @@ static void npad_states(Ctx *c) {
         }
         const int menu_open = rx_option(1, 0);
         const int free_camera = rx_option(HOS_OPT_CHEAT_CAMERA, 0);
-        const int flying = flight_jump_shortcut(&buttons, rx_option(HOS_OPT_CHEAT_FLIGHT, -1), menu_open, free_camera);
         if (free_camera && !menu_open) {
             for (int i = 0; i < 4; i++) axes |= (uint64_t)(uint16_t)stick[i] << (16 * i);
             height = (int)(buttons >> B_R & 1) - (int)(buttons >> B_L & 1);
             memset(stick, 0, sizeof stick);
             buttons &= ~((1ULL << B_L) | (1ULL << B_R));
-        } else if (flying && !menu_open && hos_oc_wait != 1) {   /* ((Triforce) the ocarina out: X is its note) */
-            const uint64_t climb = flight_jump() | (1ULL << B_R);   /* ((Triforce, 11-24) the game's Jump: flight_jump) */
-            const int vertical = !!(buttons & climb) - (int)(buttons >> B_L & 1);
-            flight = (uint16_t)stick[0] | (uint64_t)(uint16_t)stick[1] << 16 |
-                     (uint64_t)(uint16_t)vertical << 32;
-            stick[0] = stick[1] = 0;
-            buttons &= ~(climb | (1ULL << B_L));
         }
-        __atomic_store_n(&flight_input, flight, __ATOMIC_RELAXED);
         __atomic_store_n(&move_stick_held, abs(stick[0]) > 4096 || abs(stick[1]) > 4096, __ATOMIC_RELAXED);   /* ((Triforce) the Movement speed tool) */
         __atomic_store_n(&free_camera_axes, axes, __ATOMIC_RELAXED);
         __atomic_store_n(&free_camera_height, height, __ATOMIC_RELAXED);
@@ -2256,13 +2232,16 @@ static void npad_states(Ctx *c) {
     if (played) {
         buttons = given.bits;
         memcpy(stick, given.stick, sizeof given.stick);
-        __atomic_store_n(&flight_input, given.flight, __ATOMIC_RELAXED);
         __atomic_store_n(&move_stick_held, abs(stick[0]) > 4096 || abs(stick[1]) > 4096, __ATOMIC_RELAXED);
         __atomic_store_n(&free_camera_axes, given.axes, __ATOMIC_RELAXED);
         __atomic_store_n(&free_camera_height, given.height, __ATOMIC_RELAXED);
     } else if (connected) {
-        const MoviePad pad = {buttons, {stick[0], stick[1], stick[2], stick[3]}, flight, axes, height};
+        const MoviePad pad = {buttons, {stick[0], stick[1], stick[2], stick[3]}, 0, axes, height};
         hos_input_movie_end(&pad);   /* (recording: the frame's pad; else one load and back) */
+    }
+    if (connected) {   /* ((Triforce) Moon Jump: hos_jump_input; not over a menu of ours, nor while X is an ocarina note) */
+        const int held = (buttons & flight_jump()) && !rx_option(1, 0) && !rx_option(HOS_OPT_CHEAT_CAMERA, 0) && hos_oc_wait != 1;
+        __atomic_store_n(&jump_input, (uint16_t)stick[0] | (uint64_t)(uint16_t)stick[1] << 16 | (uint64_t)held << 32, __ATOMIC_RELAXED);
     }
     /* (Triforce) the buttons the game is given, for the mods' cheats that run while buttons are held (host/mod_cheats.c) */
     if (connected) __atomic_store_n(&hos_npad_buttons, buttons, __ATOMIC_RELAXED);

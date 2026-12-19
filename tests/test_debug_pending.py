@@ -46,12 +46,12 @@ def main():
     menu = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
     tick = function(menu, "void menu_tick() {")
     inventory = tick[tick.index("} else if (open_now.load() && page == 4) {"):tick.index("} else if (open_now.load() && page == 6) {")]
-    check("debug_pending::amount_step(was, item_choice, count, press[4] ? 1 : -1)" in inventory
-          and "debug_pending::toggle(was, item_choice)" in inventory and "compare_exchange_weak" in inventory,
+    check("item_edits.step(item_choice, count, press[4] ? 1 : -1);" in inventory and "item_edits.press(item_choice);" in inventory
+          and "cheat_action" not in inventory,
           "the Inventory's presses do not add to the change waiting")
     check("cheat_action.store(OOT_CHEAT_ITEM_ACTION" not in inventory, "a press on the Inventory still replaces the change waiting")
     draw = function(menu, "void draw_inventory(")
-    check("debug_pending::shown(pending, item_choice, item_counts[item_choice]" in draw and "debug_pending::shown(pending, i, item_counts[i]" in draw,
+    check("debug_pending::shown(item_edits.at(item_choice), item_choice, item_counts[item_choice]" in draw and "debug_pending::shown(item_edits.at(i), i, item_counts[i]" in draw,
           "the Inventory does not show the change waiting")
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "debug_pending_test.exe"

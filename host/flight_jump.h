@@ -1,8 +1,6 @@
-/* (Triforce, 11-24) The Debug tab's No-clip flight: the button its double-tap takes off and lands with, and holds to climb.
-   It is the game's own Jump: X, or B with the game's Swap Jump Controls (its option OptionData.IsChangeJumpButton, a Bool of
-   GameData; host/hos_main.c reads it at Link's update and says it here through hos_oot_jump_swapped). The tool had B, the
-   jump of the game it came from, so the Jump the player pressed (X, the keyboard's Space) never took off.
-   HOS_FLIGHT_JUMP=B keeps B whatever the game's option says, as before; =X keeps X. Read by host/nn_hid.c, and by
+/* (Triforce) The game's own Jump, for Cheats' Moon Jump (host/oot_no_clip.c): X, or B with the game's Swap Jump Controls (its
+   option OptionData.IsChangeJumpButton, a Bool of GameData; host/hos_main.c reads it at Link's update and says it here through
+   hos_oot_jump_swapped). HOS_FLIGHT_JUMP=B keeps B whatever the game's option says; =X keeps X. Read by host/nn_hid.c, and by
    tests/test_flight_jump.py, which compiles these rules. */
 #ifndef HOS_FLIGHT_JUMP_H
 #define HOS_FLIGHT_JUMP_H

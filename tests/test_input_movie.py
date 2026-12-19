@@ -514,7 +514,7 @@ int main(int argc, char **argv) {
         else hos_input_movie_end(&p);
         printf("READ %d %d %llx %d %d %llx %llx %d\n", fr, played, (unsigned long long)p.bits, (int)p.stick[0], (int)p.stick[1],
                (unsigned long long)p.flight, (unsigned long long)p.axes, (int)p.height);
-        printf("OPT %d %d\n", fr, rx_option(33, 0));   /* (the flight row, as the host reads it after the frame's first read) */
+        printf("OPT %d %d\n", fr, rx_option(477, 0));   /* (the No Clip row, as the host reads it after the frame's first read) */
         /* motion */
         MovieMotion h[16];
         memset(h, 0, sizeof h);
@@ -620,11 +620,10 @@ def wiring():
     check("if (connected && !played) {" in npad[begin:merge + 1], "a played read still runs the merge")
     end, write = npad.find("hos_input_movie_end(&pad);"), npad.find("G64(e + 8) = buttons;")
     check(merge < end < write, "the word given to the game is not the one the recording took or gave")
-    check("const MoviePad pad = {buttons, {stick[0], stick[1], stick[2], stick[3]}, flight, axes, height};" in npad,
+    check("const MoviePad pad = {buttons, {stick[0], stick[1], stick[2], stick[3]}, 0, axes, height};" in npad,
           "the cheats' inputs are not in the recording")
     given = npad.find("buttons = given.bits;")
-    check(merge < given < write and "__atomic_store_n(&flight_input, given.flight, __ATOMIC_RELAXED);" in npad[given:end] and
-          "__atomic_store_n(&free_camera_axes, given.axes, __ATOMIC_RELAXED);" in npad[given:end],
+    check(merge < given < write and "__atomic_store_n(&free_camera_axes, given.axes, __ATOMIC_RELAXED);" in npad[given:end],
           "a frame's pad (and the cheats' inputs) not given to a played or later read")
     check("if (connected && !played) buttons = oc_pad_word(buttons);" in npad[merge:end] and npad.count("oc_pad_word(") == 1,
           "the note buttons' word is made somewhere else than before the recording")
@@ -929,21 +928,21 @@ def glue(cc, tmp):
     print("PASS: Link past HOS_INPUT_SYNC_MAX: diverged, said once, nothing put back after it")
 
     # the Debug tools: a teleport taken at frame 50 recorded; the replay gives it at 50 and takes not the player's at 53. The
-    # flight row turned on at frame 60: the replay answers rx_option with it from 60, and the player's (none) after the end
+    # No Clip row turned on at frame 60: the replay answers rx_option with it from 60, and the player's (none) after the end
     acts = tmp / "acts.jsonl"
-    run(exe, {"HOS_INPUT_RECORD": str(acts), "ACTIONAT": "50", "FAKEOPT": "33:1@60"}, 150)
+    run(exe, {"HOS_INPUT_RECORD": str(acts), "ACTIONAT": "50", "FAKEOPT": "477:1@60"}, 150)
     lines = [json.loads(ln) for ln in acts.read_text(encoding="utf-8").splitlines() if ln.strip()]
     check([e for e in lines if e.get("cmd") == "action"] == [{"f": 29, "cmd": "action", "a": 1005}],
           "the action line: %s" % [e for e in lines if e.get("cmd") == "action"])
     opts = [(e["f"], e["id"], e["v"]) for e in lines if e.get("cmd") == "option"]
-    check(opts == [(0, 32, 0), (0, 33, 0), (0, 35, 0), (0, 207, 0), (0, 203, 0), (39, 33, 1)], "the option lines: %s" % opts)
+    check(opts == [(0, 32, 0), (0, 477, 0), (0, 478, 0), (0, 35, 0), (0, 207, 0), (0, 203, 0), (39, 477, 1)], "the option lines: %s" % opts)
     got, logs = run(exe, {"HOS_INPUT_PLAY": str(acts), "SCRAMBLE": "1", "ACTIONAT": "50"}, 170)
     check(got["ACTION"] == {50: ["1005", "0"], 53: ["0", "1"]}, "the replay's actions: %s" % got["ACTION"])
     check(any("1 of 1 actions given (0 not); 1 live actions not taken" in ln for ln in logs), "actions' end: %s" % logs[-3:])
     check(got["OPT"][59] == ["0"] and all(got["OPT"][fr] == ["1"] for fr in range(60, 150)) and got["OPT"][160] == ["0"],
           "the replay's flight row: %s" % [(fr, got["OPT"][fr]) for fr in (59, 60, 149, 150, 160)])
     again2 = tmp / "acts-again.jsonl"   # (a replay recorded too writes the recording's rows, not the player's)
-    run(exe, {"HOS_INPUT_PLAY": str(acts), "HOS_INPUT_RECORD": str(again2), "SCRAMBLE": "1", "FAKEOPT": "33:7@0"}, 170)
+    run(exe, {"HOS_INPUT_PLAY": str(acts), "HOS_INPUT_RECORD": str(again2), "SCRAMBLE": "1", "FAKEOPT": "477:7@0"}, 170)
     mine = [json.loads(ln) for ln in again2.read_text(encoding="utf-8").splitlines() if ln.strip()]
     check([(e["f"], e["id"], e["v"]) for e in mine if e.get("cmd") == "option"] == opts,
           "a recorded replay's rows: %s" % [(e["f"], e["id"], e["v"]) for e in mine if e.get("cmd") == "option"])

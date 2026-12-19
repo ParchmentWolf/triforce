@@ -936,7 +936,7 @@ int rx_memory_holders(char *out, size_t n) {
 /* (Triforce) An input recording's playback answers the Debug tools rows it holds (host/input_movie.c): the player's menu
    changes nothing in a replay, nor the replay the player's menu. With nothing played, one atomic load */
 #include "input_movie.h"
-_Static_assert(MOVIE_OPT_HEARTS == HOS_OPT_CHEAT_HEARTS && MOVIE_OPT_FLIGHT == HOS_OPT_CHEAT_FLIGHT &&
+_Static_assert(MOVIE_OPT_HEARTS == HOS_OPT_CHEAT_HEARTS && MOVIE_OPT_NO_CLIP == HOS_OPT_NO_CLIP && MOVIE_OPT_MOON_JUMP == HOS_OPT_MOON_JUMP &&
                MOVIE_OPT_CAMERA == HOS_OPT_CHEAT_CAMERA && MOVIE_OPT_SPEED == HOS_OPT_CHEAT_SPEED &&
                MOVIE_OPT_DAMAGE == HOS_OPT_DAMAGE_TAKEN, "host/input_movie.h's Debug tools rows are vk_api.h's");
 int hos_input_movie_option(int id, int *v);

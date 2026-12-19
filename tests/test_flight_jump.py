@@ -1,15 +1,11 @@
-"""The Debug tab's No-clip flight takes off with the game's own Jump (host/flight_jump.h, host/nn_hid.c, host/hos_main.c;
-no game).
-
-The tool came from a game whose jump is B, and kept B: its double-tap took off and B held climbed. This game's Jump is X
-(the keyboard's Space), or B with its Swap Jump Controls, so the Jump the player double-tapped never took off and the
-row looked as if it did nothing (the owner, 11-24: "no clip not working").
+"""Cheats' Moon Jump rises with the game's own Jump (host/flight_jump.h, host/nn_hid.c, host/hos_main.c; no game): X (the
+keyboard's Space), or B with its Swap Jump Controls.
 
 Compiles host/flight_jump.h's rules and runs them: X by default and while the option is not read yet, B with Swap Jump
 Controls on, HOS_FLIGHT_JUMP=B or X whatever the option says. Checks that MurmurHash3("OptionData.IsChangeJumpButton") is
-the hash the header names (the game's option, as option.sav keys it), and reads the sources: nn_hid.c's shortcut and its
-climb take the bit from flight_jump() and no longer name B; hos_main.c reads the option at Link's update and says it; the
-Debug tab's help and the switches table say it.
+the hash the header names (the game's option, as option.sav keys it), and reads the sources: nn_hid.c's held Jump takes the bit
+from flight_jump() and leaves the press to the game; hos_main.c reads the option at Link's update and says it; the row's help
+and the switches table say it.
 
     python -I -B tests/test_flight_jump.py [--cc gcc]
 """
@@ -111,11 +107,9 @@ def main():
         check(run.returncode == 0 and run.stdout.strip() == "ok", "the rules: %s%s" % (run.stdout, run.stderr))
 
     hid = (ROOT / "host/nn_hid.c").read_text(encoding="utf-8")
-    shortcut = function(hid, "static int flight_jump_shortcut(")
-    check("const uint64_t jump = flight_jump();" in shortcut, "the double-tap is not the game's Jump (flight_jump)")
-    check("B_B" not in shortcut.replace('jump == 1ULL << B_B ? "B" : "X"', ""), "the double-tap still names B")
-    check("const uint64_t climb = flight_jump() | (1ULL << B_R);" in hid, "holding Jump to climb is not the game's Jump")
-    check("(1ULL << B_B) | (1ULL << B_R)" not in hid, "the climb still holds B")
+    check("const int held = (buttons & flight_jump()) && !rx_option(1, 0)" in hid, "Moon Jump's button is not the game's Jump")
+    check("hos_jump_input(void) { return __atomic_load_n(&jump_input" in hid, "what the game is given is not said to host/oot_no_clip.c")
+    check("flight_jump_shortcut" not in hid, "a press of Jump is taken from the game")
     jump = function(hid, "static uint64_t flight_jump(void) {")
     check('flight_jump_mode_env(getenv("HOS_FLIGHT_JUMP"))' in jump and "hos_oot_jump_swapped" in jump,
           "flight_jump does not follow HOS_FLIGHT_JUMP and the game's option")
@@ -127,10 +121,10 @@ def main():
           "Link's update does not read the game's Swap Jump Controls")
 
     menu = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
-    check("X (Space), or B with the game's Swap Jump Controls" in menu, "the No-clip flight row does not say which button")
+    check("Hold Jump to fly up: X, or B with the game's Swap Jump Controls." in menu, "the Moon Jump row does not say which button")
     docs = (ROOT / "docs/development.md").read_text(encoding="utf-8")
     check("`HOS_FLIGHT_JUMP=B`" in docs, "docs/development.md's switches have no HOS_FLIGHT_JUMP row")
-    print("PASS: no-clip flight takes off with the game's Jump (X, or B with Swap Jump Controls)")
+    print("PASS: Moon Jump rises with the game's Jump (X, or B with Swap Jump Controls)")
 
 
 if __name__ == "__main__":

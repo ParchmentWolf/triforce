@@ -61,7 +61,7 @@
          200-348 a pouch, 999 the age, 1000 + i a teleport, OOT_CHEAT_ITEM_ACTION + an item's edit. A replay takes the live ones no more and gives
          these at their frame
      {"f":F,"cmd":"option","id":I,"v":V}
-         a cheat's or Debug tools row the host reads (MOVIE_OPTION_IDS: Health, flight, the free camera, Link's speed,
+         a cheat's or Debug tools row the host reads (MOVIE_OPTION_IDS: Health, No Clip, Moon Jump, the free camera, Link's speed,
          damage taken) as it was from frame F: each at frame 0, then at each change. A replay answers rx_option with these
      {"f":F,"cmd":"anchor","n":N,"gap":G}
          Link's first update after G frames without one (a load: a teleport, a door, the age), the N-th since the start,
@@ -86,15 +86,16 @@
 #define MOVIE_ANCHOR_GAP 10      /* (frames without one of Link's updates that make the next an anchor: a load) */
 #define MOVIE_ANCHOR_SHIFT 900   /* (frames a replay's anchor may be from the recording's and still be it: 15 s of load) */
 #define MOVIE_ANCHOR_WAIT 900    /* (frames a replay waits at an anchor's frame for its own load to end) */
-/* (the Debug tools rows the host reads that change what the game does: gpu/vk/vk_api.h HOS_OPT_CHEAT_HEARTS 32, _FLIGHT 33,
-   _CAMERA 35, HOS_OPT_CHEAT_SPEED 207 and HOS_OPT_DAMAGE_TAKEN 203; host/rx_backend.c checks them against vk_api.h) */
+/* (the Debug tools rows the host reads that change what the game does: gpu/vk/vk_api.h HOS_OPT_CHEAT_HEARTS 32,
+   _CAMERA 35, HOS_OPT_NO_CLIP 477, HOS_OPT_MOON_JUMP 478, HOS_OPT_CHEAT_SPEED 207 and HOS_OPT_DAMAGE_TAKEN 203; host/rx_backend.c checks them against vk_api.h) */
 #define MOVIE_OPT_HEARTS 32
-#define MOVIE_OPT_FLIGHT 33
+#define MOVIE_OPT_NO_CLIP 477
+#define MOVIE_OPT_MOON_JUMP 478
 #define MOVIE_OPT_CAMERA 35
 #define MOVIE_OPT_SPEED 207
 #define MOVIE_OPT_DAMAGE 203
-#define MOVIE_OPTION_IDS {MOVIE_OPT_HEARTS, MOVIE_OPT_FLIGHT, MOVIE_OPT_CAMERA, MOVIE_OPT_SPEED, MOVIE_OPT_DAMAGE}
-#define MOVIE_OPTIONS 5
+#define MOVIE_OPTION_IDS {MOVIE_OPT_HEARTS, MOVIE_OPT_NO_CLIP, MOVIE_OPT_MOON_JUMP, MOVIE_OPT_CAMERA, MOVIE_OPT_SPEED, MOVIE_OPT_DAMAGE}
+#define MOVIE_OPTIONS 6
 
 /* (a point of the run: frame f, the hook's call i within it; in the order they come) */
 static inline uint64_t movie_key(uint32_t f, uint32_t i) {
@@ -116,7 +117,7 @@ static inline uint32_t movie_at_step(MovieAt *a, uint32_t f) {
 typedef struct {
     uint64_t bits;
     int32_t stick[4];   /* (lx, ly, rx, ry) */
-    uint64_t flight;    /* (the flight cheat's packed stick and climb, nn_hid.c flight_input; 0 without it) */
+    uint64_t flight;    /* (an older recording's flight tool's input: 0 now) */
     uint64_t axes;      /* (the free camera cheat's packed sticks, free_camera_axes) */
     int32_t height;     /* (the free camera's height: R up, L down) */
 } MoviePad;
