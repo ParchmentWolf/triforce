@@ -448,6 +448,8 @@ enum { HOS_OPT_INFINITE = 473 };
 enum { HOS_OPT_TIMELESS = 474 };
 /* ((Triforce) HOS_OPT_SUPER_TUNIC: Cheats' Super Tunic, 1 on (host/oot_timeless.c hos_oot_super_tunic)) */
 enum { HOS_OPT_SUPER_TUNIC = 475 };
+/* ((Triforce) HOS_OPT_FIREPROOF_SHIELD: Cheats' Fireproof Deku Shield, 1 on (host/oot_timeless.c fireproof_update)) */
+enum { HOS_OPT_FIREPROOF_SHIELD = 476 };
 enum { HOS_INFINITE_MONEY = 1, HOS_INFINITE_AMMO = 2, HOS_INFINITE_MAGIC = 4, HOS_INFINITE_NAYRU = 8, HOS_INFINITE_EPONA = 16,
        HOS_INFINITE_HEALTH = 32 };
 

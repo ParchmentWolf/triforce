@@ -11755,6 +11755,7 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_INFINITE) return menu_infinite();   // ((Triforce) Cheats' other Infinite rows, host/hos_main.c)
         if (id == HOS_OPT_TIMELESS) return menu_timeless_equipment();
         if (id == HOS_OPT_SUPER_TUNIC) return menu_super_tunic();
+        if (id == HOS_OPT_FIREPROOF_SHIELD) return menu_fireproof_shield();
         if (id == HOS_OPT_CHEAT_FLIGHT) return menu_player_flight();
         if (id == HOS_OPT_CHEAT_ACTION) return menu_take_cheat_action();
         if (id == HOS_OPT_CHEAT_CAMERA) return menu_free_camera();
