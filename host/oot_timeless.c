@@ -14,6 +14,9 @@
    wearer is young Link when his hips rest lower than the adult's, so the pause menu's figure is dressed the same. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
 
 #include "oot_body.h"
 #include "../gpu/vk/vk_api.h"
@@ -56,6 +59,41 @@ static void super_tunic_update(Ctx *c, uint64_t actor) {
     was = on;
 }
 
+/* Cheats' Fireproof Deku Shield: the shield's own "does not burn" (its equipment component, +0x1d8, +0x170 bit 1), which the game
+   sets in the places where the Deku Shield may not burn (DisableShieldDekuBurning) and f_804c1920 gives to what burns it at each of
+   its updates. Link's gear is in what he wears: +0x20 the places, 0x18 each: +8 the actor's link (+0x40 the actor, +0x48 its
+   number), +0x10 the number it had. Off again, the bit is as the game had it */
+static void fireproof_update(Ctx *c, uint64_t actor) {
+    static uint64_t shield;   /* (the one kept from burning, and whether the game had it so) */
+    static int was, the_games;
+    const int on = rx_option(HOS_OPT_FIREPROOF_SHIELD, 0) > 0;
+    if (!on && !was) return;
+    const uint64_t components = recomp_load64(c, actor + 0x270);
+    const uint64_t worn = plausible(components, 0x208) ? recomp_load64(c, components + 0x200) : 0;
+    if (!plausible(worn, 0x13a8) || recomp_load64(c, worn + 0x18) != actor) return;
+    for (int i = 0; i < 6; i++) {   /* (the sword, the second one, the shield, the bow and the tools) */
+        const uint64_t place = worn + 0x20 + 0x18ULL * i, link = recomp_load64(c, place + 8);
+        if (!plausible(link, 0x50) || recomp_load32(c, link + 0x48) != recomp_load32(c, place + 0x10)) continue;
+        const uint64_t it = recomp_load64(c, link + 0x40);
+        char name[48];
+        if (!plausible(it, 0x278) || !actor_name(c, it, name) || strcmp(name, "Weapon_Shield_Deku")) continue;
+        const uint64_t its = recomp_load64(c, it + 0x270), equipment = plausible(its, 0x1e0) ? recomp_load64(c, its + 0x1d8) : 0;
+        if (!plausible(equipment, 0x178) || recomp_load64(c, equipment + 0x18) != it) continue;
+        const uint8_t flags = (uint8_t)recomp_load8(c, equipment + 0x170);
+        if (on) {
+            if (it != shield) {
+                shield = it, the_games = flags >> 1 & 1;
+                hos_log("cheats: Fireproof Deku Shield: his shield does not burn%s", the_games ? " (nor in the game, here)" : "");
+            }
+            if (!(flags & 2)) the_games = 0, recomp_store8(c, equipment + 0x170, flags | 2);
+        } else if (it == shield && !the_games) recomp_store8(c, equipment + 0x170, flags & ~2);
+        break;
+    }
+    if (on != was) hos_log("cheats: Fireproof Deku Shield %s", on ? "on" : "off");
+    if (!on) shield = 0;
+    was = on;
+}
+
 /* f_830350a0, which has Link draw an item, has looked for it among what he keeps ready (found: 0 not there; key: its name's hash).
    The lent items stay in his list until the game is started again, so with the row off since they are not there, as in the game.
    Whose list it is shows by the bow, the adult's alone */
@@ -88,7 +126,12 @@ static const struct { const char *start; float size; } fit_parts[] = {
     {"Skl_Root", 0.86f}, {"Ph_Skirt", 0.86f}, {"Pod", 0.86f}, {"Ph_Porch", 0.86f},
 };
 #define FIT_REST 0.82f   /* (the torso, and what is not named above) */
-static struct { uint64_t tunic, wearer; int child, n; float size[FIT_BONES]; } fits[4];   /* (by the two skeletons' resources) */
+/* The tunics' bones young Link has none of (the skirt's, which his own names otherwise, the collar's and the shoulders' edges, the
+   pouch): nothing binds them, so they are placed here too. from: his bone, a skirt's own one or the parent's, or -1: the parent is
+   another of these (parent); rest: the bone's place in its parent's (3 rows of 4), a skirt bone has none */
+#define OWN_BONES 96
+typedef struct { int16_t bone, from, parent, skirt; float size, rest[12]; } OwnBone;
+static struct { uint64_t tunic, wearer; int child, n, owns; float size[FIT_BONES]; OwnBone own[OWN_BONES]; } fits[4];   /* (by the two skeletons' resources) */
 static int fit_next;
 static SRWLOCK fit_lock = SRWLOCK_INIT;
 
@@ -109,12 +152,73 @@ static int bone_named(Ctx *c, uint64_t res, int i, char out[48]) {
     out[n] = 0;
     return 1;
 }
+#define BODY_BONES 512
+static uint32_t name_hash(const char *name) {
+    uint32_t h = 2166136261u;
+    for (; *name; name++) h = (h ^ (uint8_t)*name) * 16777619u;
+    return h;
+}
+/* a bone's rest in its parent's: the turn at +0x3c (angles with the skeleton's +4 bit 12, else a quaternion), the place at +0x4c */
+static void bone_rest(Ctx *c, uint64_t res, int i, float m[12]) {
+    const uint64_t bone = recomp_load64(c, res + 0x10) + 0x58ULL * i;
+    float r[3][3];
+    if (recomp_load32(c, res + 4) & 0x1000) {
+        const double x = ld_f(c, bone + 0x3c), y = ld_f(c, bone + 0x40), z = ld_f(c, bone + 0x44);
+        const double cx = cos(x), sx = sin(x), cy = cos(y), sy = sin(y), cz = cos(z), sz = sin(z);
+        r[0][0] = (float)(cz * cy), r[0][1] = (float)(cz * sy * sx - sz * cx), r[0][2] = (float)(cz * sy * cx + sz * sx);
+        r[1][0] = (float)(sz * cy), r[1][1] = (float)(sz * sy * sx + cz * cx), r[1][2] = (float)(sz * sy * cx - cz * sx);
+        r[2][0] = (float)-sy, r[2][1] = (float)(cy * sx), r[2][2] = (float)(cy * cx);
+    } else {
+        const double x = ld_f(c, bone + 0x3c), y = ld_f(c, bone + 0x40), z = ld_f(c, bone + 0x44), w = ld_f(c, bone + 0x48);
+        r[0][0] = (float)(1 - 2 * (y * y + z * z)), r[0][1] = (float)(2 * (x * y - z * w)), r[0][2] = (float)(2 * (x * z + y * w));
+        r[1][0] = (float)(2 * (x * y + z * w)), r[1][1] = (float)(1 - 2 * (x * x + z * z)), r[1][2] = (float)(2 * (y * z - x * w));
+        r[2][0] = (float)(2 * (x * z - y * w)), r[2][1] = (float)(2 * (y * z + x * w)), r[2][2] = (float)(1 - 2 * (x * x + y * y));
+    }
+    for (int row = 0; row < 3; row++) {
+        for (int k = 0; k < 3; k++) m[4 * row + k] = r[row][k];
+        m[4 * row + 3] = (float)ld_f(c, bone + 0x4c + 4ULL * row);
+    }
+}
+static void own_bones_find(Ctx *c, int at) {   /* (under fit_lock) */
+    static uint32_t body[BODY_BONES];   /* (his bones' names) */
+    const uint64_t tunic = fits[at].tunic, wearer = fits[at].wearer;
+    const int bodies = recomp_load16(c, wearer + 0x38) < BODY_BONES ? recomp_load16(c, wearer + 0x38) : BODY_BONES;
+    int16_t his[FIT_BONES], own[FIT_BONES];   /* (each of the tunic's bones: his of the name, its place in the list; -1 none) */
+    char name[48];
+    for (int i = 0; i < bodies; i++) body[i] = bone_named(c, wearer, i, name) ? name_hash(name) : 0;
+    for (int i = 0; i < fits[at].n; i++) {
+        his[i] = own[i] = -1;
+        if (!bone_named(c, tunic, i, name)) continue;
+        for (int k = 0, h = (int)name_hash(name); k < bodies && his[i] < 0; k++)
+            if (body[k] == (uint32_t)h) his[i] = (int16_t)k;
+        if (his[i] >= 0 || fits[at].owns == OWN_BONES) continue;
+        OwnBone *const b = &fits[at].own[fits[at].owns];
+        memset(b, 0, sizeof *b);
+        b->bone = (int16_t)i, b->from = b->parent = -1, b->size = fits[at].size[i];
+        if (!strncmp(name, "Ph_SkirtAdult_", 14)) {   /* (his: Ph_Skirt_2_Back; the third of each row has _1 at its end) */
+            char mine[56];
+            for (int last = 0; last < 2 && b->from < 0; last++) {
+                snprintf(mine, sizeof mine, "Ph_Skirt_%s%s", name + 14, last ? "_1" : "");
+                for (int k = 0; k < bodies && b->from < 0; k++)
+                    if (body[k] == name_hash(mine)) b->from = (int16_t)k, b->skirt = 1;
+            }
+        }
+        if (b->from < 0) {
+            const int up = (int16_t)recomp_load16(c, recomp_load64(c, tunic + 0x10) + 0x58ULL * i + 0x22);
+            if (up < 0 || up >= i || (his[up] < 0 && own[up] < 0)) continue;
+            if (his[up] >= 0) b->from = his[up], b->size = fits[at].size[up];
+            else b->parent = own[up];
+            bone_rest(c, tunic, i, b->rest);
+        }
+        own[i] = (int16_t)fits[at].owns++;
+    }
+}
 static int fit_find(Ctx *c, uint64_t tunic, uint64_t wearer) {   /* (under fit_lock: which fit, made the first time) */
     for (int i = 0; i < 4; i++)
         if (fits[i].tunic == tunic && fits[i].wearer == wearer) return i;
     const int at = fit_next++ & 3;
     char name[48];
-    fits[at].tunic = tunic, fits[at].wearer = wearer, fits[at].child = 0;
+    fits[at].tunic = tunic, fits[at].wearer = wearer, fits[at].child = fits[at].owns = 0;
     for (int i = 0, n = recomp_load16(c, wearer + 0x38); i < n && i < 16; i++)
         if (bone_named(c, wearer, i, name) && !strcmp(name, "Skl_Root"))
             fits[at].child = ld_f(c, recomp_load64(c, wearer + 0x10) + 0x58ULL * i + 0x50) < CHILD_HIPS;
@@ -129,15 +233,24 @@ static int fit_find(Ctx *c, uint64_t tunic, uint64_t wearer) {   /* (under fit_l
                 break;
             }
     }
-    hos_log("timeless: a tunic's fit: %d bones, worn by %s", fits[at].n, fits[at].child ? "young Link (sized to him)" : "the adult (as it is)");
+    if (fits[at].child) own_bones_find(c, at);
+    hos_log("timeless: a tunic's fit: %d bones, %d placed by their own, worn by %s", fits[at].n, fits[at].owns, fits[at].child ? "young Link (sized to him)" : "the adult (as it is)");
     return at;
 }
 
 /* ---- his own clothes under it */
 static const char *const own_clothes[] = {"Mt_Cloth", "Mt_Cloth_Parts", "Mt_Cloth_Parts_AlphaMask", "Mt_Feather",
                                           "Mt_ShoulderBelt", "Mt_Vest", "Mt_Metal"};
-static struct { uint64_t model; uint32_t seen; } dressed[4];   /* (the models whose clothes are hidden, and Link's update then) */
+/* the models whose clothes are hidden: Link's update and the time then, and what the model was (its skeleton's resource and its
+   first part's class), so that one that is gone, its memory another thing's, is never called */
+static struct { uint64_t model, res, vt; int64_t ns; uint32_t seen; } dressed[4];
 static uint32_t updates;
+static uint64_t link_model;   /* (the Link of the game's own, at his last update; another is the pause menu's) */
+static uint64_t first_part_class(Ctx *c, uint64_t model) {
+    const uint64_t parts = plausible(model, 0x30) && recomp_load32(c, model + 0x20) ? recomp_load64(c, model + 0x28) : 0;
+    const uint64_t p = plausible(parts, 8) ? recomp_load64(c, parts) : 0, inst = plausible(p, 8) ? recomp_load64(c, p) : 0;
+    return plausible(inst, 0x300) ? recomp_load64(c, inst) : 0;
+}
 
 /* each shown or hidden on every part of the model (a part's instance: its find at +0xd0, its set at +0x1c8) */
 static void own_clothes_show(Ctx *c, uint64_t model, int show) {
@@ -165,6 +278,38 @@ static void own_clothes_show(Ctx *c, uint64_t model, int show) {
     }
 }
 
+/* each placed from his bones as they are now (a part's instance: a bone's place read by its +0x78; f_835aeee0 sets one of a model's) */
+static void own_bones_place(Ctx *c, uint64_t tunic, uint64_t wearer, int part, const OwnBone *own, int n) {
+    const uint64_t parts = recomp_load64(c, wearer + 0x28), p = plausible(parts, 8) ? recomp_load64(c, parts) : 0;
+    const uint64_t inst = plausible(p, 8) ? recomp_load64(c, p) : 0, vt = plausible(inst, 0x300) ? recomp_load64(c, inst) : 0;
+    const uint64_t read = vt >= hos_image_base && vt < hos_image_end ? recomp_load64(c, vt + 0x78) : 0, sp = (c->x[31] - 256) & ~15ULL;
+    float at[OWN_BONES][12];
+    if (read < hos_image_base || read >= hos_image_end) return;
+    for (int i = 0; i < n; i++) {
+        float from[12];
+        if (own[i].from >= 0) {
+            Ctx call = *c;
+            call.x[31] = sp - 64;
+            oot_call(&call, read, inst, sp, (uint64_t)own[i].from, 0);
+            for (int k = 0; k < 12; k++) from[k] = (float)ld_f(c, sp + 4ULL * k) * (k % 4 < 3 ? own[i].size : 1.0f);
+        } else memcpy(from, at[own[i].parent], sizeof from);
+        if (own[i].skirt) memcpy(at[i], from, sizeof from);
+        else
+            for (int row = 0; row < 3; row++)
+                for (int k = 0; k < 4; k++)
+                    at[i][4 * row + k] = from[4 * row] * own[i].rest[k] + from[4 * row + 1] * own[i].rest[4 + k] +
+                                         from[4 * row + 2] * own[i].rest[8 + k] + (k == 3 ? from[4 * row + 3] : 0);
+        for (int k = 0; k < 12; k++) {
+            union { float f; uint32_t u; } m = {.f = at[i][k]};
+            recomp_store32_sp(c, sp + 4ULL * k, m.u);
+        }
+        recomp_store32_sp(c, sp + 64, (uint32_t)(uint16_t)part | (uint32_t)(uint16_t)own[i].bone << 16);
+        Ctx call = *c;
+        call.x[31] = sp - 64;
+        oot_call(&call, 0x835aeee0ULL, tunic, sp + 64, sp, 0);
+    }
+}
+
 /* f_82ec2050, before it gives a piece's bone the wearer's place: x19 the binding (+0x1f0 the piece's actor), x20 the wearer's
    model, x21 the piece's, x22 which bone of the two's, x1 the piece's bone (its part, its index: s16s), x2 the place (3 rows of 4) */
 void hos_oot_timeless_bone(Ctx *c) {
@@ -182,12 +327,20 @@ void hos_oot_timeless_bone(Ctx *c) {
     if (child && !c->x[22]) {
         int i = 0;
         while (i < 4 && dressed[i].model != wearer) i++;
-        for (int k = 0; i == 4 && k < 4; k++)
-            if (!dressed[k].model) i = k;
-        if (i < 4) dressed[i].model = wearer, dressed[i].seen = updates;
+        if (i == 4) {   /* (a free place, or the one longest not seen) */
+            i = 0;
+            for (int k = 1; k < 4; k++)
+                if (dressed[i].model && (!dressed[k].model || dressed[k].ns < dressed[i].ns)) i = k;
+        }
+        dressed[i].model = wearer, dressed[i].res = body, dressed[i].vt = first_part_class(c, wearer);
+        dressed[i].seen = updates, dressed[i].ns = hos_now_ns();
     }
+    OwnBone own[OWN_BONES];
+    const int owns = child && !c->x[22] ? fits[at].owns : 0;
+    if (owns) memcpy(own, fits[at].own, sizeof own[0] * owns);
     ReleaseSRWLockExclusive(&fit_lock);
     if (!child) return;
+    if (owns) own_bones_place(c, c->x[21], wearer, (int16_t)recomp_load16(c, c->x[1]), own, owns);
     for (int row = 0; row < 3; row++)
         for (int k = 0; k < 3; k++) {   /* (the fourth of a row is the place itself) */
             const uint64_t v = c->x[2] + 16ULL * row + 4ULL * k;
@@ -198,8 +351,6 @@ void hos_oot_timeless_bone(Ctx *c) {
     if (!c->x[22]) own_clothes_show(c, wearer, 0);   /* (each time: the game may show them again) */
 }
 
-/* Link's update: his own clothes shown again once he wears no tunic over them (its bones not bound for a few updates; a model
-   that is not his now is only forgotten) */
 static void dress_at_change(Ctx *c, uint64_t actor) {   /* (the row switched: young Link dressed by it at once; the adult's slots were never shut) */
     static int was = -1;
     const int on = timeless_on();
@@ -227,19 +378,31 @@ static void effects_told(Ctx *c, uint64_t actor) {
     hos_log("timeless: his clothes keep off him: %s%s%s", bits & 2 ? "the heat" : "", bits == 6 ? ", " : "",
             bits & 4 ? "drowning" : bits ? "" : "nothing");
 }
+/* the pause menu's Link, from the menus' update (hos_oot_menu_tick), which goes on while the game's own Link has none: his own
+   clothes shown again once no tunic was put on him for 200 ms (the green one is no piece: the others are only taken off) */
+void hos_oot_timeless_menu(Ctx *c) {
+    uint64_t gone = 0, res = 0, vt = 0;
+    const int64_t now = hos_now_ns();
+    AcquireSRWLockExclusive(&fit_lock);
+    for (int i = 0; i < 4 && !gone; i++)
+        if (dressed[i].model && dressed[i].model != link_model && now - dressed[i].ns > 200000000LL)
+            gone = dressed[i].model, res = dressed[i].res, vt = dressed[i].vt, dressed[i].model = 0;
+    ReleaseSRWLockExclusive(&fit_lock);
+    if (gone && vt && first_part_class(c, gone) == vt && skeleton_res(c, gone, 0) == res) own_clothes_show(c, gone, 1);
+}
+/* Link's update: his own clothes shown again once he wears no tunic over them (its bones not bound for a few updates) */
 void hos_oot_timeless_update(Ctx *c, uint64_t actor) {
-    uint64_t gone = 0;
+    int gone = 0;
     dress_at_change(c, actor);
     super_tunic_update(c, actor);
+    fireproof_update(c, actor);
     effects_told(c, actor);
+    const uint64_t model = timeless_on() || link_model ? oot_call(c, 0x80994de0ULL, actor, 0, 0, 0) : 0;
     AcquireSRWLockExclusive(&fit_lock);
     updates++;
+    link_model = model;
     for (int i = 0; i < 4; i++)
-        if (dressed[i].model && updates - dressed[i].seen > 10) {
-            if (!gone) gone = dressed[i].model;
-            else if (dressed[i].model != gone) continue;   /* (the next, at the next update) */
-            dressed[i].model = 0;
-        }
+        if (model && dressed[i].model == model && updates - dressed[i].seen > 10) dressed[i].model = 0, gone = 1;
     ReleaseSRWLockExclusive(&fit_lock);
-    if (gone && oot_call(c, 0x80994de0ULL, actor, 0, 0, 0) == gone) own_clothes_show(c, gone, 1);
+    if (gone) own_clothes_show(c, model, 1);
 }

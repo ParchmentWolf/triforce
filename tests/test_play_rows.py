@@ -520,7 +520,7 @@ class PlayRowsTest(unittest.TestCase):
         menu = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
         page = menu[menu.index('MENU_HEADING(TAB_CHEATS, "Infinite"),'):]
         names = re.findall(r'\{TAB_CHEATS, "([^"]+)", &opts\.(\w+), 0, 1, 1, tx_onoff,\s*"[^"]*", nullptr, false, true, -1, false, "(\w+)"\},', page)
-        self.assertEqual([n for n, _, _ in names], ["Money", "Health", "Ammo", "Magic", "Nayru's Love", "Epona Boost", "Timeless Equipment", "Super Tunic"])
+        self.assertEqual([n for n, _, _ in names], ["Money", "Health", "Ammo", "Magic", "Nayru's Love", "Epona Boost", "Timeless Equipment", "Super Tunic", "Fireproof Deku Shield"])
         self.assertLess(page.index('"Epona Boost"'), page.index('MENU_HEADING(TAB_CHEATS, "Items"),'))
         self.assertLess(page.index('MENU_HEADING(TAB_CHEATS, "Items"),'), page.index('"Timeless Equipment"'))
         host = (ROOT / "host/hos_main.c").read_text(encoding="utf-8")
@@ -567,6 +567,7 @@ class PlayRowsTest(unittest.TestCase):
         self.assertIn("return timeless_on() ? 3 : most;", host)
         self.assertEqual(option_defaults()["timeless_equipment"], 0)
         self.assertEqual(option_defaults()["super_tunic"], 0)
+        self.assertEqual(option_defaults()["fireproof_shield"], 0)
         for name in ("Weapon_Range_Bow", "Item_DekuStick", "Item_Hammer", "Item_Hookshot", "Item_Longshot"):
             self.assertIn("0x%08xu" % murmur3(name), host)
 

@@ -3474,6 +3474,9 @@ Row rows[] = {
     // (Triforce: host/oot_timeless.c hos_oot_super_tunic)
     {TAB_CHEATS, "Super Tunic", &opts.super_tunic, 0, 1, 1, tx_onoff,
      "Every tunic Link wears protects him from both heat and drowning.", nullptr, false, true, -1, false, "super_tunic"},
+    // (Triforce: host/oot_timeless.c fireproof_update)
+    {TAB_CHEATS, "Fireproof Deku Shield", &opts.fireproof_shield, 0, 1, 1, tx_onoff,
+     "Fire doesn't burn up Link's Deku Shield.", nullptr, false, true, -1, false, "fireproof_shield"},
     // (Triforce, after NX2navi's Cheats tab: the cheats of the mods' cheat files, a row each once the host has named them)
     MENU_HEADING(TAB_GAMEPLAY, "Mod cheats"),   // (kModCheatHeading)
     MOD_CHEAT_ROWS8(0) MOD_CHEAT_ROWS8(8) MOD_CHEAT_ROWS8(16) MOD_CHEAT_ROWS8(24) MOD_CHEAT_ROWS8(32) MOD_CHEAT_ROWS8(40)
@@ -13086,6 +13089,7 @@ int menu_grass_distance() { return __atomic_load_n(&opts.grass_distance, __ATOMI
 int menu_heart_protection() { return opts.infinite_health ? 1 : -1; }
 int menu_timeless_equipment() { return opts.timeless_equipment != 0; }
 int menu_super_tunic() { return opts.super_tunic != 0; }
+int menu_fireproof_shield() { return opts.fireproof_shield != 0; }
 int menu_infinite() {
     return (opts.infinite_money ? HOS_INFINITE_MONEY : 0) | (opts.infinite_ammo ? HOS_INFINITE_AMMO : 0) |
            (opts.infinite_magic ? HOS_INFINITE_MAGIC : 0) | (opts.infinite_nayru ? HOS_INFINITE_NAYRU : 0) |

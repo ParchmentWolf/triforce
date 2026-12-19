@@ -217,6 +217,7 @@ saved in `triforce_options.ini` beside the game.
 | Epona Boost | Off, On: once spurred, Epona keeps her top speed until she slows down or stops (Gameplay tab, *Cheats*) |
 | Timeless Equipment | Off, On: Link wears and uses the swords, shields, tunics, boots, gauntlets and items of both ages, as a child or as an adult; restart the game after turning it on. The other age's bow or slingshot draws Link's own, as on the N64. Off, the game's own rules stand, for gear a glitch gives him too (Gameplay tab, *Cheats*) |
 | Super Tunic | Off, On: every tunic protects Link from both heat and drowning, as a child or as an adult |
+| Fireproof Deku Shield | Off, On: fire does not burn up the Deku Shield |
 | Game flags | The game's story and world flags by name, read from your game files: see which are set in your save, and set or clear one (Debug tab) |
 | Cutscenes | The game's events by name, read from your game files: start one (Debug tab) |
 | No-clip flight | With the row on, double-tap Jump to take off and land: X (Space), or B with the game's Swap Jump Controls; hold Jump or R to climb, L to descend (Debug tab) |
