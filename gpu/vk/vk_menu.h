@@ -189,6 +189,8 @@ struct Options {
     int timeless_equipment = 0;   // (Triforce) Cheats' Timeless Equipment (host/hos_main.c oot_timeless_tick, radial_menu.cpp wearable_now)
     int super_tunic = 0;   // (Triforce) Cheats' Super Tunic (host/oot_timeless.c hos_oot_super_tunic)
     int fireproof_shield = 0;   // (Triforce) Cheats' Fireproof Deku Shield (host/oot_timeless.c fireproof_update)
+    int no_clip = 0;     // (Triforce) Cheats' No Clip (host/oot_no_clip.c)
+    int moon_jump = 0;   // (Triforce) Cheats' Moon Jump (host/oot_no_clip.c)
     int text_speed = 0;   // how fast dialogue prints: 0 the game's, 1 2x, 2 4x, 3 instant (host/nn_vi.c, nx2/oot_patches.py; HOS_TEXT_SPEED)
     int fov = 100;        // (Triforce) Field of view: the camera's vertical angle in play, percent of the game's own, 50 to 150 (host/oot_fov.c)
     int text_size = 0;    // (Triforce) Text size: the text of dialogue, Navi and signs, 0 the game's own, 1 110%, 2 125%, 3 150%, 4 175%
@@ -313,7 +315,7 @@ struct Options {
     // (Triforce) Menu language: this menu's own. 0 Auto (the language the game runs in), 1 English (the default, as before
     // the row), then menu_i18n.h's other languages (vk_menu_i18n.h lang_name(menu_lang - 1)). Saved as menu_language
     int menu_lang = 1;
-    int debug_tools = 0;   // (hookshot) the Debug tab's tools (#785: flight, free camera, teleport, inventory): 0 off; HOS_OOT_CHEATS=1 also turns them on
+    int debug_tools = 0;   // (hookshot) the Debug tab's tools (#785: free camera, teleport, inventory): 0 off; HOS_OOT_CHEATS=1 also turns them on
     int mic = 1;          // (hookshot) the ocarina's microphone: 0 Off, 1 the system's default, 2.. a device as host->mic_name lists it (host/nn_audio_in.c)
     // (Triforce VR) the VR tab (vk_xr.cpp and host/vr_game.c read them through vk_xr_cfg; vr is read at the start)
     int vr = 1;                 // 0 off, 1 VR through OpenXR (Triforce VR: on unless the player turns it off)
@@ -421,7 +423,6 @@ void menu_option_set(int id, int value);   // (from the game's side: 7 the mouse
 int menu_setting(int index, MkwVkSetting* out);   // ((Triforce) the control bridge, host/control.c: the rows with a value)
 int menu_setting_set(const char* key, int value, MkwVkSetting* out);
 int menu_heart_protection();
-int menu_player_flight();
 int menu_free_camera();
 /// (Triforce) Cheats' Infinite rows that are on: HOS_INFINITE_* (vk_api.h)
 int menu_infinite();
@@ -431,9 +432,13 @@ int menu_timeless_equipment();
 int menu_super_tunic();
 /// (Triforce) Cheats' Fireproof Deku Shield: 1 on
 int menu_fireproof_shield();
+/// (Triforce) Cheats' No Clip and Moon Jump: 1 on
+int menu_no_clip();
+int menu_moon_jump();
 /// (Triforce) FasterQuest's Movement speed, percent of Link's own speed
 int menu_link_speed();
 int menu_take_cheat_action();
+int menu_take_leave();   // ((Triforce) 1 once when the menu closed for a teleport or an age switch)
 /// (Triforce) What a row of the System tab asked the host to do since the last call: HOS_SHARE_* (vk_api.h), 0 nothing
 int menu_take_share_ask();
 /// (Triforce) The next byte of a line the Debug tab's name pages wait to send (gpu/vk/oot_debug_link.h), a line feed at a

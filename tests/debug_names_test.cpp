@@ -316,6 +316,13 @@ static void test_states_and_lines() {
     got = "W";
     for (int ch; (ch = l.take()) != 0;) got += (char)ch;
     CHECK(got == "W 00000001\nW 00000003\n", "a line half read is dropped, or an older one kept: \"%s\"", got.c_str());
+    {   // flags changed while the game is paused: each waits, its newest change alone, and shows
+        Lines f;
+        f.push_flag("F 00000011 1"), f.push_flag("F 00000022 0"), f.push_flag("F 00000011 0");
+        CHECK(f.waiting.size() == 2 && f.flag_waits(0x11) == '0' && f.flag_waits(0x22) == '0' && !f.flag_waits(0x33), "a flag's change undoes another's");
+        f.take(), f.push_flag("F 00000011 1");
+        CHECK(f.waiting.size() == 3 && f.flag_waits(0x11) == '1' && f.waiting[0] == "F 00000011 0", "a line half read is changed");
+    }
     for (int i = 0; i < 3 * Lines::kLinesMax; i++) l.push("F 00000011 1");
     int lines = 0;
     for (int ch; (ch = l.take()) != 0;) lines += ch == '\n';

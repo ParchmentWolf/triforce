@@ -218,9 +218,10 @@ saved in `triforce_options.ini` beside the game.
 | Timeless Equipment | Off, On: Link wears and uses the swords, shields, tunics, boots, gauntlets and items of both ages, as a child or as an adult; restart the game after turning it on. The other age's bow or slingshot draws Link's own, as on the N64. Off, the game's own rules stand, for gear a glitch gives him too (Gameplay tab, *Cheats*) |
 | Super Tunic | Off, On: every tunic protects Link from both heat and drowning, as a child or as an adult |
 | Fireproof Deku Shield | Off, On: fire does not burn up the Deku Shield |
+| No Clip | Off, On: Link goes through walls, doors, blocks, ice, chests and the barrier around Ganon's Castle, which no longer hurts him; floors and ceilings stay solid |
+| Moon Jump | Off, On: hold Jump (X, or B with the game's Swap Jump Controls) to fly up, the left stick to steer; let go to fall |
 | Game flags | The game's story and world flags by name, read from your game files: see which are set in your save, and set or clear one (Debug tab) |
 | Cutscenes | The game's events by name, read from your game files: start one (Debug tab) |
-| No-clip flight | With the row on, double-tap Jump to take off and land: X (Space), or B with the game's Swap Jump Controls; hold Jump or R to climb, L to descend (Debug tab) |
 | Inventory | Unlock or relock items and change amounts, given to Link as the game gives them: a sword is equipped, the bracelet and the gauntlets are worn (Debug tab) |
 | Mod cheats | Off, On for each cheat of a mod's cheat file, under its own name (Gameplay tab, only with such a mod; see *Mods* below) |
 

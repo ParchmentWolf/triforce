@@ -46,9 +46,9 @@ def main():
     for table in re.findall(r"says\[kCheatRows\] = \{([^}]*)\}|buttons\[kCheatRows\] = \{([^}]*)\}", menu):
         entries = re.findall(r'"[^"]*"|nullptr', table[0] or table[1])
         check(len(entries) == 14, "a table of the tools' words has %d entries, not 14" % len(entries))
-    # the tab's layout: every tool but the two the Inventory page replaced and 0 (now Cheats' Health), once, each in one group
+    # the tab's layout: every tool but the two the Inventory page replaced, 0 (now Cheats' Health) and 1 (now its No Clip and Moon Jump), once, each in one group
     order = [int(n) for n in re.search(r"constexpr int debug_tools_order\[\] = \{([^}]*)\};", menu).group(1).split(",")]
-    check(sorted(order) == [1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13], "the Debug tab's order does not have every tool once: %s" % order)
+    check(sorted(order) == [2, 3, 4, 7, 8, 9, 10, 11, 12, 13], "the Debug tab's order does not have every tool once: %s" % order)
     groups = re.findall(r'\{"([^"]+)", (\d+), (\d+)\}', re.search(r"constexpr DebugGroup debug_groups\[\] = \{(.*?)\};", menu).group(1))
     at = 0
     for title, start, end in groups:
@@ -80,7 +80,7 @@ def main():
     # (the audit's findings, what a picture showed or the code said)
     # a held Left or Right repeats the key: the same request is not queued behind itself
     send = function(menu, "void names_send_flag(")
-    check("if (!names_ask.repeats(line)) names_ask.push(line);" in send, "a held key queues the same request again and again")
+    check("names_ask.push_flag(line);" in send, "a held key queues the same request again and again")
     # what the game's side said shows under the name it was said of, not under whichever is chosen
     check("names_status_of = p.list.names[p.choice], names_status_kind = kNamesFlags;" in send
           and "names_status_of = name, names_status_kind = kNamesEvents;" in function(menu, "void names_confirm("),
@@ -114,7 +114,9 @@ def main():
     # the Debug tools turned off: what was asked and not yet taken by the game's side is dropped
     check("if (!cheats_on() && names_asked.exchange(false, std::memory_order_relaxed)) {" in function(menu, "void names_tick(")
           and "names_ask.drop_but('W');" in function(menu, "void names_tick("), "lines asked with the Debug tools on are sent after they were turned off")
-    check("return cheats_on() ? action : 0;" in function(menu, "int menu_take_cheat_action("), "a tool's action is taken after the Debug tools were turned off")
+    taken = function(menu, "int menu_take_cheat_action(")
+    check(taken.index("if (!cheats_on()) {") < taken.index("item_edits.drop(), clock_action.store(0), cheat_action.store(0);") < taken.index("return 0;") < taken.index("item_edits.take()"),
+          "a tool's action is taken after the Debug tools were turned off")
     check("names_edit = false;   // (another list under the choice" in function(menu, "void names_tick("), "a flag's On and Off stay open over a new list")
     # the wheel turns the page shown and moves no choice
     mouse = function(menu, "void names_mouse(")
@@ -130,8 +132,8 @@ def main():
     check(code.count("ui::folder_files(") == function(menu, "void names_open(").count("ui::folder_files(") == 2,
           "the amiibo folder is listed before its page is opened")
     check(code.count("ui::game_files(") == 2 and function(menu, "void names_scan_thread(").count("ui::game_files(") == 2, "the game's files are read outside the scan")
-    pushes = {name: function(menu, "void %s(" % name).count("_ask.push(") for name in ("names_send_flag", "names_confirm", "names_tick")}
-    check(pushes == {"names_send_flag": 1, "names_confirm": 2, "names_tick": 1} and code.count("_ask.push(") == 4, "a line is made outside the pages: %s" % pushes)
+    pushes = {name: function(menu, "void %s(" % name).count("_ask.push") for name in ("names_send_flag", "names_confirm", "names_tick")}
+    check(pushes == {"names_send_flag": 1, "names_confirm": 2, "names_tick": 1} and code.count("_ask.push") == 4, "a line is made outside the pages: %s" % pushes)
     names_tick = function(menu, "void names_tick(")
     check("if (shows_flags || names_watching) {" in names_tick and "shows_flags = open && page == 6 && names_kind == kNamesFlags" in names_tick,
           "flags are asked for while the Game flags page is not shown")

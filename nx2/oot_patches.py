@@ -94,8 +94,6 @@ LIFE_HEAD = "void f_804bd8c0(Ctx *__restrict A64_NOESC c) {\n"
 MOVE_HEAD = "void f_82c415e0(Ctx *__restrict A64_NOESC c) {\n"
 MOVE_ANCHOR = ("if (((c->x[8] >> 1) & 1)) { goto L_82c41748; }\n")
 MOVE_MATRIX = "L_82c41778:;\n"
-WARP_HEAD = "void f_806d2530(Ctx *__restrict A64_NOESC c) {\n"
-WARP_ANCHOR = "{ uint64_t _t = c->x[8]; c->x[30] = 0x806d25c8ULL; A64_ICALL(c, _t); }\n"
 VIEW_HEAD = "void f_804e48c0(Ctx *__restrict A64_NOESC c) {\n"
 # (the head of the view's loop: a bare label, since nx2/poll.py puts the interrupt poll before each backward goto; with the
 # poll after the label in C lifted before that)
@@ -134,26 +132,10 @@ def patch_movement(source):
         return None
     bypass = ("    hos_oot_lift_player(c, c->x[19]);\n"
               + MOVE_ANCHOR)
-    body = source[start:end].replace(MOVE_ANCHOR, bypass, 1).replace(
-        MOVE_MATRIX, MOVE_MATRIX + "    hos_oot_flight_pose(c, c->x[19], c->x[25]);\n", 1)
+    body = source[start:end].replace(MOVE_ANCHOR, bypass, 1)
     source = source[:start] + body + source[end:]
     return source.replace('#include "a64.h"\n', '#include "a64.h"\n'
-                          'extern void hos_oot_lift_player(Ctx *c, uint64_t actor);\n'
-                          'extern void hos_oot_flight_pose(Ctx *c, uint64_t actor, uint64_t matrix);\n', 1)
-
-
-def patch_flight_rotation(source):
-    start = source.find(WARP_HEAD)
-    if start < 0:
-        return None
-    end = source.find("\n}", start)
-    body = source[start:end]
-    if end < 0 or body.count(WARP_ANCHOR) != 1:
-        return None
-    body = body.replace(WARP_ANCHOR, "    hos_oot_flight_rotation(c, c->x[0], c->x[1]);\n" + WARP_ANCHOR)
-    return (source[:start] + body + source[end:]).replace(
-        '#include "a64.h"\n', '#include "a64.h"\n'
-        'extern void hos_oot_flight_rotation(Ctx *c, uint64_t controller, uint64_t matrix);\n', 1)
+                          'extern void hos_oot_lift_player(Ctx *c, uint64_t actor);\n', 1)
 
 
 def patch_view(source):
@@ -2518,6 +2500,33 @@ def patch_timeless(s):
     return s, done
 
 
+# ((Triforce) Cheats' No Clip row, host/oot_no_clip.c) The physics' look at a contact, f_8023fd40 (x3 and x4 the two bodies, x5 the
+# contact): it decides whether the contact pushes back and tells it to the controllers, which slow down against a wall told as solid.
+# The host is asked before it: a contact of Link's it lets through is neither solved nor told
+NO_CLIP_HEAD = "void f_8023fd40(Ctx *__restrict A64_NOESC c) {\n"
+NO_CLIP_END = "L_80240998:;\n"   # (its one way out: what tells this version's function)
+NO_CLIP_HOOK = "    if (hos_oot_no_clip_contact(c, c->x[5], c->x[3], c->x[4])) return;   /* (nx2/oot_patches.py: No Clip) */\n"
+NO_CLIP_DECL = "extern int hos_oot_no_clip_contact(Ctx *c, uint64_t contact, uint64_t a, uint64_t b);\n"
+
+
+def patch_no_clip(s):
+    """The No Clip row's call: (s, 1) when it is in s (made now or before), (s, 0) when its function is not here or differs"""
+    at = _function(s, NO_CLIP_HEAD)
+    if at is None:
+        return s, 0
+    body = s[at[0]:at[1]]
+    if NO_CLIP_HOOK in body:
+        return s, 1
+    if body.count(NO_CLIP_END) != 1 or body.count("return;") != 1:
+        return s, 0
+    place = head_end(s, at[0] + len(NO_CLIP_HEAD)) - at[0]
+    body = body[:place] + NO_CLIP_HOOK + body[place:]
+    s = s[:at[0]] + body + s[at[1]:]
+    if NO_CLIP_DECL not in s:
+        s = s.replace('#include "a64.h"\n', '#include "a64.h"\n' + NO_CLIP_DECL, 1)
+    return s, 1
+
+
 def patch_cct_speed(s):
     """The Movement speed tool's calls: (s, how many of the four places are in s with their call, made now or before). A place
     whose function is not here, or whose code differs (another game version), is left as it is"""
@@ -2854,8 +2863,7 @@ def apply(gen, *, protect_hearts=False, required=False):
         for name, *_ in RADIAL_SITES:   # ((Triforce) the radial menus: without them the item bar shows behind a radial menu, the D-pad's icons)
             done[name] = 0
         done["player heart protection"] = 0
-        done["player flight"] = 0
-        done["player flight rotation"] = 0
+        done["Link's update"] = 0
         done["free camera"] = 0
         done["mouse camera"] = 0
         done["first person camera"] = 0   # ((Triforce) without it no first person on the screen: host/oot_first_person.c)
@@ -2913,6 +2921,7 @@ def apply(gen, *, protect_hearts=False, required=False):
     speed_sites = 0   # ((Triforce) patch_cct_speed: the Movement speed tool's four calls)
     boost_sites = 0   # ((Triforce) patch_epona_boost: the Epona Boost row's call)
     timeless_sites = 0   # ((Triforce) patch_timeless: the Timeless Equipment row's calls)
+    no_clip_sites = 0   # ((Triforce) patch_no_clip: the No Clip row's call)
     barrier_sites = 0   # ((Triforce) 11-24: patch_barrier_wait: the three job functions, the supported build's alone)
     for path in sorted(glob.glob(os.path.join(glob.escape(gen), "code_*.c"))):
         with open(path, encoding="utf-8", newline="") as f:
@@ -3024,13 +3033,8 @@ def apply(gen, *, protect_hearts=False, required=False):
         move = patch_movement(out) if protect_hearts else None
         if move is not None:
             out = move
-            done["player flight"] += 1
-            print("oot_patches: player flight in", os.path.basename(path))
-        rotation = patch_flight_rotation(out) if protect_hearts else None
-        if rotation is not None:
-            out = rotation
-            done["player flight rotation"] += 1
-            print("oot_patches: player flight rotation in", os.path.basename(path))
+            done["Link's update"] += 1
+            print("oot_patches: Link's update in", os.path.basename(path))
         mouse = patch_mouse_camera(out) if protect_hearts else None
         if mouse is not None:
             out = mouse
@@ -3328,6 +3332,11 @@ def apply(gen, *, protect_hearts=False, required=False):
             if ageless != out:
                 print("oot_patches: the Timeless Equipment row's call(s) in", os.path.basename(path))
             out = ageless
+            passed, found = patch_no_clip(out)
+            no_clip_sites += found
+            if passed != out:
+                print("oot_patches: the No Clip row's call in", os.path.basename(path))
+            out = passed
             waited, found = patch_barrier_wait(out)
             barrier_sites += found
             if waited != out:
@@ -3442,6 +3451,8 @@ def apply(gen, *, protect_hearts=False, required=False):
         print("oot_patches: WARNING: the amiibo's once-a-day check for the Unlimited amiibo uses row was found at %d of 1 place" % amiibo_sites)
     if protect_hearts and timeless_sites != len(TIMELESS_PLACES):   # (without them young Link wears no tunic or boots, or a giant's)
         print("oot_patches: WARNING: the Timeless Equipment row's places were found %d times, not %d" % (timeless_sites, len(TIMELESS_PLACES)))
+    if protect_hearts and no_clip_sites != 1:   # (without it Cheats' No Clip goes through nothing)
+        print("oot_patches: WARNING: the No Clip row's place was found %d times, not 1" % no_clip_sites)
     if protect_hearts and boost_sites != 1:   # (without it Cheats' Epona Boost does nothing)
         print("oot_patches: WARNING: the Epona Boost row's place was found %d times, not 1" % boost_sites)
     if protect_hearts and speed_sites != len(SPEED_PLACES):   # (without them FasterQuest's Movement speed does nothing, or part)

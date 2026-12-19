@@ -520,7 +520,7 @@ class PlayRowsTest(unittest.TestCase):
         menu = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
         page = menu[menu.index('MENU_HEADING(TAB_CHEATS, "Infinite"),'):]
         names = re.findall(r'\{TAB_CHEATS, "([^"]+)", &opts\.(\w+), 0, 1, 1, tx_onoff,\s*"[^"]*", nullptr, false, true, -1, false, "(\w+)"\},', page)
-        self.assertEqual([n for n, _, _ in names], ["Money", "Health", "Ammo", "Magic", "Nayru's Love", "Epona Boost", "Timeless Equipment", "Super Tunic", "Fireproof Deku Shield"])
+        self.assertEqual([n for n, _, _ in names], ["Money", "Health", "Ammo", "Magic", "Nayru's Love", "Epona Boost", "Timeless Equipment", "Super Tunic", "Fireproof Deku Shield", "No Clip", "Moon Jump"])
         self.assertLess(page.index('"Epona Boost"'), page.index('MENU_HEADING(TAB_CHEATS, "Items"),'))
         self.assertLess(page.index('MENU_HEADING(TAB_CHEATS, "Items"),'), page.index('"Timeless Equipment"'))
         host = (ROOT / "host/hos_main.c").read_text(encoding="utf-8")
@@ -544,6 +544,38 @@ class PlayRowsTest(unittest.TestCase):
             self.assertIn(o.BOOST_DECL, got)
             self.assertEqual(o.patch_epona_boost(got), (got, 1))
         self.assertEqual(o.patch_epona_boost("void f_1(void) {\n}\n"), ("void f_1(void) {\n}\n", 0))
+
+    def test_no_clip_patch(self):
+        """No Clip's hook (nx2/oot_patches.py patch_no_clip): asked once, before the game looks at the contact, and left as it is"""
+        o = oot_patches
+        for local in ("", o.FLAG_DECL):
+            lift = '#include "a64.h"\n' + o.NO_CLIP_HEAD + local + "    c->x[5] = 1;\n" + o.NO_CLIP_END + "return;\n}\n"
+            got, n = o.patch_no_clip(lift)
+            self.assertEqual(n, 1)
+            self.assertIn(o.NO_CLIP_HEAD + local + o.NO_CLIP_HOOK, got)
+            self.assertIn(o.NO_CLIP_DECL, got)
+            self.assertEqual(o.patch_no_clip(got), (got, 1))
+        self.assertEqual(o.patch_no_clip(o.NO_CLIP_HEAD + o.NO_CLIP_END + "return;\nreturn;\n}\n")[1], 0)   # (another game version)
+
+    def test_teleport_and_age_leave_the_menus(self):
+        """A teleport and an age switch shut the menu and have the host leave the game's menus (host/nn_hid.c leave_menus)"""
+        menu = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
+        for action in re.findall(r"cheat_action\.store\((?:999|1000 \+ teleport_choice)\);.*\n\s*(.*)", menu):
+            self.assertTrue(action.startswith("leave_for_play();"), action)
+        self.assertEqual(menu.count("leave_for_play();"), 4 if "HOS_NETPLAY_TP_GO, net_tp_id" in menu else 3)
+        self.assertIn("if (id == HOS_OPT_LEAVE_MENUS) return menu_take_leave();", (ROOT / "gpu/vk/vk_replay.cpp").read_text(encoding="utf-8"))
+        self.assertIn("    leave_menus(hos_now_ns());", (ROOT / "host/nn_hid.c").read_text(encoding="utf-8"))
+
+    def test_misc_cheats_off(self):
+        """No Clip and Moon Jump are Off by default, and with them off nothing of Link's is touched (host/oot_no_clip.c)"""
+        host = (ROOT / "host/oot_no_clip.c").read_text(encoding="utf-8")
+        contact = host[host.index("int hos_oot_no_clip_contact("):]
+        self.assertLess(contact.index("if (!__atomic_load_n(&link_bodies[0]"), contact.index("recomp_store64("))
+        self.assertIn("link_bodies_set(c, controller, on);", host)
+        self.assertIn("list = on && plausible(controller, 0x60) ?", host)
+        self.assertIn("if (!held || !controller) { since = 0; return; }", host)
+        for key in ("no_clip", "moon_jump"):
+            self.assertEqual(option_defaults()[key], 0)
 
     def test_timeless_patch(self):
         """Timeless Equipment's hooks (nx2/oot_patches.py patch_timeless): each once at its call, and left as they are"""

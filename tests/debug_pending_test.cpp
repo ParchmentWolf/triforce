@@ -40,9 +40,15 @@ int main() {
     pending = 0;
     for (int i = 0; i < 100; i++) pending = dp::amount_step(pending, 3, 500, -1);
     CHECK(dp::amount_delta(pending, 3) == -64 && applied(pending, 3, 500) == 436, "a hundred steps back say %d", dp::amount_delta(pending, 3));
-    // another item's waiting action is replaced, as before; the first item shows what the game said
-    pending = dp::amount_step(dp::amount_step(0, 4, 2, 1), 5, 9, 1);
-    CHECK(dp::shown(pending, 4, 2) == 2 && dp::shown(pending, 5, 9) == 10, "a change of another item is shown");
+    // several items changed while the game is paused: each change waits and shows, each is taken once
+    dp::Edits<84> edits;
+    edits.step(4, 2, 1), edits.step(5, 9, 1), edits.step(4, 2, 1), edits.press(12), edits.press(20), edits.press(20);
+    CHECK(dp::shown(edits.at(4), 4, 2) == 4 && dp::shown(edits.at(5), 5, 9) == 10 && dp::shown(edits.at(12), 12, 0) == 1 && dp::shown(edits.at(20), 20, 0) == 0,
+          "a change of one item undoes another's");
+    const int a = edits.take(), b = edits.take(), d = edits.take();
+    CHECK(applied(a, 4, 2) == 4 && applied(b, 5, 9) == 10 && applied(d, 12, 0) == 1 && !edits.take(), "the items' changes are not each taken once");
+    edits.press(83), edits.drop();
+    CHECK(!edits.take(), "a dropped change is taken");
     // the last item of the table: its actions are not another item's
     pending = dp::amount_step(0, 83, 1, 1);
     CHECK(dp::amount_delta(pending, 82) == 0 && !dp::toggles(pending, 82) && dp::amount_delta(pending, 83) == 1, "an item's action read as another's");

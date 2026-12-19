@@ -300,9 +300,10 @@ struct States {
 
 /// The lines a page waits to send, a byte a read (HOS_OPT_DEBUG_ASK, HOS_OPT_AMIIBO_ASK): each ends with a line feed,
 /// 0 while there is none. The game's side reads them only while the game runs, so of the lines that only say what the
-/// page shows now (those beginning with `latest`: W) the newest alone is kept, and no more than kLinesMax wait
+/// page shows now (those beginning with `latest`: W) the newest alone is kept, and no more than kLinesMax wait. A flag has one
+/// line waiting, its newest (push_flag): any number of flags can be changed while the game is paused
 struct Lines {
-    static constexpr int kLinesMax = 32;
+    static constexpr int kLinesMax = 1024;
     std::vector<std::string> waiting;
     size_t at = 0;   // (how much of waiting[0] was read)
     void push(const std::string& line, char latest = 0) {
@@ -311,6 +312,23 @@ struct Lines {
             else i++;
         }
         if ((int)waiting.size() < kLinesMax) waiting.push_back(line);
+    }
+    /// A flag's line ("F hash value"): in the place of the one that waits for the same flag, when none of it was read
+    void push_flag(const std::string& line) {
+        for (size_t i = at ? 1 : 0; i < waiting.size(); i++)
+            if (line.size() > 10 && !waiting[i].compare(0, 10, line, 0, 10)) {
+                waiting[i] = line;
+                return;
+            }
+        push(line);
+    }
+    /// What a flag's waiting line makes of it: '1' or '0'; 0 when none waits
+    char flag_waits(uint32_t hash) const {
+        char line[32];
+        if (!oot_ask_flag(line, sizeof line, hash, 1)) return 0;
+        for (size_t i = waiting.size(); i-- > 0;)
+            if (waiting[i].size() == 12 && !waiting[i].compare(0, 10, line, 10)) return waiting[i][11];
+        return 0;
     }
     int take() {
         if (waiting.empty()) return 0;

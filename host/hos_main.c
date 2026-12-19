@@ -19,7 +19,7 @@
 #include "../gpu/vk/oot_debug_link.h"   /* ((Triforce) the Game flags and Cutscenes pages' lines) */
 #include "achievements.h"               /* ((Triforce) what an achievement asks of the save data: host/achievements.c) */
 #include "save_files.h"                 /* ((Triforce) the title's file select: host/save_files.c) */
-#include "flight_jump.h"                /* ((Triforce, 11-24) the no-clip flight's Jump: the game's Swap Jump Controls */
+#include "flight_jump.h"                /* ((Triforce, 11-24) Moon Jump's button: the game's Swap Jump Controls */
 #include "pouch_live.h"                 /* ((Triforce, 11-24) the Inventory's items given to the game's live pouch */
 #include "../gpu/vk/ultrawide_rows.h"   /* ((Triforce) the Ultrawide row's shapes: ultrawide_ratio) */
 #include "../gpu/vk/output_sizes.h"   /* ((Triforce) the picture for the Output resolution and a shape: output_picture) */
@@ -772,7 +772,7 @@ static void driver_cache_folder(void) {
 
 int hos_oot_protect_hearts;
 volatile int hos_oot_live_action;   /* (test runs) the live input file's "!cheat <action>": host/nn_hid.c */
-/* ((Triforce, 11-24) the game's Swap Jump Controls, for the no-clip flight's Jump (host/flight_jump.h, host/nn_hid.c): 1 on,
+/* ((Triforce, 11-24) the game's Swap Jump Controls, for Moon Jump's button (host/flight_jump.h, host/nn_hid.c): 1 on,
    0 off, -1 not read yet. Read at Link's update once a second, oot_update_player_cheats) */
 volatile int hos_oot_jump_swapped = -1;
 
@@ -2128,6 +2128,8 @@ static uint64_t oot_gameplay_view(Ctx *c) {
     return camera ? recomp_load64(c, camera + 120) : 0;
 }
 
+uint64_t hos_oot_gameplay_view(Ctx *c) { return oot_gameplay_view(c); }   /* ((Triforce) host/oot_no_clip.c */
+
 static float oot_load_float(Ctx *c, uint64_t addr) {
     const uint32_t bits = recomp_load32(c, addr);
     float value;
@@ -2153,14 +2155,11 @@ static void oot_bench_tick(Ctx *c, uint64_t actor, int64_t now) {
     const int sent = oot_teleport(c, actor, (unsigned)want);
     hos_bench_teleport_sent(want, sent && teleport_result != 0);   /* (a request the event manager refused: asked again soon) */
 }
-static _Thread_local uint64_t flight_transform_controller;
-static _Thread_local uint64_t flight_pose_actor;
-static _Thread_local float flight_transform_yaw;
 static int64_t flight_player_seen;
-static int flight_event_playing;   /* ((Triforce) an event plays (a text box, a cutscene): no double-tap of Jump takes off then */
+static int flight_event_playing;   /* ((Triforce) an event plays (a text box, a cutscene): no Moon Jump then */
 
 /* ((Triforce) FasterQuest's Movement speed, HOS_OPT_CHEAT_SPEED in percent) Link's controller (vtable 0x84c54f10, the
-   one OneShotPhysicsCctChangePosition moves, found from his components as the flight finds it) and the percent, for
+   one OneShotPhysicsCctChangePosition moves, found from his components as Mark / Return find it) and the percent, for
    hos_oot_cct_speed, which scales the forward speed the game sets on it. At 1x no controller is looked for and none is
    kept. (The controller's speed rate beside it, +476, is no use: the game sets it again before each step.) */
 static void oot_player_speed(Ctx *c, uint64_t components) {
@@ -2354,11 +2353,9 @@ static void oot_timeless_tick(Ctx *c, int64_t now) {
 
 static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components) {
     int rx_option(int id, int otherwise);
-    static uint64_t flying_actor, marked_actor, marked_controller;
-    static int64_t last_tick, last_player_tick;
-    static float target[3], velocity[3], mark[3], yaw;
-    const int flying = rx_option(HOS_OPT_CHEAT_FLIGHT, 0) > 0;
-    if (!flying) flying_actor = 0;
+    static uint64_t marked_actor, marked_controller;
+    static int64_t last_player_tick;
+    static float mark[3];
     const int64_t now = hos_now_ns();
     __atomic_store_n(&flight_player_seen, now, __ATOMIC_RELAXED);
     {
@@ -2396,7 +2393,7 @@ static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components
     int taken = action;   /* ((Triforce) what the game took, for an input recording: not an age switch to the age Link has) */
     oot_map_refresh(c, now);   /* ((Triforce) the control bridge's map and state; nothing without HOS_CONTROL) */
     oot_teleport_followup(c, actor);
-    {   /* ((Triforce, 11-24) the game's Swap Jump Controls, once a second, for the no-clip flight's Jump: host/flight_jump.h) */
+    {   /* ((Triforce, 11-24) the game's Swap Jump Controls, once a second, for Moon Jump's button: host/flight_jump.h) */
         static int64_t next_jump_read;
         int swapped = 0;
         if (now >= next_jump_read) {
@@ -2404,7 +2401,7 @@ static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components
             const int was = hos_oot_jump_swapped, is = oot_gamedata_bool(c, FLIGHT_JUMP_HASH, &swapped) ? swapped : -1;
             if (is != was) {
                 hos_oot_jump_swapped = is;
-                hos_log("cheats: the game's Jump is %s (Swap Jump Controls %s): no-clip flight takes off with it", is > 0 ? "B" : "X",
+                hos_log("cheats: the game's Jump is %s (Swap Jump Controls %s): Moon Jump's button", is > 0 ? "B" : "X",
                         is < 0 ? "not found" : is ? "on" : "off");
             }
         }
@@ -2415,6 +2412,8 @@ static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components
     oot_timeless_tick(c, now);
     void hos_oot_timeless_update(Ctx *c, uint64_t actor);   /* host/oot_timeless.c */
     hos_oot_timeless_update(c, actor);
+    void hos_oot_no_clip_update(Ctx *c, uint64_t components, int event);   /* host/oot_no_clip.c */
+    hos_oot_no_clip_update(c, components, __atomic_load_n(&flight_event_playing, __ATOMIC_RELAXED));
     oot_link_tick(c, actor, now);   /* ((Triforce) the Game flags and Cutscenes pages) */
     oot_achievements_tick(c, now);   /* ((Triforce) host/achievements.c) */
     oot_save_card_tick(c, now);      /* ((Triforce) host/save_files.c: this save file's card) */
@@ -2544,7 +2543,7 @@ const int give_pending = crawl.give_pending;
         if (crawl_goto) crawl_holding = hold, crawl_actor = actor;
         if (!hold || crawl_actor != actor) crawl_holding = 0;   /* (another Link: another map) */
     }
-    if (!flying && action != 2 && action != 3 && !crawl_goto && !crawl_holding) return;
+    if (action != 2 && action != 3 && !crawl_goto && !crawl_holding) return;
 
     // Follow OneShotPhysicsCctChangePosition to Link's controller.
     const unsigned offsets[] = {80, 32, 16, 8};
@@ -2567,7 +2566,7 @@ const int give_pending = crawl.give_pending;
         marked_controller = controller;
         hos_log("cheats: marked position %.2f %.2f %.2f", mark[0], mark[1], mark[2]);
     }
-    if (crawl_goto || (crawl_holding && !flying)) {   /* (the crawl: Link put at its place, and kept there while held) */
+    if (crawl_goto || crawl_holding) {   /* (the crawl: Link put at its place, and kept there while held) */
         const Ctx saved = *c;
         const uint64_t arg = c->x[31] - 16;
         for (unsigned i = 0; i < 3; i++) {
@@ -2584,81 +2583,27 @@ const int give_pending = crawl.give_pending;
         if (crawl_goto)
             hos_log("cheats: crawl: Link put at %.1f %.1f %.1f%s", crawl_target[0], crawl_target[1], crawl_target[2],
                     crawl_holding ? ", held" : "");
-        if (!flying && action != 2 && action != 3) return;
+        if (action != 2 && action != 3) return;
     }
-    const int returning = action == 3 && marked_controller == controller;
-    if (action == 3 && !returning) hos_log("cheats: no mark for this player controller");
-    if (!flying && !returning) return;
-    const int64_t elapsed = now - last_tick;
-    if (flying_actor != actor)
-        yaw = atan2f(oot_load_float(c, actor + 816), oot_load_float(c, actor + 840));
-    if (returning) {
-        memcpy(target, mark, sizeof target);
-        memset(velocity, 0, sizeof velocity);
-        flying_actor = flying ? actor : 0;
-    } else if (flying_actor != actor || elapsed < 0 || elapsed > 250000000) {
-        for (unsigned i = 0; i < 3; i++) target[i] = oot_load_float(c, actor + 796 + i * 4);
-        memset(velocity, 0, sizeof velocity);
-        flying_actor = actor;
-        last_tick = now;
-        return;
-    } else if (elapsed == 0) {
+    if (action != 3) return;
+    if (marked_controller != controller) {
+        hos_log("cheats: no mark for this player controller");
         return;
     }
-    last_tick = now;
-
-    DWORD foreground = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
-    if (!returning) {
-        const float dt = fminf((float)elapsed * 1e-9f, 0.05f);
-        float desired[3] = {0};
-        if (foreground == GetCurrentProcessId() && !rx_option(1, 0) && !rx_option(HOS_OPT_CHEAT_CAMERA, 0)) {
-            uint64_t hos_flight_input(void);
-            const uint64_t axes = hos_flight_input();
-            const float right = (int16_t)axes / 32767.0f, forward = (int16_t)(axes >> 16) / 32767.0f;
-            const int vertical = (GetAsyncKeyState(VK_PRIOR) < 0) - (GetAsyncKeyState(VK_NEXT) < 0);
-            const uint64_t view = oot_gameplay_view(c);
-            float rx = 1, rz = 0;
-            if (view && recomp_load64(c, view) == 0x84c18a88ULL) {
-                const float x = oot_load_float(c, view + 8), z = oot_load_float(c, view + 16);
-                const float length = hypotf(x, z);
-                if (length > 0.01f) rx = x / length, rz = z / length;
-            }
-            desired[0] = rx * right + rz * forward;
-            desired[1] = vertical ? vertical : (int16_t)(axes >> 32);
-            desired[2] = rz * right - rx * forward;
-        }
-        const float length = sqrtf(desired[0] * desired[0] + desired[1] * desired[1] + desired[2] * desired[2]);
-        const float speed = 4.0f / fmaxf(1.0f, length);
-        const float blend = 1.0f - expf(-12.0f * dt);
-        for (unsigned i = 0; i < 3; i++) {
-            velocity[i] += (desired[i] * speed - velocity[i]) * blend;
-            target[i] += velocity[i] * dt;
-        }
-        if (hypotf(desired[0], desired[2]) > 0.08f) {
-            const float delta = remainderf(atan2f(desired[0], desired[2]) - yaw, 6.28318531f);
-            yaw += fmaxf(-8.0f * dt, fminf(delta, 8.0f * dt));
-        }
-    }
-
     const Ctx saved = *c;
     const uint64_t arg = c->x[31] - 16;
     for (unsigned i = 0; i < 3; i++) {
         uint32_t bits;
-        memcpy(&bits, &target[i], sizeof bits);
+        memcpy(&bits, &mark[i], sizeof bits);
         recomp_store32_sp(c, arg + i * 4, bits);
     }
     recomp_store32_sp(c, arg + 12, 0);
     c->x[31] = arg;
     c->x[0] = controller;
     c->x[1] = arg;
-    flight_transform_yaw = yaw;
-    flight_pose_actor = flying && !returning ? actor : 0;
-    flight_transform_controller = flying && !returning ? controller : 0;
     change_position(c);
-    flight_transform_controller = 0;
     *c = saved;
-    if (returning) hos_log("cheats: returned to %.2f %.2f %.2f", mark[0], mark[1], mark[2]);
+    hos_log("cheats: returned to %.2f %.2f %.2f", mark[0], mark[1], mark[2]);
 }
 #endif
 
@@ -2704,47 +2649,10 @@ int hos_oot_gamedata_bool64(uint64_t id, int *at) {
 int hos_oot_flight_shortcut_ready(void) {
 #if defined(_WIN32) || defined(__linux__)   /* (the debug tools: host/posix has what they call) */
     const int64_t seen = __atomic_load_n(&flight_player_seen, __ATOMIC_RELAXED);
-    /* ((Triforce) not while an event plays: a double press closing a text box set Link flying) */
+    /* ((Triforce) not while an event plays: the press that closes a text box is no jump) */
     return seen && hos_now_ns() - seen < 250000000 && !__atomic_load_n(&flight_event_playing, __ATOMIC_RELAXED);
 #else
     return 0;
-#endif
-}
-
-#if defined(_WIN32) || defined(__linux__)   /* (the debug tools: host/posix has what they call) */
-static void oot_write_flight_rotation(Ctx *c, uint64_t matrix) {
-    const float s = sinf(flight_transform_yaw), co = cosf(flight_transform_yaw);
-    const float rotation[3][3] = {{co, 0, s}, {0, 1, 0}, {-s, 0, co}};
-    for (unsigned row = 0; row < 3; row++) {
-        for (unsigned col = 0; col < 3; col++) {
-            uint32_t bits;
-            memcpy(&bits, &rotation[row][col], sizeof bits);
-            recomp_store32(c, matrix + row * 16 + col * 4, bits);
-        }
-    }
-}
-#endif
-
-void hos_oot_flight_rotation(Ctx *c, uint64_t controller, uint64_t matrix) {
-#if defined(_WIN32) || defined(__linux__)   /* (the debug tools: host/posix has what they call) */
-    if (flight_transform_controller == controller) oot_write_flight_rotation(c, matrix);
-#else
-    (void)c;
-    (void)controller;
-    (void)matrix;
-#endif
-}
-
-void hos_oot_flight_pose(Ctx *c, uint64_t actor, uint64_t matrix) {
-#if defined(_WIN32) || defined(__linux__)   /* (the debug tools: host/posix has what they call) */
-    if (flight_pose_actor == actor) {
-        flight_pose_actor = 0;
-        oot_write_flight_rotation(c, matrix);
-    }
-#else
-    (void)c;
-    (void)actor;
-    (void)matrix;
 #endif
 }
 
@@ -2771,8 +2679,6 @@ static int oot_put_link(Ctx *c, uint64_t components, const float pos[3]) {
     c->x[31] = arg;
     c->x[0] = controller;
     c->x[1] = arg;
-    flight_pose_actor = 0;
-    flight_transform_controller = 0;
     change_position(c);
     *c = saved;
     return 1;
@@ -2781,7 +2687,6 @@ static int oot_put_link(Ctx *c, uint64_t components, const float pos[3]) {
 
 void hos_oot_lift_player(Ctx *c, uint64_t actor) {
 #if defined(_WIN32) || defined(__linux__)   /* (the debug tools: host/posix has what they call) */
-    flight_pose_actor = 0;
     if (recomp_load64(c, actor) != 0x84b45e18ULL) return;
     const uint64_t components = recomp_load64(c, actor + 624);
     const uint64_t movement = components ? recomp_load64(c, components + 800) : 0;
