@@ -180,6 +180,14 @@ struct Options {
     // (HOS_OPT_HOLD_TOGGLE, 191: host/nn_hid.c npad_states)
     int toggle[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     int move_speed = 0;   // (Triforce) FasterQuest's Movement speed: 1x, 1.25x, 1.5x, 2x, 3x Link's own (host/hos_main.c hos_oot_cct_speed)
+    int infinite_health = 0;   // (Triforce) Cheats' Health: Link loses no hearts (host/hos_main.c hos_oot_hearts_enabled)
+    int infinite_money = 0;   // (Triforce) Cheats' other Infinite rows (host/hos_main.c oot_infinite_tick, hos_oot_epona_boost)
+    int infinite_ammo = 0;
+    int infinite_magic = 0;
+    int infinite_nayru = 0;
+    int infinite_epona = 0;
+    int timeless_equipment = 0;   // (Triforce) Cheats' Timeless Equipment (host/hos_main.c oot_timeless_tick, radial_menu.cpp wearable_now)
+    int super_tunic = 0;   // (Triforce) Cheats' Super Tunic (host/oot_timeless.c hos_oot_super_tunic)
     int text_speed = 0;   // how fast dialogue prints: 0 the game's, 1 2x, 2 4x, 3 instant (host/nn_vi.c, nx2/oot_patches.py; HOS_TEXT_SPEED)
     int fov = 100;        // (Triforce) Field of view: the camera's vertical angle in play, percent of the game's own, 50 to 150 (host/oot_fov.c)
     int text_size = 0;    // (Triforce) Text size: the text of dialogue, Navi and signs, 0 the game's own, 1 110%, 2 125%, 3 150%, 4 175%
@@ -414,6 +422,12 @@ int menu_setting_set(const char* key, int value, MkwVkSetting* out);
 int menu_heart_protection();
 int menu_player_flight();
 int menu_free_camera();
+/// (Triforce) Cheats' Infinite rows that are on: HOS_INFINITE_* (vk_api.h)
+int menu_infinite();
+/// (Triforce) Cheats' Timeless Equipment: 1 on
+int menu_timeless_equipment();
+/// (Triforce) Cheats' Super Tunic: 1 on
+int menu_super_tunic();
 /// (Triforce) FasterQuest's Movement speed, percent of Link's own speed
 int menu_link_speed();
 int menu_take_cheat_action();

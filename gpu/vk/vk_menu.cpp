@@ -197,7 +197,8 @@ enum MenuTab {
     TAB_MECH = TAB_DLSS5 + 1,         // ((Triforce) Gameplay's Enhancements: the Mechanics page
     TAB_1998 = TAB_MECH + 1,          // ((Triforce) Gameplay's Enhancements: the 1998 Features page
     TAB_FASTQ = TAB_1998 + 1,         // ((Triforce) Gameplay's Enhancements: the FasterQuest page
-    TAB_DIFFICULTY = TAB_FASTQ + 1,   // ((Triforce) the Mechanics page's Difficulty page: a page in a page; its row hidden while it has none
+    TAB_CHEATS = TAB_FASTQ + 1,       // ((Triforce) Gameplay's Enhancements: the Cheats page
+    TAB_DIFFICULTY = TAB_CHEATS + 1,   // ((Triforce) the Mechanics page's Difficulty page: a page in a page; its row hidden while it has none
     TAB_DF_ENEMY = TAB_DIFFICULTY + 1,   // ((Triforce) Difficulty's Lesser Enemies, Mini-Bosses and Bosses: the modifiers, and
     TAB_DF_MINI = TAB_DF_ENEMY + 1,      // each named one's own (TAB_DF_ONE)
     TAB_DF_BOSS = TAB_DF_MINI + 1,
@@ -248,6 +249,7 @@ constexpr char kDlss5Row[] = "DLSS 5 settings";
 constexpr char kMechRow[] = "Mechanics";
 constexpr char k1998Row[] = "1998 Features";
 constexpr char kFastQRow[] = "FasterQuest";
+constexpr char kCheatsRow[] = "Cheats";
 constexpr char kDifficultyRow[] = "Difficulty";   // ((Triforce) the Mechanics page's row that opens the Difficulty page)
 constexpr char kDfEnemyRow[] = "Lesser Enemies";   // ((Triforce) the Difficulty page's rows that open its three pages
 constexpr char kDfMiniRow[] = "Mini-Bosses";
@@ -270,6 +272,7 @@ constexpr SubPage kSubPages[] = {
     {TAB_MECH, TAB_GAMEPLAY, kMechRow, kMechRow},
     {TAB_1998, TAB_GAMEPLAY, k1998Row, k1998Row},
     {TAB_FASTQ, TAB_GAMEPLAY, kFastQRow, kFastQRow},
+    {TAB_CHEATS, TAB_GAMEPLAY, kCheatsRow, kCheatsRow},
     {TAB_DIFFICULTY, TAB_MECH, kDifficultyRow, kDifficultyRow},
     {TAB_DF_ENEMY, TAB_DIFFICULTY, kDfEnemyRow, kDfEnemyRow},
     {TAB_DF_MINI, TAB_DIFFICULTY, kDfMiniRow, kDfMiniRow},
@@ -3269,6 +3272,8 @@ Row rows[] = {
      "General gameplay settings that do not belong to a single category."},
     {TAB_GAMEPLAY, k1998Row, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_1998 page: kSubPages)
      "N64 Restoration Settings."},
+    {TAB_GAMEPLAY, kCheatsRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_CHEATS page: kSubPages)
+     "Make the game as easy as you like."},
     MENU_HEADING(TAB_MECH, "General"),
     {TAB_MECH, "Item Menu Overlay", &opts.radial_menus, 0, 1, 1, tx_item_overlay,   // ((Triforce) radial_menu.cpp
      "The quick inventory menu on L and R.", hn_item_overlay, false, true, -1, false, "item_menu_overlay"},
@@ -3368,6 +3373,29 @@ Row rows[] = {
      "What the D-pad does.", hn_radial_dpad, false, true, -1, false, "dpad"},
     {TAB_1998, "R Stick Mode", &opts.rstick_mode, 0, 1, 1, tx_rstick_mode,
      "What the right stick does. Not active in VR.", hn_rstick_mode, false, true},
+    MENU_HEADING(TAB_CHEATS, "Infinite"),
+    // (Triforce: Money, Ammo, Magic and Nayru's Love: host/hos_main.c oot_infinite_tick; Epona Boost: hos_oot_epona_boost)
+    {TAB_CHEATS, "Money", &opts.infinite_money, 0, 1, 1, tx_onoff,
+     "Your wallet stays full.", nullptr, false, true, -1, false, "infinite_money"},
+    // (Triforce: host/hos_main.c hos_oot_hearts_enabled)
+    {TAB_CHEATS, "Health", &opts.infinite_health, 0, 1, 1, tx_onoff,
+     "Link's hearts stay full. Hits can still knock him back.", nullptr, false, true, -1, false, "infinite_health"},
+    {TAB_CHEATS, "Ammo", &opts.infinite_ammo, 0, 1, 1, tx_onoff,
+     "Seeds, Deku Nuts, Deku Sticks, Magic Beans, Business Scrub Seeds, Arrows, Bombs and Bombchus stay full once you have them.", nullptr, false, true, -1, false, "infinite_ammo"},
+    {TAB_CHEATS, "Magic", &opts.infinite_magic, 0, 1, 1, tx_onoff,
+     "The Magic Meter stays full.", nullptr, false, true, -1, false, "infinite_magic"},
+    {TAB_CHEATS, "Nayru's Love", &opts.infinite_nayru, 0, 1, 1, tx_onoff,
+     "Once cast, Nayru's Love doesn't run out.", nullptr, false, true, -1, false, "infinite_nayru"},
+    {TAB_CHEATS, "Epona Boost", &opts.infinite_epona, 0, 1, 1, tx_onoff,
+     "Once spurred, Epona keeps her top speed until she slows down or stops.", nullptr, false, true, -1, false, "infinite_epona"},
+    MENU_HEADING(TAB_CHEATS, "Items"),
+    // (Triforce: host/hos_main.c oot_timeless_tick, the game's Equipment page; radial_menu.cpp wearable_now, the N64 page, the
+    // radial menu and the D-pad)
+    {TAB_CHEATS, "Timeless Equipment", &opts.timeless_equipment, 0, 1, 1, tx_onoff,
+     "Link can wear and use the gear and items of both ages, as a child or as an adult. Restart the game after turning it on.", nullptr, false, true, -1, false, "timeless_equipment"},
+    // (Triforce: host/oot_timeless.c hos_oot_super_tunic)
+    {TAB_CHEATS, "Super Tunic", &opts.super_tunic, 0, 1, 1, tx_onoff,
+     "Every tunic Link wears protects him from both heat and drowning.", nullptr, false, true, -1, false, "super_tunic"},
     // (Triforce, after NX2navi's Cheats tab: the cheats of the mods' cheat files, a row each once the host has named them)
     MENU_HEADING(TAB_GAMEPLAY, "Mod cheats"),   // (kModCheatHeading)
     MOD_CHEAT_ROWS8(0) MOD_CHEAT_ROWS8(8) MOD_CHEAT_ROWS8(16) MOD_CHEAT_ROWS8(24) MOD_CHEAT_ROWS8(32) MOD_CHEAT_ROWS8(40)
@@ -3452,11 +3480,9 @@ Row rows[] = {
      "hand's grab reach (white, cyan near something to take, red holding it). Faint where something is in front.",
      nullptr, false, true, -1, false, "vr_phys_show"},
     {TAB_DEBUG, "Debug tools", &opts.debug_tools, 0, 1, 1, tx_onoff,
-     "Testing tools: flight, a free camera, teleport, Link's age, items, the clock, heart protection and speed. Off "
-     "puts flight, the free camera and heart protection away and Link back to his own speed.", nullptr,
+     "Testing tools: flight, a free camera, teleport, Link's age, items and the clock."
+     " Off puts flight and the free camera away.", nullptr,
      false, true},
-    {TAB_DEBUG, "Heart protection", nullptr, 0, 0, 0, nullptr,
-     "Link loses no hearts. Hits can still knock him back.", nullptr, false, true, 0},
     {TAB_DEBUG, "No-clip flight", nullptr, 0, 0, 0, nullptr,
      "Double-tap Jump to take off and land: X (Space), or B with the game's Swap Jump Controls. Hold Jump or R to "
      "climb, L to descend.", nullptr, false, true, 1},
@@ -3817,7 +3843,6 @@ bool game_options_shown() {
 // (a line shown for a moment at the foot of the screen: the Debug tab unlocked or locked while the options are closed)
 char notice_text[64] = "";
 int64_t notice_until = 0;
-std::atomic<int> protect_hearts{-1};
 // -1 disables the shortcut, 0 enables it on the ground, and 1 means flying.
 std::atomic<int> player_flight{-1};
 std::atomic<int> free_camera{0};
@@ -3944,12 +3969,11 @@ void choose_inventory_filter(int filter) {
     inventory_amount = false;
     inventory_reveal();
 }
-constexpr int kCheatRows = 14;   // (the debug tools' rows: Row::cheat 0 to 13; 11 to 13 Triforce's name pages)
+constexpr int kCheatRows = 14;   // (the debug tools' rows: Row::cheat 1 to 13; 11 to 13 Triforce's name pages)
 /// A debug tool's value as its row shows it ("" an action: confirm does it)
 std::string cheat_value(int i) {
     char t[16];
     switch (i) {
-    case 0: return tx_onoff(protect_hearts.load() == 1);
     case 1: return tx_onoff(player_flight.load() >= 0);
     case 4: return snprintf(t, sizeof t, "%02d:00", clock_hour), t;
     case 5: return pouch_items[pouch_item];
@@ -5633,8 +5657,8 @@ int scrolled_to[kTabSlots];
     for (int& s : scrolled_to) s = -1;
     return true;
 }();
-static_assert(kTabSlots == 29, "a slot for each tab, the Motion page, ((Triforce VR)) the three VR pages, the Controls page, the Remembered page, the Simulated turf page and "
-                               "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's)");
+static_assert(kTabSlots == 30, "a slot for each tab, the Motion page, ((Triforce VR)) the three VR pages, the Controls page, the Remembered page, the Simulated turf page and "
+                               "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest, Cheats and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's)");
 float scroll_want[kTabSlots];   // (where scroll_at is going: the wheel moves it, a new selection too)
 // ((Triforce) the page slider: the scroll bar beside a list (scroll_bar), taken by the mouse. The owner: "I want you to make
 // that accessible for mouse. So when a player clicks that, it should be able to move up or down. How a normal touch slider
@@ -6084,8 +6108,8 @@ std::string apply_line(ui::Ctx& c, float px, float width) {
 /// and Change quantity are not shown (the Inventory page edits every amount)
 struct DebugGroup { const char* title; int from, to; };   // (debug_tools_order[from, to))
 // ((Triforce) Story & amiibo: the name pages' rows, after Player
-constexpr int debug_tools_order[] = {0, 1, 9, 10, 11, 12, 13, 8, 2, 3, 7, 4};
-constexpr DebugGroup debug_groups[] = {{"Player", 0, 4}, {"Story & amiibo", 4, 7}, {"Travel", 7, 10}, {"Camera & world", 10, 12}};
+constexpr int debug_tools_order[] = {1, 9, 10, 11, 12, 13, 8, 2, 3, 7, 4};
+constexpr DebugGroup debug_groups[] = {{"Player", 0, 3}, {"Story & amiibo", 3, 6}, {"Travel", 6, 9}, {"Camera & world", 9, 11}};
 constexpr int kDebugGroups = sizeof debug_groups / sizeof debug_groups[0];
 /// (Triforce) The Debug tab's list from the top, drawn as every other tab's (draw_options: the same column, rows and headings):
 /// the Debug tools switch; while the tools are on, each group of them under its heading (a group with no row shown has
@@ -6235,7 +6259,7 @@ float row_value_cell(ui::Ctx& c, const Row& r, ImVec2 va, ImVec2 vb, bool select
             vm = halves_meet(va, vb);
         }
     } else if (r.cheat >= 0) {   // (a debug tool: On and Off, Link's age, a choice of its own, or a button that acts)
-        if (r.cheat == 0 || r.cheat == 1 || r.cheat == 7) {
+        if (r.cheat == 1 || r.cheat == 7) {
             halves_cell(c, va, vb, "On", "Off", cheat_value(r.cheat) != "On", selected, false);
             vm = halves_meet(va, vb);
         } else if (age_shown(r.cheat)) {   // (Link's age now: the other half switches)
@@ -11673,10 +11697,6 @@ void menu_init() {
     bool has_options = false;
     const char* cheats = getenv("HOS_OOT_CHEATS");
     cheats_env = cheats && !strcmp(cheats, "1");
-    if (cheats_env) {
-        const char* hearts = getenv("HOS_OOT_PROTECT_HEARTS");
-        protect_hearts.store(hearts && !strcmp(hearts, "1"));
-    }
     if (host && host->screens) {   // ((Triforce) the connected screens, as the host found them at the start: before the file,
                                    // which an old Ultrawide row is read with)
         MkwVkScreen list[16];
@@ -12197,17 +12217,21 @@ bool menu_embedded() { return open_now.load(std::memory_order_relaxed) && embed_
 bool menu_game_options() { return game_options_shown(); }   // ((Triforce VR) the game's Options screen runs, our tabs over it)
 bool menu_backdrop_blurred() { return files_blur.load(std::memory_order_relaxed); }
 int menu_grass_distance() { return __atomic_load_n(&opts.grass_distance, __ATOMIC_RELAXED); }   // (the menu's thread writes it)
-// (the tools off on the Debug tab: flight, the free camera and heart protection put away; -1, heart protection never set, is the
-// host's own HOS_OOT_PROTECT_HEARTS)
-int menu_heart_protection() {
-    const int v = protect_hearts.load(std::memory_order_relaxed);
-    return cheats_on() || v < 0 ? v : 0;
+/// ((Triforce) Cheats' Health row, with the Debug tools on or off; off, -1: the host's own HOS_OOT_PROTECT_HEARTS)
+int menu_heart_protection() { return opts.infinite_health ? 1 : -1; }
+int menu_timeless_equipment() { return opts.timeless_equipment != 0; }
+int menu_super_tunic() { return opts.super_tunic != 0; }
+int menu_infinite() {
+    return (opts.infinite_money ? HOS_INFINITE_MONEY : 0) | (opts.infinite_ammo ? HOS_INFINITE_AMMO : 0) |
+           (opts.infinite_magic ? HOS_INFINITE_MAGIC : 0) | (opts.infinite_nayru ? HOS_INFINITE_NAYRU : 0) |
+           (opts.infinite_epona ? HOS_INFINITE_EPONA : 0) | (opts.infinite_health ? HOS_INFINITE_HEALTH : 0);
 }
+// (the tools off on the Debug tab: flight and the free camera put away)
 int menu_player_flight() { return cheats_on() ? player_flight.load(std::memory_order_relaxed) : -1; }
 int menu_free_camera() { return cheats_on() ? free_camera.load(std::memory_order_relaxed) : 0; }
 int menu_link_speed() { return link_speeds[std::clamp(opts.move_speed, 0, kLinkSpeeds - 1)]; }
 /// (Triforce: with the Debug tools turned off meanwhile, what a tool asked and the game's side had not yet taken is dropped,
-/// as flight, the free camera and heart protection are put away: the game's side takes it at Link's update, not while paused)
+/// as flight and the free camera are put away: the game's side takes it at Link's update, not while paused)
 int menu_take_cheat_action() {
     const int action = cheat_action.exchange(0, std::memory_order_relaxed);
     return cheats_on() ? action : 0;
@@ -12937,7 +12961,7 @@ static void bridge_fill(int i, MkwVkSetting* out) {
     static const char* const tabs[] = {"display", "graphics", "performance", "audio", "controls", "gameplay", "system", "debug",
                                        "motion", "controls", "display", "display",   // ((Triforce VR) VR Controls, 3D Settings, VR Settings
                                        "controls", "graphics", "graphics", "display", "display", "audio", "controls", "graphics", "graphics",
-                                       "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "hidden"};
+                                       "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "hidden"};
     static_assert(sizeof tabs / sizeof tabs[0] == TAB_HIDDEN + 1, "a name for each MenuTab");
     const Row& r = rows[i];
     *out = MkwVkSetting{};
@@ -13190,11 +13214,10 @@ void teleport_mouse(const MkwVkPointer& ptr, int mx, int my, bool moved, bool* p
 /// A debug tool's row on the Debug tab (Row::cheat i): Left and Right, and confirm (press[7]: A, Enter, a click). Teleport and
 /// Inventory open their pages; back from them comes to the Debug tab, the row still selected
 void cheat_press(int i, const bool* press, bool& changed) {
-    if (i < 2 && (press[3] || press[4] || press[7])) {   // (Left On, Right Off, as they are drawn; confirm flips)
-        const bool was = i == 0 ? protect_hearts.load() == 1 : player_flight.load() >= 0;
+    if (i == 1 && (press[3] || press[4] || press[7])) {   // (Left On, Right Off, as they are drawn; confirm flips)
+        const bool was = player_flight.load() >= 0;
         const bool on = press[7] ? !was : press[3];
-        if (i == 0) protect_hearts.store(on ? 1 : 0);
-        else if (on != was) player_flight.store(on ? 0 : -1);
+        if (on != was) player_flight.store(on ? 0 : -1);
         changed = true;
     }
     if (i == 4 && (press[3] || press[4])) {

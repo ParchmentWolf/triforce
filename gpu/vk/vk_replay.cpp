@@ -11752,6 +11752,9 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_WALK_KEY) return opts.walk_key;
         if (id == HOS_OPT_WALK_SCALE) return std::clamp(opts.walk_scale, 20, 90);
         if (id == HOS_OPT_CHEAT_HEARTS) return menu_heart_protection();
+        if (id == HOS_OPT_INFINITE) return menu_infinite();   // ((Triforce) Cheats' other Infinite rows, host/hos_main.c)
+        if (id == HOS_OPT_TIMELESS) return menu_timeless_equipment();
+        if (id == HOS_OPT_SUPER_TUNIC) return menu_super_tunic();
         if (id == HOS_OPT_CHEAT_FLIGHT) return menu_player_flight();
         if (id == HOS_OPT_CHEAT_ACTION) return menu_take_cheat_action();
         if (id == HOS_OPT_CHEAT_CAMERA) return menu_free_camera();

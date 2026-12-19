@@ -2321,6 +2321,22 @@ class EarlyCompile:
         self.proc = None
 
 
+def lend_anims(out, romfs):
+    """((Triforce) Cheats' Timeless Equipment: the animations each Link lacks, lent by the other (scripts/add_anims/lend_anims.py),
+    made from this game's own clips into <out>/timeless, after the folders its size table is made over; host/mods.c serves them
+    with the row on. Without them the other age's items and boots do not work"""
+    tool = os.path.join(ROOT, "scripts", "add_anims", "lend_anims.py")
+    folder = os.path.join(out, "timeless")
+    shutil.rmtree(folder, ignore_errors=True)
+    if not os.path.exists(tool) or importlib.util.find_spec("zstandard") is None:
+        return
+    if run(PY + [tool, out, "--romfs", romfs], check=False, output=sys.stderr):
+        shutil.rmtree(folder, ignore_errors=True)
+        print("the lent animations were not made: Timeless Equipment's items and boots do not work", flush=True)
+    else:
+        print("lent animations made (timeless/)", flush=True)
+
+
 def text_tweaks(out, romfs):
     """((Triforce) the gameplay features' texts (scripts/text_tweak/texts: the team's wording alone, none of the game's): made
     from this game's own files into <out>/text_tweak, every language; host/mods.c serves them in every mode. Without them, or
@@ -3775,6 +3791,7 @@ def main(a=None):
     # Without it the game shows its own icons. (Triforce: drawn since the game files were read, or kept: class Prompts)
     prompts.finish()
     add_anims(out, romfs)   # (before VR's texts: their size tables are made over its)
+    lend_anims(out, romfs)   # ((Triforce) after the added animations: its size table is made over theirs
     text_tweaks(out, romfs)   # ((Triforce) the gameplay features' texts, from the prompts' text archive: after them
     vr_texts(out, romfs)   # ((Triforce VR) VR's texts, from the prompts' text archive: after them
     # ((Triforce, 11-24) the Graphics page's Foliage and Rain rows: lighter copies of the game's own settings files, made from

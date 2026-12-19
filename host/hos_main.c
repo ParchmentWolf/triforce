@@ -778,9 +778,20 @@ volatile int hos_oot_jump_swapped = -1;
 
 int hos_oot_hearts_enabled(void) {
     int rx_option(int id, int otherwise);
-    if (hos_bench_on()) return 1;   /* ((Triforce) benchmark mode: the hearts protected, whatever the Debug tab says) */
+    if (hos_bench_on()) return 1;   /* ((Triforce) benchmark mode: the hearts protected, whatever the menu says) */
     const int menu = rx_option(HOS_OPT_CHEAT_HEARTS, -1);
     return menu < 0 ? hos_oot_protect_hearts : menu;
+}
+
+/* ((Triforce) Cheats' Epona Boost) nx2/oot_patches.py patch_epona_boost, at the head of f_82726df0, the ridden horse's gears.
+   ride + 0x230 counts up to 0 while she is in top gear, and she drops a gear there; slowing her down sets it to 0 as well.
+   Held at -80, where the game's own rides that keep top gear hold it. (not the limit made longer: the carrots' wait uses it) */
+void hos_oot_epona_boost(Ctx *c, uint64_t ride) {
+    int rx_option(int id, int otherwise);
+    const int on = rx_option(HOS_OPT_INFINITE, 0);
+    if (on <= 0 || !(on & HOS_INFINITE_EPONA)) return;
+    union { uint32_t u; float f; } left = {(uint32_t)recomp_load32(c, ride + 0x230)}, hold = {.f = -80.0f};
+    if (left.f < 0 && left.f > hold.f) recomp_store32(c, ride + 0x230, hold.u);
 }
 
 int hos_oot_is_player(Ctx *c, uint64_t actor) {
@@ -2203,6 +2214,144 @@ static void oot_discord_refresh(Ctx *c, int64_t now) {
     oot_discord_unlock();
 }
 
+/* ((Triforce) Cheats' Infinite rows) Link's hearts kept full (hos_oot_hearts_enabled keeps hits off them), the rupees at the
+   wallet's size, the ammunition at its bag's, the magic at the meter's, and Nayru's Love at half its time while it is cast. Only what Link already has: nothing is unlocked, and no bag,
+   meter or spell is given. Ammunition goes in through the game's own pouch, one kind an update */
+static void oot_infinite_tick(Ctx *c, uint64_t actor, uint64_t components, int64_t now) {
+    int rx_option(int id, int otherwise);
+    static const struct { const char *item, *what; int max; } ammo[] = {   /* (what: its capacity's name, or max) */
+        {"Item_DekuSeed", "DekuSeed", 0}, {"Item_DekuNut", "DekuNut", 0}, {"Item_DekuStick", "DekuStick", 0},
+        {"Item_MagicBean", NULL, 10}, {"Item_ScrubBusinessSeed", NULL, 30},
+        {"Item_Arrow_Normal", "Arrow", 0}, {"Item_Bomb", "Bomb", 0}, {"Item_Bombchu", "Bomb", 0},
+    };
+    static unsigned turn;
+    const int on = rx_option(HOS_OPT_INFINITE, 0);
+    if (on <= 0) return;
+    const uint64_t mgr = oot_singleton(c, OOT_GAMEDATA_SLOT);
+    if (!mgr || oot_pouch_count(c, "Item_DekuSeed") < 0) return;   /* (no save loaded) */
+    if (on & HOS_INFINITE_MONEY) {   /* PlayerStatus.CurrentRupee; without a bigger wallet, 200 */
+        const uint64_t have = oot_gd_int(c, mgr, 0xa77921d7u);
+        int size = 0;
+        oot_capacity(c, mgr, "Rupee", &size);
+        if (size <= 0) size = 200;
+        if (have && (int)recomp_load32(c, have + 0x1c) < size) oot_gd_set(c, mgr, 0xa77921d7u, (uint32_t)size, 0);
+    }
+    if (on & HOS_INFINITE_MAGIC) {   /* PlayerStatus.MP, .MPMax (0: no meter yet): filled by the game's own call, f_833cc0d0 over the
+                                        pouch manager (its event action OneShotPlayerHealMPMax). The game data alone is written over */
+        static int64_t asked;
+        const uint64_t have = oot_gd_int(c, mgr, 0x76b18200u), most = oot_gd_int(c, mgr, 0x12d63a97u);
+        const uint64_t pouch = recomp_load64(c, 0x84e98e28ULL);
+        const A64Fn heal = a64_lookup(0x833cc0d0ULL);
+        if (have && most && pouch && heal && (int)recomp_load32(c, have + 0x1c) < (int)recomp_load32(c, most + 0x1c) &&
+            now - asked > 100000000LL) {   /* (taken a moment later: not asked again each update) */
+            asked = now;
+            const Ctx saved = *c;
+            c->x[31] = (c->x[31] - 0x100) & ~0xfULL;
+            c->x[0] = pouch;
+            heal(c);
+            *c = saved;
+        }
+    }
+    if (on & HOS_INFINITE_HEALTH) {   /* his Life component's life and most life, quarters of a heart; not once he is down */
+        const uint64_t life = components ? recomp_load64(c, components + 0x2b8) : 0;
+        const uint64_t have = life ? recomp_load64(c, life + 0x1c10) : 0, most = life ? recomp_load64(c, life + 0x1c18) : 0;
+        if (have && most) {
+            const int now_life = (int)recomp_load32(c, have + 8), full = (int)recomp_load32(c, most + 8);
+            if (now_life > 0 && now_life < full) {
+                recomp_store32(c, have + 8, (uint32_t)full);
+                oot_gd_set(c, mgr, 0x31ab5580u, (uint32_t)full, 0);   /* PlayerStatus.Life */
+            }
+        }
+    }
+    if (on & HOS_INFINITE_AMMO) {
+        const unsigned i = turn++ % (sizeof ammo / sizeof ammo[0]);
+        const uint32_t first = oot_gd_member(c, oot_gd_struct(c, mgr, 0xade0ef78u), oot_murmur3(ammo[i].item));   /* got it once */
+        const uint64_t got = first ? oot_gd_bool(c, mgr, first) : 0;
+        const int have = oot_pouch_count(c, ammo[i].item);
+        int size = ammo[i].max;
+        if (ammo[i].what) oot_capacity(c, mgr, ammo[i].what, &size);
+        if (have >= 0 && have < size && (have > 0 || (got && (recomp_load8(c, got + 22) & 1))))
+            oot_pouch_change(c, ammo[i].item, size - have);
+    }
+    if (on & HOS_INFINITE_NAYRU) {   /* his states' component: the frames the spell has left (+0x1634) and its full time
+                                        (+0x1638). Held at half: held at all of it, the spell's diamond never showed */
+        const uint64_t states = components ? recomp_load64(c, components + 0x358) : 0;
+        if (states && recomp_load64(c, states + 0x18) == actor) {
+            union { uint32_t u; float f; } left = {(uint32_t)recomp_load32(c, states + 0x1634)},
+                                           full = {(uint32_t)recomp_load32(c, states + 0x1638)};
+            full.f *= 0.5f;
+            if (left.f > 0 && left.f < full.f) recomp_store32(c, states + 0x1634, full.u);
+        }
+    }
+}
+
+/* ((Triforce) Cheats' Timeless Equipment) The game's Equipment page asks its table (UI/Pouch/PouchTable, EquipmentArray, ItemArray and, for the gauntlets, CollectArray) which
+   ages may use a gear; what dresses Link asks again for young Link alone (host/oot_timeless.c). The entries of the gear and the items that are one age's alone are made usable
+   by both ages while the row is on, and given back their own when it is off. Looked at twice a second: the table may be loaded
+   again. f_80a8f690(the pouch, 0, 1 or 5) the array; an array: +8 how many, +0x10 their pointers, +0x18 its parent's; f_8002a520 a
+   row's gear, f_8002a4c0 a gear's name (its place); a gear: +0x48 usable by the adult, +0x49 by the child, +0x4b and +0x4c
+   1 when that is the entry's own */
+static uint64_t oot_table_call(Ctx *c, uint64_t fn, uint64_t x0, uint64_t x1) {
+    const A64Fn f = a64_lookup(fn);
+    if (!f || !x0) return 0;
+    const Ctx saved = *c;
+    c->x[31] = (c->x[31] - 0x100) & ~0xfULL;
+    c->x[0] = x0, c->x[1] = x1;
+    f(c);
+    const uint64_t r = c->x[0];
+    *c = saved;
+    return r;
+}
+static void oot_timeless_tick(Ctx *c, int64_t now) {
+    int rx_option(int id, int otherwise);
+    static const struct { const char *name; uint8_t adult, child; } gear[] = {   /* (as the game's file has them) */
+        {"Weapon_Sword_Kokiri", 0, 1}, {"Weapon_Sword_Master", 1, 0}, {"Weapon_Sword_Biggoron", 1, 0}, {"Weapon_Sword_Giant", 1, 0},
+        {"Weapon_Sword_BrokenGiant", 1, 0}, {"Weapon_Shield_Deku", 0, 1}, {"Weapon_Shield_Mirror", 1, 0}, {"Armor_Adult_Goron", 1, 0},
+        {"Armor_Adult_Zora", 1, 0}, {"Armor_Adult_HeavyBoot", 1, 0}, {"Armor_Adult_HoverBoot", 1, 0},
+        {"Armor_Adult_Gauntlet_Silver", 1, 0}, {"Armor_Adult_Gauntlet_Gold", 1, 0}, {"Armor_Child_Gauntlet_Goron", 0, 1},
+        {"Item_DekuStick", 0, 1}, {"Weapon_Range_SlingShot", 0, 1}, {"Item_Boomerang", 0, 1}, {"Item_MagicBean", 0, 1},
+        {"Item_Hammer", 1, 0}, {"Item_Longshot", 1, 0}, {"Item_Hookshot", 1, 0}, {"Item_Arrow_Normal", 1, 0}, {"Weapon_Range_Bow", 1, 0},
+        {"Item_Arrow_Fire", 1, 0}, {"Pouch_Range_BowAndArrow_Fire", 1, 0}, {"Item_Arrow_Ice", 1, 0}, {"Pouch_Range_BowAndArrow_Ice", 1, 0},
+        {"Item_Arrow_Light", 1, 0}, {"Pouch_Range_BowAndArrow_Light", 1, 0},
+    };
+    static int was;
+    static int64_t next;
+    const int on = rx_option(HOS_OPT_TIMELESS, 0) > 0;
+    if ((!on && !was) || (on == was && now < next)) return;
+    next = now + 500000000LL;
+    const uint64_t slot = recomp_load64(c, 0x84c9e0d0ULL), pouch = slot ? recomp_load64(c, slot) : 0;
+    int found = 0;
+    if (!pouch || !recomp_load64(c, pouch + 8)) return;
+    static const uint64_t arrays[] = {0, 1, 5};   /* (ItemArray, EquipmentArray, CollectArray) */
+    for (unsigned array = 0; array < 3; array++)
+    for (uint64_t rows = oot_table_call(c, 0x80a8f690ULL, pouch, arrays[array]), d = 0; rows && d < 4; d++, rows = recomp_load64(c, rows + 0x18)) {
+        const uint32_t n = (uint32_t)recomp_load32(c, rows + 8);
+        const uint64_t row = recomp_load64(c, rows + 0x10);
+        for (uint32_t i = 0; row && n <= 64 && i < n; i++) {
+            uint64_t list = oot_table_call(c, 0x8002a520ULL, recomp_load64(c, row + 8ULL * i), 0);
+            for (int e = 0; list && e < 4; e++, list = recomp_load64(c, list + 0x18)) {
+                const uint32_t m = (uint32_t)recomp_load32(c, list + 8);
+                const uint64_t items = recomp_load64(c, list + 0x10);
+                for (uint32_t k = 0; items && m <= 64 && k < m; k++) {
+                    const uint64_t item = recomp_load64(c, items + 8ULL * k);
+                    const uint64_t at = oot_table_call(c, 0x8002a4c0ULL, item, 0), text = at ? recomp_load64(c, at) : 0;
+                    char name[40];
+                    size_t j = 0;
+                    for (; text && j + 1 < sizeof name && (name[j] = (char)recomp_load8(c, text + j)); j++) {}
+                    name[j] = 0;
+                    for (unsigned g = 0; g < sizeof gear / sizeof gear[0]; g++) {
+                        if (strcmp(name, gear[g].name)) continue;
+                        recomp_store8(c, item + 0x48, on || gear[g].adult), recomp_store8(c, item + 0x49, on || gear[g].child);
+                        recomp_store8(c, item + 0x4b, 1), recomp_store8(c, item + 0x4c, 1);
+                        found++;
+                    }
+                }
+            }
+        }
+    }
+    if (found && on != was) hos_log("cheats: Timeless Equipment %s: %d of the pause menu's entries", on ? "on" : "off", found), was = on;
+}
+
 static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components) {
     int rx_option(int id, int otherwise);
     static uint64_t flying_actor, marked_actor, marked_controller;
@@ -2262,6 +2411,10 @@ static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components
     }
     oot_bench_tick(c, actor, now);   /* ((Triforce, 11-19) benchmark mode: its tour, host/hos_bench.c */
     oot_inventory_refresh(c, now);
+    oot_infinite_tick(c, actor, components, now);
+    oot_timeless_tick(c, now);
+    void hos_oot_timeless_update(Ctx *c, uint64_t actor);   /* host/oot_timeless.c */
+    hos_oot_timeless_update(c, actor);
     oot_link_tick(c, actor, now);   /* ((Triforce) the Game flags and Cutscenes pages) */
     oot_achievements_tick(c, now);   /* ((Triforce) host/achievements.c) */
     oot_save_card_tick(c, now);      /* ((Triforce) host/save_files.c: this save file's card) */

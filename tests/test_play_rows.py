@@ -314,6 +314,20 @@ ROWS = (
 )
 
 
+def murmur3(name):
+    """the game's hash of a name"""
+    b, h, m = name.encode(), 0, 0xffffffff
+    for i in range(0, len(b), 4):
+        k = int.from_bytes(b[i:i + 4], "little") * 0xcc9e2d51 & m
+        h ^= ((k << 15 | k >> 17) & m) * 0x1b873593 & m
+        if i + 4 <= len(b):
+            h = ((h << 13 | h >> 19) * 5 + 0xe6546b64) & m
+    h ^= len(b)
+    h = (h ^ h >> 16) * 0x85ebca6b & m
+    h = (h ^ h >> 13) * 0xc2b2ae35 & m
+    return h ^ h >> 16
+
+
 class PlayRowsTest(unittest.TestCase):
     def test_rules(self):
         compiler = shutil.which("gcc") or shutil.which("clang")
@@ -489,6 +503,87 @@ class PlayRowsTest(unittest.TestCase):
         self.assertNotIn('{TAB_DEBUG, "Movement speed"', menu)
         self.assertIn("if (id == HOS_OPT_CHEAT_SPEED) return menu_link_speed();", (ROOT / "gpu/vk/vk_replay.cpp").read_text(encoding="utf-8"))
         self.assertTrue(200 <= api_options()["HOS_OPT_CHEAT_SPEED"] <= 239)
+
+    def test_infinite_health(self):
+        """Cheats' Health: a saved row on its own page under Enhancements, no Debug tool any more (Debug tools on or off)"""
+        menu = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
+        self.assertIn("{TAB_CHEATS, TAB_GAMEPLAY, kCheatsRow, kCheatsRow},", menu)
+        self.assertLess(menu.index("{TAB_GAMEPLAY, k1998Row, nullptr"), menu.index("{TAB_GAMEPLAY, kCheatsRow, nullptr"))
+        self.assertIn('MENU_HEADING(TAB_CHEATS, "Infinite"),', menu)
+        self.assertRegex(menu, r'\{TAB_CHEATS, "Health", &opts\.infinite_health, 0, 1, 1, tx_onoff,\s*"[^"]*", nullptr, false, true, -1, false, "infinite_health"\},')
+        self.assertIn("int menu_heart_protection() { return opts.infinite_health ? 1 : -1; }", menu)
+        self.assertNotIn('"Heart protection"', menu)
+        self.assertEqual(option_defaults()["infinite_health"], 0)
+
+    def test_infinite_rows(self):
+        """Cheats' Infinite rows in their order, each saved and Off by default, and its bit to the host"""
+        menu = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
+        page = menu[menu.index('MENU_HEADING(TAB_CHEATS, "Infinite"),'):]
+        names = re.findall(r'\{TAB_CHEATS, "([^"]+)", &opts\.(\w+), 0, 1, 1, tx_onoff,\s*"[^"]*", nullptr, false, true, -1, false, "(\w+)"\},', page)
+        self.assertEqual([n for n, _, _ in names], ["Money", "Health", "Ammo", "Magic", "Nayru's Love", "Epona Boost", "Timeless Equipment", "Super Tunic"])
+        self.assertLess(page.index('"Epona Boost"'), page.index('MENU_HEADING(TAB_CHEATS, "Items"),'))
+        self.assertLess(page.index('MENU_HEADING(TAB_CHEATS, "Items"),'), page.index('"Timeless Equipment"'))
+        host = (ROOT / "host/hos_main.c").read_text(encoding="utf-8")
+        for name, field, key in names:
+            self.assertEqual(field, key)
+            self.assertEqual(option_defaults()[key], 0)
+            if key.startswith("infinite_") and name != "Health":
+                bit = "HOS_INFINITE_" + key[len("infinite_"):].upper()
+                self.assertIn("opts.%s ? %s : 0" % (field, bit), menu)
+                self.assertIn("on & %s" % bit, host)
+
+    def test_epona_boost_patch(self):
+        """The ridden horse's hook (nx2/oot_patches.py patch_epona_boost): once at its head, past a lift's locals, and left as it is"""
+        sys.path.insert(0, str(ROOT / "nx2"))
+        import oot_patches as o
+        for local in ("", o.FLAG_DECL):
+            lift = '#include "a64.h"\n' + o.BOOST_HEAD + local + "    c->x[0] = 1;\n}\n"
+            got, n = o.patch_epona_boost(lift)
+            self.assertEqual(n, 1)
+            self.assertIn(o.BOOST_HEAD + local + o.BOOST_HOOK, got)
+            self.assertIn(o.BOOST_DECL, got)
+            self.assertEqual(o.patch_epona_boost(got), (got, 1))
+        self.assertEqual(o.patch_epona_boost("void f_1(void) {\n}\n"), ("void f_1(void) {\n}\n", 0))
+
+    def test_timeless_patch(self):
+        """Timeless Equipment's hooks (nx2/oot_patches.py patch_timeless): each once at its call, and left as they are"""
+        lift = '#include "a64.h"\n' + "".join("\n" + head + "    c->x[0] = 1;\n" + call + "}\n"
+                                              for head, call, _, _ in oot_patches.TIMELESS_PLACES)
+        got, n = oot_patches.patch_timeless(lift)
+        self.assertEqual(n, len(oot_patches.TIMELESS_PLACES))
+        for _, call, hook, before in oot_patches.TIMELESS_PLACES:
+            self.assertEqual(got.count(hook + call if before else call + hook), 1)
+        self.assertIn(oot_patches.TIMELESS_DECL, got)
+        self.assertEqual(oot_patches.patch_timeless(got), (got, len(oot_patches.TIMELESS_PLACES)))
+
+    def test_timeless_off_is_the_games(self):
+        """Speedruns: each hook of Timeless Equipment (host/oot_timeless.c) asks the row first: with it Off the game's answer stands"""
+        host = (ROOT / "host/oot_timeless.c").read_text(encoding="utf-8")
+        for _, _, hook, _ in oot_patches.TIMELESS_PLACES:
+            name = re.search(r"hos_oot_\w+", hook).group()
+            at = re.search(r"^\w[^\n;]*\b%s\([^\n;]*\{" % name, host, re.M)
+            self.assertIsNotNone(at, name)
+            self.assertIn("super_on()" if name == "hos_oot_super_tunic" else "timeless_on()", host[at.start():at.start() + 220], name)
+        self.assertIn("return timeless_on() ? 3 : most;", host)
+        self.assertEqual(option_defaults()["timeless_equipment"], 0)
+        self.assertEqual(option_defaults()["super_tunic"], 0)
+        for name in ("Weapon_Range_Bow", "Item_DekuStick", "Item_Hammer", "Item_Hookshot", "Item_Longshot"):
+            self.assertIn("0x%08xu" % murmur3(name), host)
+
+    def test_lent_animations_off(self):
+        """Speedruns: Link's pack with the lent animations (host/mods.c timeless_romfs) is given only while the row is on"""
+        mods = (ROOT / "host/mods.c").read_text(encoding="utf-8")
+        body = mods[mods.index("static int timeless_romfs("):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn('rx_option(HOS_OPT_TIMELESS, hos_ini_option("timeless_equipment", 0)) > 0', body)
+        self.assertLess(body.index("if (!on) return 0;"), body.index("Player_%s.pack.zs"))
+
+    def test_lend_tool_starts(self):
+        """scripts/add_anims/lend_anims.py finds its own modules as the build runs it (-I)"""
+        got = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "scripts/add_anims/lend_anims.py"), "--help"], capture_output=True, text=True)
+        if "No module named 'zstandard'" in got.stderr:
+            self.skipTest("no zstandard")
+        self.assertEqual(got.returncode, 0, got.stderr)
 
     def test_mouse_camera_off(self):
         """Mouse camera's third choice, Off: the mouse is never captured, and feeds neither the camera nor the stick"""
