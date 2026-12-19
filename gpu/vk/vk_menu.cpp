@@ -3199,7 +3199,7 @@ Row rows[] = {
     MENU_HEADING(TAB_CHEATS, "Misc"),
     // (Triforce: host/oot_no_clip.c)
     {TAB_CHEATS, "No Clip", &opts.no_clip, 0, 1, 1, tx_onoff,
-     "Link walks through walls, doors, blocks, ice and chests. Floors and ceilings stay solid.", nullptr, false, true, -1, false, "no_clip"},
+     "Link walks through doors, blocks, ice and chests. Floors and ceilings stay solid.", nullptr, false, true, -1, false, "no_clip"},
     {TAB_CHEATS, "Moon Jump", &opts.moon_jump, 0, 1, 1, tx_onoff,
      "Hold Jump to fly up: X, or B with the game's Swap Jump Controls. Let go to fall.", nullptr, false, true, -1, false, "moon_jump"},
     // (Triforce, after NX2navi's Cheats tab: the cheats of the mods' cheat files, a row each once the host has named them)
