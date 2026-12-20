@@ -58,7 +58,7 @@ struct Texture {
     bool bc1 = false;         // (Triforce) and that kept image is BC1, not BC3: every block of it decodes opaque (tex_bc1.h)
     uint32_t dye_id = 0;     // ((Triforce) a dyed character's texture to tint as it is decoded: its mark's id, char_dye.h; 0 none)
     uint32_t dye_version = 0;   // ((Triforce) the dye's version it was dyed with (char_dye.h version_of)
-    uint8_t dec_bc = 0;       // ((Triforce) and a BC1 (1) or BC3 (3) one, decoded on the CPU into its RGBA8 image to be tinted)
+    uint8_t dec_bc = 0;       // ((Triforce) and a BC1 (1), BC3 (3), BC7 (7) or RGBA8 (8) one, decoded on the CPU into its RGBA8 image to be tinted)
     uint32_t dye_part = 0;     // ((Triforce) a character's part texture (its mark's id, char_dye.h kPartMin up): drawn as it is, a
                               // character's draws given its dyed copy (texture_variant)
     bool bc1_no = false;      // (Triforce) it was BC1 and had to become BC3 (content with alpha, a copy on the GPU): it stays BC3

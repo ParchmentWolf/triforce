@@ -1,9 +1,35 @@
 /* ((Triforce) Link's colours) The parts of him a colour can be picked for, by the launcher's ids (LinkColors.cs), and where each lies:
    a texture, and the hues of it that are the part (none: all of it; a texel takes the first part that has it). For the game's dye
    (host/oot_cosmetics.c) and the Cosmetics page's picture of him (gpu/vk/link_preview.cpp). The hues are the randomizer's, which
-   the launcher's colours are made with, as Nyx3D's live cosmetics lists them. C and C++ */
+   the launcher's colours are made with, as Nyx3D's live cosmetics lists them. C and C++.
+   Playable Linkle (ThatGuyOnCops' mod) has her own, as the launcher's Linkle.cs: her textures have his names for other things */
 #pragma once
-typedef struct { const char *age, *part, *tex; float hue_lo, hue_hi, sat; } LinkPiece;
+typedef struct { const char *age, *part, *tex; float hue_lo, hue_hi, sat, val; int areas; float area[4][4]; } LinkPiece;   /* (val: no darker; areas: there alone, each left, top, right, bottom of the texture) */
+#define LINKLE_MODEL "Model/Npc_Kokiri_WC_002.Player_Linkle_Child.bfres.zs"   /* (her mod's alone) */
+/* (the Iron and the Hover Boots, the Master and Biggoron's Swords, the gauntlets and the bracelet, whoever has them: a part without hues is what the ones before it leave) */
+#define LINK_GEAR \
+    {"adult", "iron_boots", "Mt_Boots_Armor_Adult_HeavyBoot_Alb", 12, 62, 0.2f}, \
+    {"adult", "iron_cloth", "Mt_Boots_Armor_Adult_HeavyBoot_Alb", 310, 371, 0.1f}, \
+    {"adult", "iron_metal", "Mt_Boots_Armor_Adult_HeavyBoot_Alb", 0, 0, 0}, \
+    {"adult", "hover_boots", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 38, 70, 0.2f}, \
+    {"adult", "hover_leather", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 8, 38, 0.1f}, \
+    {"adult", "hover_cloth", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 250, 340, 0.08f}, \
+    {"adult", "hover_wings", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 0, 0, 0}, \
+    {"adult", "hover_shell", "Mt_Boots_TransParent_Armor_Adult_HoverBoot_Alb", 0, 0, 0}, \
+    {"adult", "master_gem", "Mt_Weapon_Sword_Master_Alb", 25, 55, 0.3f}, \
+    {"adult", "master_grip", "Mt_Weapon_Sword_Master_Alb", 65, 130, 0.12f}, \
+    {"adult", "master_blade", "Mt_Weapon_Sword_Master_Alb", 0, 0, 0}, \
+    {"adult", "biggoron_sword", "Mt_Weapon_Sword_Biggoron_Alb.00", 200, 245, 0.35f}, \
+    {"adult", "biggoron_gold", "Mt_Weapon_Sword_Biggoron_Alb.00", 26, 55, 0.48f}, \
+    {"adult", "biggoron_grip", "Mt_Weapon_Sword_Biggoron_Alb.00", 8, 60, 0.14f}, \
+    {"adult", "biggoron_blade", "Mt_Weapon_Sword_Biggoron_Alb.00", 0, 0, 0}, \
+    {"adult", "gauntlet_straps", "Mt_Glove_Armor_Adult_Gauntlet_Silver_Alb", 345, 371, 0.4f}, \
+    {"adult", "gauntlet_metal", "Mt_Glove_Armor_Adult_Gauntlet_Silver_Alb", 0, 0, 0}, \
+    {"adult", "silver_gauntlets", "Mt_Silver_Armor_Adult_Gauntlet_Silver_Alb", 0, 0, 0}, \
+    {"adult", "golden_gauntlets", "Mt_Gold_Armor_Adult_Gauntlet_Gold_Alb", 0, 0, 0}, \
+    {"adult", "bracelet_gem", "Mt_Item_Gauntlet_Goron_Alb", 325, 372, 0.3f}, \
+    {"adult", "bracelet_gem", "Mt_Item_Gauntlet_Goron_Emc", 0, 0, 0}, \
+    {"adult", "goron_bracelet", "Mt_Item_Gauntlet_Goron_Alb", 0, 0, 0},
 static const LinkPiece link_pieces[] = {
     {"child", "kokiri", "Mt_Vest_Player_Child_Alb", 60, 140, 0.06f},
     {"child", "kokiri", "Mt_Cloth_Parts_Player_Child_Alb", 60, 140, 0.06f},
@@ -48,24 +74,10 @@ static const LinkPiece link_pieces[] = {
     {"adult", "navi", "Npc_Navi_Wings_Emc.00", 0, 0, 0},
     {"adult", "navi", "Npc_Navi_Wings_Emc.01", 0, 0, 0},
     {"adult", "navi", "Mt_Body_Npc_Navi2_Alb", 0, 0, 0},
-    {"adult", "iron_boots", "Mt_Boots_Armor_Adult_HeavyBoot_Alb", 12, 62, 0.2f},
-    {"adult", "iron_cloth", "Mt_Boots_Armor_Adult_HeavyBoot_Alb", 310, 371, 0.1f},
-    {"adult", "iron_metal", "Mt_Boots_Armor_Adult_HeavyBoot_Alb", 0, 0, 0},   /* (the rest of it) */
-    {"adult", "hover_boots", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 38, 70, 0.2f},
-    {"adult", "hover_leather", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 8, 38, 0.1f},
-    {"adult", "hover_cloth", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 250, 340, 0.08f},
-    {"adult", "hover_wings", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 0, 0, 0},   /* (the rest of it) */
-    {"adult", "hover_shell", "Mt_Boots_TransParent_Armor_Adult_HoverBoot_Alb", 0, 0, 0},   /* (the clear toe and heel over them) */
+    LINK_GEAR
     {"adult", "kokiri_sword", "Mt_Weapon_Sword_Kokiri_Alb", 330, 368, 0.3f},   /* (the swords and shields, whoever has them: a part without hues is what the ones before it leave) */
     {"adult", "kokiri_hilt", "Mt_Weapon_Sword_Kokiri_Alb", 8, 60, 0.16f},
     {"adult", "kokiri_blade", "Mt_Weapon_Sword_Kokiri_Alb", 0, 0, 0},
-    {"adult", "master_gem", "Mt_Weapon_Sword_Master_Alb", 25, 55, 0.3f},
-    {"adult", "master_grip", "Mt_Weapon_Sword_Master_Alb", 65, 130, 0.12f},
-    {"adult", "master_blade", "Mt_Weapon_Sword_Master_Alb", 0, 0, 0},
-    {"adult", "biggoron_sword", "Mt_Weapon_Sword_Biggoron_Alb.00", 200, 245, 0.35f},
-    {"adult", "biggoron_gold", "Mt_Weapon_Sword_Biggoron_Alb.00", 26, 55, 0.48f},
-    {"adult", "biggoron_grip", "Mt_Weapon_Sword_Biggoron_Alb.00", 8, 60, 0.14f},
-    {"adult", "biggoron_blade", "Mt_Weapon_Sword_Biggoron_Alb.00", 0, 0, 0},
     {"adult", "deku_shield", "Mt_Body_Weapon_Shield_Deku_Alb", 340, 373, 0.42f},
     {"adult", "deku_wood", "Mt_Body_Weapon_Shield_Deku_Alb", 0, 0, 0},
     {"adult", "hylian_shield", "Mt_Weapon_Shield_Hylian_Alb", 210, 255, 0.3f},
@@ -77,12 +89,56 @@ static const LinkPiece link_pieces[] = {
     {"adult", "mirror_face", "Mt_Weapon_Shield_Mirror_Alb", 170, 320, 0.05f},
     {"adult", "mirror_face", "Mt_Weapon_Shield_Mirror_Sphere_Emc", 0, 0, 0},
     {"adult", "mirror_back", "Mt_Weapon_Shield_Mirror_Alb", 8, 50, 0.14f},
-    {"adult", "gauntlet_straps", "Mt_Glove_Armor_Adult_Gauntlet_Silver_Alb", 345, 371, 0.4f},   /* (the glove both gauntlets go over) */
-    {"adult", "gauntlet_metal", "Mt_Glove_Armor_Adult_Gauntlet_Silver_Alb", 0, 0, 0},
-    {"adult", "silver_gauntlets", "Mt_Silver_Armor_Adult_Gauntlet_Silver_Alb", 0, 0, 0},
-    {"adult", "golden_gauntlets", "Mt_Gold_Armor_Adult_Gauntlet_Gold_Alb", 0, 0, 0},
-    {"adult", "bracelet_gem", "Mt_Item_Gauntlet_Goron_Alb", 325, 372, 0.3f},
-    {"adult", "bracelet_gem", "Mt_Item_Gauntlet_Goron_Emc", 0, 0, 0},
-    {"adult", "goron_bracelet", "Mt_Item_Gauntlet_Goron_Alb", 0, 0, 0},
+};
+/* (young Linkle in the Goron or the Zora Tunic, Timeless Equipment's: the grown one's are whole bodies, so she keeps her own clothes,
+   in these where no colour of hers is set) */
+#define LINKLE_CHILD_GORON 0x6c1218
+#define LINKLE_CHILD_ZORA 0x2f5290
+static const LinkPiece linkle_pieces[] = {
+    {"child", "kokiri", "CmnTex_Chara_Mt_Cloth_Npc_Kokiri_WC_001_Alb.01", 65, 178, 0.08f},   /* (the Kokiri's own cloth and shoes: on her alone) */
+    {"child", "kokiri_belt", "CmnTex_Chara_Mt_Cloth_Npc_Kokiri_WC_001_Alb.01", 5, 45, 0.15f},
+    {"child", "shoes", "CmnTex_Chara_Mt_Shoes_Npc_Kokiri_WC_001_Alb.03", 0, 0, 0},
+    {"child", "hair", "Mt_Cloth_Parts_Player_Child_Alb", 30, 62, 0.15f},
+    {"child", "hair", "Mt_PantsParts_Player_Child_Alb", 28, 62, 0.25f},
+    {"child", "eyes", "Mt_Feather_Player_Child_Alb", 0, 0, 0},
+    {"adult", "eyes", "Mt_EyeIris_Linkle_Adult_Alb", 0, 0, 0},
+    {"adult", "navi", "Npc_Liri_Wings_Alb.00", 48, 88, 0.12f},
+    {"adult", "kokiri", "Mt_Vest_Player_Adult_Alb", 70, 130, 0.15f, 0.0f, 4, {{0, 0.24f, 0.47f, 0.555f}, {0.62f, 0, 0.97f, 0.26f}, {0, 0.555f, 0.28f, 0.885f}, {0.285f, 0.555f, 0.49f, 0.8f}}},   /* (one sheet for the whole of her, laid out alike for each tunic) */
+    {"adult", "skirt", "Mt_Vest_Player_Adult_Alb", 0, 50, 0.3f, 0.1f, 1, {{0.48f, 0.555f, 0.85f, 0.68f}}},
+    {"adult", "kokiri_shirt", "Mt_Vest_Player_Adult_Alb", 0, 360, 0, 0.1f, 2, {{0.46f, 0.25f, 0.685f, 0.555f}, {0.685f, 0.35f, 0.855f, 0.555f}}},
+    {"adult", "hair", "Mt_Vest_Player_Adult_Alb", 28, 62, 0.15f, 0.0f, 1, {{0.375f, 0, 0.625f, 0.25f}}},
+    {"adult", "boots", "Mt_Vest_Player_Adult_Alb", 0, 360, 0, 0.0f, 4, {{0.83f, 0.665f, 0.95f, 0.96f}, {0.95f, 0.62f, 1, 0.96f}, {0.28f, 0.8f, 0.525f, 0.895f}, {0.32f, 0.755f, 0.46f, 0.8f}}},
+    {"adult", "gloves", "Mt_Vest_Player_Adult_Alb", 0, 360, 0, 0.0f, 3, {{0, 0.875f, 0.243f, 1}, {0.243f, 0.9f, 0.4f, 1}, {0.055f, 0.82f, 0.13f, 0.885f}}},
+    {"adult", "kokiri_belt", "Mt_Vest_Player_Adult_Alb", 0, 360, 0, 0.0f, 3, {{0.4f, 0.94f, 0.865f, 1}, {0.515f, 0.845f, 0.66f, 0.895f}, {0.13f, 0.815f, 0.24f, 0.885f}}},
+    {"adult", "goron", "Mt_Vest_Armor_Adult_Goron_Alb", 335, 382, 0.3f, 0.0f, 4, {{0, 0.24f, 0.47f, 0.555f}, {0.62f, 0, 0.97f, 0.26f}, {0, 0.555f, 0.28f, 0.885f}, {0.285f, 0.555f, 0.49f, 0.8f}}},
+    {"adult", "skirt", "Mt_Vest_Armor_Adult_Goron_Alb", 0, 50, 0.3f, 0.1f, 1, {{0.48f, 0.555f, 0.85f, 0.68f}}},
+    {"adult", "kokiri_shirt", "Mt_Vest_Armor_Adult_Goron_Alb", 0, 360, 0, 0.1f, 2, {{0.46f, 0.25f, 0.685f, 0.555f}, {0.685f, 0.35f, 0.855f, 0.555f}}},
+    {"adult", "hair", "Mt_Vest_Armor_Adult_Goron_Alb", 28, 62, 0.15f, 0.0f, 1, {{0.375f, 0, 0.625f, 0.25f}}},
+    {"adult", "boots", "Mt_Vest_Armor_Adult_Goron_Alb", 0, 360, 0, 0.0f, 4, {{0.83f, 0.665f, 0.95f, 0.96f}, {0.95f, 0.62f, 1, 0.96f}, {0.28f, 0.8f, 0.525f, 0.895f}, {0.32f, 0.755f, 0.46f, 0.8f}}},
+    {"adult", "gloves", "Mt_Vest_Armor_Adult_Goron_Alb", 0, 360, 0, 0.0f, 3, {{0, 0.875f, 0.243f, 1}, {0.243f, 0.9f, 0.4f, 1}, {0.055f, 0.82f, 0.13f, 0.885f}}},
+    {"adult", "kokiri_belt", "Mt_Vest_Armor_Adult_Goron_Alb", 0, 360, 0, 0.0f, 3, {{0.4f, 0.94f, 0.865f, 1}, {0.515f, 0.845f, 0.66f, 0.895f}, {0.13f, 0.815f, 0.24f, 0.885f}}},
+    {"adult", "zora", "Mt_Angin_Armor_Adult_Zora_Alb", 185, 250, 0.15f, 0.0f, 4, {{0, 0.24f, 0.47f, 0.555f}, {0.62f, 0, 0.97f, 0.26f}, {0, 0.555f, 0.28f, 0.885f}, {0.285f, 0.555f, 0.49f, 0.8f}}},
+    {"adult", "skirt", "Mt_Angin_Armor_Adult_Zora_Alb", 0, 50, 0.3f, 0.1f, 1, {{0.48f, 0.555f, 0.85f, 0.68f}}},
+    {"adult", "kokiri_shirt", "Mt_Angin_Armor_Adult_Zora_Alb", 0, 360, 0, 0.1f, 2, {{0.46f, 0.25f, 0.685f, 0.555f}, {0.685f, 0.35f, 0.855f, 0.555f}}},
+    {"adult", "hair", "Mt_Angin_Armor_Adult_Zora_Alb", 28, 62, 0.15f, 0.0f, 1, {{0.375f, 0, 0.625f, 0.25f}}},
+    {"adult", "boots", "Mt_Angin_Armor_Adult_Zora_Alb", 0, 360, 0, 0.0f, 4, {{0.83f, 0.665f, 0.95f, 0.96f}, {0.95f, 0.62f, 1, 0.96f}, {0.28f, 0.8f, 0.525f, 0.895f}, {0.32f, 0.755f, 0.46f, 0.8f}}},
+    {"adult", "gloves", "Mt_Angin_Armor_Adult_Zora_Alb", 0, 360, 0, 0.0f, 3, {{0, 0.875f, 0.243f, 1}, {0.243f, 0.9f, 0.4f, 1}, {0.055f, 0.82f, 0.13f, 0.885f}}},
+    {"adult", "kokiri_belt", "Mt_Angin_Armor_Adult_Zora_Alb", 0, 360, 0, 0.0f, 3, {{0.4f, 0.94f, 0.865f, 1}, {0.515f, 0.845f, 0.66f, 0.895f}, {0.13f, 0.815f, 0.24f, 0.885f}}},
+    {"adult", "kokiri_sword", "Mt_Weapon_Sword_Kokiri_Alb", 75, 170, 0.2f},   /* (her dagger and her shields) */
+    {"adult", "kokiri_hilt", "Mt_Weapon_Sword_Kokiri_Alb", 8, 50, 0.16f},
+    {"adult", "kokiri_blade", "Mt_Weapon_Sword_Kokiri_Alb", 0, 0, 0},
+    {"adult", "deku_shield", "Mt_Body_Weapon_Shield_Deku_Alb", 345, 372, 0.5f},
+    {"adult", "deku_wood", "Mt_Body_Weapon_Shield_Deku_Alb", 0, 0, 0},
+    {"adult", "hylian_shield", "Mt_Weapon_Shield_Hylian_Alb", 75, 170, 0.25f},
+    {"adult", "hylian_bird", "Mt_Weapon_Shield_Hylian_Alb", 345, 372, 0.5f},
+    {"adult", "hylian_gold", "Mt_Weapon_Shield_Hylian_Alb", 18, 56, 0.3f, 0.25f},
+    {"adult", "hylian_strap", "Mt_Weapon_Shield_Hylian_Alb", 12, 50, 0.16f},
+    {"adult", "hylian_trim", "Mt_Weapon_Shield_Hylian_Alb", 0, 0, 0},
+    {"adult", "mirror_shield", "Mt_Weapon_Shield_Mirror_Alb", 330, 370, 0.35f},
+    {"adult", "mirror_back", "Mt_Weapon_Shield_Mirror_Alb", 8, 50, 0.14f},
+    {"adult", "mirror_face", "Mt_Weapon_Shield_Mirror_Alb", 0, 0, 0},
+    {"adult", "gloves", "Mt_Glove_Armor_Adult_Gauntlet_Silver_Alb", 15, 36, 0.08f},
+    LINK_GEAR
 };
 #define LINK_PIECES ((int)(sizeof link_pieces / sizeof link_pieces[0]))
+#define LINKLE_PIECES ((int)(sizeof linkle_pieces / sizeof linkle_pieces[0]))

@@ -104,11 +104,20 @@ inline std::vector<unsigned char> bfotf_font(const std::vector<unsigned char>& r
 struct Reader {
     std::string romfs;
     ZSTD_DDict* dict = nullptr;
+    mutable ZSTD_DDict* packs = nullptr;   // ((Triforce) the actors' packs' (Pack/Actor/), read when one is asked for)
     Reader() = default;
     Reader(const Reader&) = delete;
     Reader& operator=(const Reader&) = delete;
     ~Reader() {
         if (dict) ZSTD_freeDDict(dict);
+        if (packs) ZSTD_freeDDict(packs);
+    }
+    ZSTD_DDict* dict_of(const std::string& path) const {
+        if (path.find("Pack/Actor/") == std::string::npos) return dict;
+        std::vector<unsigned char> packed, pack, zsdic;
+        if (!packs && read_file(romfs + "Pack/ZsDic.pack.zs", packed) && unzstd(packed, nullptr, pack) && sarc_file(pack, "pack.zsdic", zsdic))
+            packs = ZSTD_createDDict(zsdic.data(), zsdic.size());
+        return packs;
     }
     bool open(std::string dir) {
         if (dir.empty()) return false;
@@ -141,16 +150,19 @@ struct Reader {
     /// A file of the romfs packed with the dictionary (path from the romfs folder), whole; false when it is not there
     bool read_packed(const char* path, std::vector<unsigned char>& out) const {
         std::vector<unsigned char> packed;
-        return dict && read_file(romfs + path, packed) && unzstd(packed, dict, out);
+        return dict && read_file(romfs + path, packed) && unzstd(packed, dict_of(path), out);
     }
     /// ((Triforce) a mod's, by its own place: packed with the game's dictionary, without one, or not at all)
     bool read_mod(const char* file, std::vector<unsigned char>& out) const {
         std::vector<unsigned char> packed;
-        if (!read_file(file, packed) || packed.size() < 8) return false;
+        std::string path = file;
+        for (char& c : path) if (c == '\\') c = '/';   // (the mods' list has Windows' own: no file of that name on Linux)
+        if (!read_file(path, packed) || packed.size() < 8) return false;
         static const unsigned char zs[4] = {0x28, 0xb5, 0x2f, 0xfd};
         if (memcmp(packed.data(), zs, 4)) return out.swap(packed), true;
         const bool own = ZSTD_getDictID_fromFrame(packed.data(), packed.size()) != 0;
-        return unzstd(packed, own ? dict : nullptr, out) || unzstd(packed, own ? nullptr : dict, out);
+        ZSTD_DDict* const of = dict_of(path);
+        return unzstd(packed, own ? of : nullptr, out) || unzstd(packed, own ? nullptr : of, out);
     }
 };
 

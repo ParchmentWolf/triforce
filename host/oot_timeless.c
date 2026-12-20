@@ -11,7 +11,12 @@
    names young Link's model does not have. hos_oot_timeless_bone, at f_82ec2050's copy of each of the wearer's bones to the
    tunic's, scales the copy to young Link's build (his bones are about 0.64 of the adult's, but he is stockier and his head is
    nearly as large: a size for each part of the body), and his own tunic, cap and belts are hidden while he wears one. The
-   wearer is young Link when his hips rest lower than the adult's, so the pause menu's figure is dressed the same. */
+   wearer is young Link when his hips rest lower than the adult's, so the pause menu's figure is dressed the same.
+
+   Playable Linkle's tunics (her mod on) are the grown one whole, which no child can wear: young Linkle keeps her own clothes,
+   coloured for the tunic (hos_oot_timeless_tunic, host/oot_cosmetics.c), and what it keeps off her is set (linkle_tunic_update).
+   That is so without the row too, where a glitch has the game itself put one on the child (hos_oot_linkle_tunic): she then has
+   what it gives on the console, no more, and the game does not fall over her model. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <math.h>
@@ -20,6 +25,7 @@
 
 #include "oot_body.h"
 #include "../gpu/vk/vk_api.h"
+#include "../gpu/vk/oot_game_data.h"
 
 int rx_option(int id, int otherwise);
 /* (everything here asks it first: with the row off each answer is the game's own, so a tunic or boots a glitch puts on the child
@@ -27,7 +33,41 @@ int rx_option(int id, int otherwise);
 static int timeless_on(void) { return rx_option(HOS_OPT_TIMELESS, 0) > 0; }
 
 /* f_82e16c80, f_81033f20: 1 when this slot is dressed though he is the child */
-int hos_oot_timeless_slot(uint32_t slot) { return slot >= 8 && slot <= 10 && timeless_on(); }
+int hos_oot_cosmetics_linkle(void);   /* host/oot_cosmetics.c: 1 with Playable Linkle on */
+int hos_oot_timeless_slot(uint32_t slot) { return slot >= 8 && slot <= 10 && timeless_on() && !(slot == 8 && hos_oot_cosmetics_linkle()); }
+static int tunic_named(const char *name) { return !strcmp(name, "Armor_Adult_Goron") ? 1 : !strcmp(name, "Armor_Adult_Zora") ? 2 : 0; }
+/* f_81033f20, which makes a piece's actor (x19 who wears it, +0x18 the actor; x26 its name's text), past the game's own refusals:
+   1 when it is a tunic for young Linkle, which is then not made. The row is not asked: what comes here is being put on her */
+static SRWLOCK given_lock = SRWLOCK_INIT;
+static struct { uint64_t actor; int tunic; } given;   /* (the last one kept from her, and from which of her) */
+static int given_now;                                 /* (the one she is in, at her last update) */
+int hos_oot_linkle_tunic(Ctx *c) {
+    if (!hos_oot_cosmetics_linkle()) return 0;
+    const uint64_t actor = plausible(c->x[19], 0x20) ? recomp_load64(c, c->x[19] + 0x18) : 0;
+    const uint64_t text = plausible(c->x[26], 8) ? recomp_load64(c, c->x[26]) : 0;
+    char name[48] = "", who[48];
+    for (int n = 0; plausible(text, 48) && n < 47 && (name[n] = (char)recomp_load8(c, text + n)); n++) name[n + 1] = 0;
+    const int tunic = tunic_named(name);
+    if (!tunic || !actor || !actor_name(c, actor, who) || (strcmp(who, "Player_Child") && strcmp(who, "PouchPlayer_Child"))) return 0;
+    static uint64_t told;
+    AcquireSRWLockExclusive(&given_lock);
+    if (who[1] == 'l') given.actor = actor, given.tunic = tunic;   /* (the pause menu's is not her) */
+    const int again = told == actor + (uint64_t)tunic;
+    told = actor + (uint64_t)tunic;
+    ReleaseSRWLockExclusive(&given_lock);
+    if (!again) hos_log("timeless: %s is not made for young Linkle (%s): her own clothes in its colour", name, who);
+    return 1;
+}
+/* the tunic young Linkle is in, by the row as the save has it: 0 her own (or the adult, Link), 1 the Goron Tunic, 2 the Zora Tunic */
+int hos_oot_timeless_tunic(void) {
+    const int glitched = __atomic_load_n(&given_now, __ATOMIC_RELAXED);
+    if (!timeless_on() || !hos_oot_cosmetics_linkle()) return glitched;
+    const OotDataMem m = oot_data_host_mem();
+    char worn[64] = "";
+    int child = 0;
+    if (!oot_data_flag(&m, "Sequence_IsChildhood", &child) || !child || !oot_data_text(&m, "PlayerStatus.EquipArmor", worn)) return glitched;
+    return tunic_named(worn);
+}
 /* f_804d6eb0, which finds what the boots he wears do (the Iron Boots' weight, the Hover Boots' float): 1 when it goes on for the child */
 int hos_oot_timeless_boots(void) { return timeless_on(); }
 /* f_82ea78d0: the most Link can lift (0 nothing more, 1 the bracelet's, 2 the silver gauntlets', 3 the golden ones') */
@@ -57,6 +97,38 @@ static void super_tunic_update(Ctx *c, uint64_t actor) {
     } else oot_call(c, 0x80398360ULL, worn, 0, 0, 0);
     if (on != was) hos_log("cheats: Super Tunic %s", on ? "on" : "off: what he wears counted again");
     was = on;
+}
+
+/* (young Linkle's tunic is no piece she wears: its bit kept set as Super Tunic keeps both) */
+static void given_update(uint64_t actor) {   /* (one the game put on her stays until the save has another, or she is made anew) */
+    static char save[64];
+    static uint64_t seen;
+    char now[64] = "";
+    AcquireSRWLockExclusive(&given_lock);
+    if (given.tunic && given.actor == actor) {
+        const OotDataMem m = oot_data_host_mem();
+        oot_data_text(&m, "PlayerStatus.EquipArmor", now);
+        if (seen != actor) seen = actor, memcpy(save, now, sizeof save);
+        else if (strcmp(save, now)) given.tunic = 0, seen = 0;
+    } else if (given.tunic && seen == given.actor) given.tunic = 0, seen = 0;
+    __atomic_store_n(&given_now, given.tunic && given.actor == actor ? given.tunic : 0, __ATOMIC_RELAXED);
+    ReleaseSRWLockExclusive(&given_lock);
+}
+static void linkle_tunic_update(Ctx *c, uint64_t actor) {
+    static int was;
+    given_update(actor);
+    const int tunic = hos_oot_timeless_tunic();
+    if (!tunic && !was) return;
+    const uint64_t components = recomp_load64(c, actor + 0x270);
+    const uint64_t worn = plausible(components, 0x208) ? recomp_load64(c, components + 0x200) : 0;
+    if (!plausible(worn, 0x13a8) || recomp_load64(c, worn + 0x18) != actor) return;
+    if (tunic != was) {
+        oot_call(c, 0x80398360ULL, worn, 0, 0, 0);   /* (counted again without the last one's) */
+        hos_log("timeless: young Linkle's tunic: %s", tunic == 1 ? "the Goron Tunic's colour" : tunic ? "the Zora Tunic's colour" : "her own");
+    }
+    was = tunic;
+    const uint8_t bits = (uint8_t)recomp_load8(c, worn + 0x12cc), its = tunic == 1 ? 2 : tunic ? 4 : 0;
+    if ((bits & its) != its) recomp_store8(c, worn + 0x12cc, bits | its);
 }
 
 /* Cheats' Fireproof Deku Shield: the shield's own "does not burn" (its equipment component, +0x1d8, +0x170 bit 1), which the game
@@ -395,6 +467,7 @@ void hos_oot_timeless_update(Ctx *c, uint64_t actor) {
     int gone = 0;
     dress_at_change(c, actor);
     super_tunic_update(c, actor);
+    linkle_tunic_update(c, actor);
     fireproof_update(c, actor);
     effects_told(c, actor);
     const uint64_t model = timeless_on() || link_model ? oot_call(c, 0x80994de0ULL, actor, 0, 0, 0) : 0;

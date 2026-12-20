@@ -103,6 +103,87 @@ struct File {
 bool with_mods = true;   // (the mods' models and textures, as the game has him; not while a look of theirs could not be read: work)
 bool read(const std::string& path, File& f) { return mkwvk::ui::game_file(path.c_str(), f.b, with_mods); }
 
+// ---- what an actor's pack says of it: its model's file and its animations' (a mod may have others than Link's own: Playable Linkle's child
+// and Zora Tunic). A BYML's dictionaries, arrays, strings and booleans; any other value is passed by
+struct Byml {
+    File f;
+    uint32_t keys = 0, strings = 0, root = 0;
+    explicit Byml(Bytes b) {
+        f.b = std::move(b);
+        if (f.b.size() < 16 || memcmp(f.b.data(), "YB", 2)) throw Bad("not a BYML");
+        keys = f.u32(4), strings = f.u32(8), root = f.u32(12);
+    }
+    std::string text(uint32_t table, uint32_t i) const {
+        if (!table || i >= f.u32(table) >> 8) return {};
+        const uint64_t at = table + (uint64_t)f.u32(table + 4 + 4ull * i);
+        f.need(at, 1);
+        return std::string((const char*)f.b.data() + at, strnlen((const char*)f.b.data() + at, f.b.size() - at));
+    }
+    struct Value { uint8_t type = 0; uint32_t raw = 0; };
+    Value get(uint32_t node, const char* key) const {
+        if (!node || f.u8(node) != 0xc1) return {};
+        for (uint32_t i = 0, n = f.u32(node) >> 8; i < n; i++) {
+            const uint32_t k = f.u32(node + 4 + 8ull * i);
+            if (text(keys, k & 0xffffff) == key) return {(uint8_t)(k >> 24), f.u32(node + 8 + 8ull * i)};
+        }
+        return {};
+    }
+    std::string word(uint32_t node, const char* key) const { const Value v = get(node, key); return v.type == 0xa0 ? text(strings, v.raw) : std::string(); }
+    std::vector<uint32_t> list(uint32_t node, const char* key) const {   // (the dictionaries in it)
+        const Value v = get(node, key);
+        std::vector<uint32_t> out;
+        if (v.type != 0xc0) return out;
+        const uint32_t n = f.u32(v.raw) >> 8, values = v.raw + 4 + ((n + 3) & ~3u);
+        for (uint32_t i = 0; i < n; i++)
+            if (f.u8(v.raw + 4 + i) == 0xc1) out.push_back(f.u32(values + 4ull * i));
+        return out;
+    }
+};
+/// A file of a pack (a little-endian SARC) by its exact name
+Bytes in_pack(const File& pack, const std::string& name) {
+    if (pack.b.size() < 0x20 || memcmp(pack.b.data(), "SARC", 4)) throw Bad("not a pack");
+    const uint32_t data = pack.u32(0xc), n = pack.u16(0x1a);
+    const uint64_t names = 0x20 + 16ull * n + 8;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint64_t node = 0x20 + 16ull * i, at = names + 4ull * (pack.u32(node + 4) & 0xffffff);
+        if (at + name.size() + 1 > pack.b.size() || memcmp(pack.b.data() + at, name.c_str(), name.size() + 1)) continue;
+        const uint64_t from = (uint64_t)data + pack.u32(node + 8), to = (uint64_t)data + pack.u32(node + 12);
+        if (to < from) break;
+        pack.need(from, to - from);
+        return Bytes(pack.b.begin() + (ptrdiff_t)from, pack.b.begin() + (ptrdiff_t)to);
+    }
+    throw Bad(name + " is not in its pack");
+}
+struct Says { std::string model, clips; bool fitted = false; };   // (fitted: the clips are another skeleton's: its bones' places are not the model's)
+Says says_of(const char* actor) {
+    Says out;
+    File pack;
+    if (!with_mods || !read(std::string("Pack/Actor/") + actor + ".pack.zs", pack)) return out;
+    const auto part = [&](const std::string& name) {
+        return Byml(in_pack(pack, !name.empty() && name[0] == '?' ? name.substr(1) : name));
+    };
+    try {
+        const Byml it = part(std::string("Actor/") + actor + ".engine__actor__ActorParam.bgyml");
+        const uint32_t parts = it.get(it.root, "Components").raw;
+        const std::string looks = it.word(parts, "ModelInfoRef");
+        if (looks.empty()) return out;   // (its parent's: the game's own)
+        const Byml model = part(looks);
+        const std::string project = model.word(model.root, "ModelProjectName"), name = model.word(model.root, "FmdbName");
+        if (!project.empty() && !name.empty()) out.model = "Model/" + project + "." + name + ".bfres.zs";
+        const std::string ref = it.word(parts, "AnimationRef");
+        if (ref.empty()) return out;
+        const Byml clips = part(ref);
+        for (const uint32_t entry : clips.list(clips.root, "AnimationResources")) {   // (the ones he stands by: his "04" file's)
+            const std::string file = clips.word(entry, "ModelProjectName");
+            if (file.size() < 13 || file.compare(file.size() - 13, 13, "_04_Animation")) continue;
+            out.clips = "Model/" + file + ".anim.bfres.zs", out.fitted = clips.get(entry, "IsRetarget").raw != 0;
+        }
+    } catch (const Bad& e) { mkwvk::logf("menu: Link's picture: %s: %s", actor, e.what()); }
+    return out;
+}
+/// The file an actor's pack names, or the one it has in the game
+bool read_one(const std::string& said, const char* own, File& f) { return (!said.empty() && read(said, f)) || read(own, f); }
+
 struct Bone { std::string name; int parent; V3 scale, move; float turn[4]; bool euler; };
 struct Vertex { V3 p, n; float u, v; int bone[8]; float weight[8]; int count; };
 struct Shape { std::string name; int material; std::vector<Vertex> v; std::vector<uint32_t> index; };
@@ -327,7 +408,7 @@ std::shared_ptr<Image> image_of(const std::string& name) {
 }
 
 // ---- a look: the shapes drawn, posed, with what they are painted with
-struct Tint { std::string part; char_dye::Part band; };
+struct Tint { std::string part; char_dye::Part band; int own = -1; };   // (own: its colour where none is picked; -1 its texture's)
 struct Piece {
     std::vector<Vertex> v;   // (posed)
     std::vector<uint32_t> index;
@@ -627,13 +708,20 @@ Figure figure_of(const Ask& ask) {
     const bool on_back = ask.n64 && shield && (sword == 3 || (child && shield > 1)), in_hand = shield && !on_back;   // (a grown man's shield is too big for young Link's arm)
     const bool upended = ask.n64 && child && sword == 3;   // (as the N64's young Link had it: upside down in one hand)
     File bf, af, wf;
-    if (!read(child ? "Model/Player_Child.Player_Child.bfres.zs" : "Model/Player_Adult.Player_Adult.bfres.zs", bf)) throw Bad("his model was not found");
+    const Says young = says_of("Player_Child");
+    const bool hers = young.model == LINKLE_MODEL;   // (Playable Linkle: her own parts)
+    const LinkPiece* const pieces = hers ? linkle_pieces : link_pieces;
+    const int npieces = hers ? LINKLE_PIECES : LINK_PIECES;
+    const Says self = child ? young : says_of("Player_Adult");
+    if (!read_one(self.model, child ? "Model/Player_Child.Player_Child.bfres.zs" : "Model/Player_Adult.Player_Adult.bfres.zs", bf)) throw Bad("his model was not found");
     const Model body = model_of(bf);
     Model armour;
-    const bool worn = goron || zora;
+    bool worn = goron || zora;
     if (worn) {
-        if (!read(goron ? "Model/Armor_Adult_Goron.Armor_Adult_Goron.bfres.zs" : "Model/Armor_Adult_Zora.Armor_Adult_Zora.bfres.zs", af)) throw Bad("the tunic's model was not found");
+        if (!read_one(says_of(goron ? "Armor_Adult_Goron" : "Armor_Adult_Zora").model, goron ? "Model/Armor_Adult_Goron.Armor_Adult_Goron.bfres.zs" : "Model/Armor_Adult_Zora.Armor_Adult_Zora.bfres.zs", af))
+            throw Bad("the tunic's model was not found");
         armour = model_of(af);
+        if (child && std::any_of(armour.mats.begin(), armour.mats.end(), [](const Material& m) { return has(m.name, "Eye_Inner"); })) worn = false;   // (a grown woman whole, not a tunic: the child keeps her own clothes, in the tunic's colour)
     }
     Model shoes;
     File sf;
@@ -642,7 +730,7 @@ Figure figure_of(const Ask& ask) {
         shoes = model_of(sf);
     }
     std::unordered_map<std::string, Pose> wait;
-    if (read(child ? "Model/Player_Child_04_Animation.anim.bfres.zs" : "Model/Player_Adult_04_Animation.anim.bfres.zs", wf)) {
+    if (read_one(self.clips, child ? "Model/Player_Child_04_Animation.anim.bfres.zs" : "Model/Player_Adult_04_Animation.anim.bfres.zs", wf)) {
         wait = wait_of(wf, sword == 3 ? "Wait_LSword" : sword && in_hand ? "Wait_Sword_Shield" : sword ? "Wait_Sword" : in_hand ? "Wait_Shield" : "Wait");
         const bool level = ask.n64 && stance_of(child, sword, shield).level;
         if (level || (wait.empty() && sword)) wait = wait_of(wf, "Wait_Sword");   // (young Link has no way of his own to hold the long one)
@@ -664,7 +752,7 @@ Figure figure_of(const Ask& ask) {
         if (it != wait.end()) {
             const Pose& p = it->second;
             l = local(p.has[0] ? V3{p.scale[0], p.scale[1], p.scale[2]} : b.scale, p.has[1] ? p.turn : b.turn, p.has[1] ? p.euler : b.euler,
-                      p.has[2] ? V3{p.move[0], p.move[1], p.move[2]} : b.move);
+                      p.has[2] && !self.fitted ? V3{p.move[0], p.move[1], p.move[2]} : b.move);
         }
         posed[i] = b.parent >= 0 && b.parent < (int)i ? l * posed[b.parent] : l;
     }
@@ -746,12 +834,12 @@ Figure figure_of(const Ask& ask) {
             if ((hands == 1 || hands == 2) && !is_armour && (mat.name == "Mt_Glove" || mat.name == "Mt_Glove_Metal")) continue;
             if (boots && !is_armour && (mat.name.rfind("Mt_Boots", 0) == 0 || mat.name.rfind("Mt_Fur_Boots", 0) == 0)) continue;
             Piece p;
-            const bool hair = has(mat.name, "Hair"), eye = has(mat.name, "Eye_Inner");
+            const bool hair = has(mat.name, "Hair") && !hers, eye = has(mat.name, "Eye_Inner");
             std::string color;
             for (const std::string& t : mat.tex) {
                 if (eye && has(t, "Sclera") && ends(t, "_Alb")) p.sclera = image(t);
                 else if (eye && has(t, "Mask") && ends(t, "_Gn3")) p.ring = image(t);
-                else if (color.empty() && (ends(t, "_Alb") || ends(t, "_Alb.00")) && image(t)) color = t;
+                else if (color.empty() && (ends(t, "_Alb") || (t.size() > 7 && !t.compare(t.size() - 7, 6, "_Alb.0"))) && image(t)) color = t;
             }
             if (color.empty() && hair) color = "Mt_Hairs_Player_Adult_Alb";   // (young Link's cards are laid out on the adult's sheet)
             if (color.empty() && mat.name == "Mt_Boots_TransParent") color = "Mt_Boots_TransParent_Armor_Adult_HoverBoot_Alb";   // (it names none: its inner side's)
@@ -768,15 +856,17 @@ Figure figure_of(const Ask& ask) {
                 if (p.metal && ends(t, "_AO")) p.dents = image(t);
                 if (p.metal && ends(t, "_Nrm")) p.relief = image(t);
             }
-            p.cut = hair || has(mat.name, "Eyelash") || has(mat.name, "Eyebrow") || has(mat.name, "Feather") || has(mat.name, "SoftEdge") || has(mat.name, "AlphaMask");
+            p.cut = has(mat.name, "Hair") || has(mat.name, "Eyelash") || has(mat.name, "Eyebrow") || has(mat.name, "Feather") || has(mat.name, "SoftEdge") || has(mat.name, "AlphaMask");
             p.brow = has(mat.name, "Eyelash") || has(mat.name, "Eyebrow");
-            for (int i = 0; i < LINK_PIECES; i++) {
-                const LinkPiece& lp = link_pieces[i];
+            for (int i = 0; i < npieces; i++) {
+                const LinkPiece& lp = pieces[i];
                 const bool mine = hair ? !strcmp(lp.part, "hair") && p.tints.empty() : color == lp.tex && !strcmp(lp.age, child && !is_armour ? "child" : "adult");
                 if (!mine) continue;
                 Tint t{lp.part, {}};
+                if (hers && child && !is_armour && (goron || zora) && t.part == "kokiri") t.part = goron ? "goron" : "zora", t.own = goron ? LINKLE_CHILD_GORON : LINKLE_CHILD_ZORA;
                 const bool band = lp.hue_hi > 0 && !hair;
-                t.band.hue_lo = band ? lp.hue_lo : 0, t.band.hue_hi = band ? lp.hue_hi : 360, t.band.min_sat = band ? lp.sat : 0, t.band.min_val = 0, t.band.max_val = 1.01f;
+                t.band.hue_lo = band ? lp.hue_lo : 0, t.band.hue_hi = band ? lp.hue_hi : 360, t.band.min_sat = band ? lp.sat : 0, t.band.min_val = lp.val, t.band.max_val = 1.01f;
+                t.band.nrects = lp.areas, memcpy(t.band.rects, lp.area, sizeof lp.area);
                 std::vector<float> ys;
                 for (int y = 0; y < p.color->h; y += 2)
                     for (int x = 0; x < p.color->w; x += 2) {
@@ -875,10 +965,12 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
         const Piece& p = *(ready[f].p = &fig.pieces[f]);
         auto& [unused, at, n, along, dyes] = ready[f];
         const auto given = [&](const Tint& t) { return std::any_of(a.colors.begin(), a.colors.end(), [&](const auto& c) { return c.first == t.part; }); };
-        const bool rest = std::any_of(p.tints.begin(), p.tints.end(), [&](const Tint& t) { return t.band.hue_lo == 0 && t.band.hue_hi >= 360 && given(t); });
+        const bool rest = std::any_of(p.tints.begin(), p.tints.end(), [&](const Tint& t) { return t.band.hue_lo == 0 && t.band.hue_hi >= 360 && !t.band.nrects && given(t); });
         for (const Tint& t : p.tints) {
             if (rest && !given(t)) dyes.push_back({&t.band, {}, 0, true});
-            for (const auto& [part, rgb] : a.colors) {
+            std::vector<std::pair<std::string, unsigned>> picked(a.colors.begin(), a.colors.end());
+            if (t.own >= 0 && !given(t)) picked.push_back({t.part, (unsigned)t.own});
+            for (const auto& [part, rgb] : picked) {
                 if (part != t.part) continue;
                 Dye d{&t.band, {char_dye::to_lin(rgb >> 16 & 255), char_dye::to_lin(rgb >> 8 & 255), char_dye::to_lin(rgb & 255)}, 0, false};
                 const float ty = std::max(0.2126f * d.lin[0] + 0.7152f * d.lin[1] + 0.0722f * d.lin[2], 1e-4f);
@@ -945,7 +1037,7 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
                         for (int q = 0; q < 3; q++) c[q] *= (dyes.empty() ? gold : plain)[q];
                     }
                     for (size_t d = 0; dyed && d < dyes.size(); d++) {
-                        const float wt = char_dye::weight(*dyes[d].band, s, 0, 0, 1, 1);
+                        const float wt = char_dye::weight(*dyes[d].band, s, (uint32_t)((tu - std::floor(tu)) * 4096), (uint32_t)((tv - std::floor(tv)) * 4096), 4096, 4096);
                         if (wt <= (dyes[d].stays ? 0.5f : 0.0f)) continue;
                         if (dyes[d].stays) break;
                         const float g = dyes[d].carry * char_dye::lum(s);

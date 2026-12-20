@@ -30,13 +30,19 @@ inline const mkwvk::game_font::Reader *reader() {
 
 }   // namespace game_assets
 
-// a file of the romfs (path from its folder), malloc'd, a .zs file unpacked; NULL when it is not there or does not unpack
-inline uint8_t *game_asset_load(const char *rel, size_t *n) {
+// a file of the romfs (path from its folder), malloc'd, a .zs file unpacked; NULL when it is not there or does not unpack.
+// mods: a mod's file in its place, NULL when none has it
+inline uint8_t *game_asset_load(const char *rel, size_t *n, bool mods = false) {
     const mkwvk::game_font::Reader *r = game_assets::reader();
     std::vector<unsigned char> raw, out;
-    if (r->romfs.empty() || !mkwvk::game_font::read_file(r->romfs + rel, raw)) return nullptr;
+    char theirs[1024];
+    if (mods) {
+        if (r->romfs.empty() || !mkwvk::host->mod_file || !mkwvk::host->mod_file(rel, theirs, sizeof theirs) || !r->read_mod(theirs, out)) return nullptr;
+    } else if (r->romfs.empty() || !mkwvk::game_font::read_file(r->romfs + rel, raw)) return nullptr;
     const size_t len = strlen(rel);
-    if (len > 3 && !strcmp(rel + len - 3, ".zs")) {
+    if (mods) {
+        // (unpacked already)
+    } else if (len > 3 && !strcmp(rel + len - 3, ".zs")) {
         const bool dict = raw.size() >= 4 && ZSTD_getDictID_fromFrame(raw.data(), raw.size()) != 0;
         if (!mkwvk::game_font::unzstd(raw, dict ? r->dict : nullptr, out)) return nullptr;
     } else {

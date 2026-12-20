@@ -345,7 +345,7 @@ static void mods_scan(void) {
         if (split < 0) split = getenv("HOS_MODS_SPLIT") && atoi(getenv("HOS_MODS_SPLIT")) == 1;
         const int hold = waits > 0 && !split, off = refused > 0 && !split;
         /* ((Triforce) the launcher's recoloured files are not served: the renderer dyes Link from the colours beside them (oot_cosmetics.c) */
-        const int dyed = !strcmp(mods[i].name, "~Link colors");
+        const int dyed = !strcmp(mods[i].name, "~Link colors") || !strcmp(mods[i].name, "~Linkle colors");
         const int files = hold || off || dyed ? 0 : index_romfs(dir, "", 0);
         if (!off) cheat_files(&mods[i]);    /* (and its cheat file) */
         if (off)
