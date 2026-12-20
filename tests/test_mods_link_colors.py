@@ -16,6 +16,7 @@ MAIN = r"""
 #ifndef _WIN32
 #define _strdup strdup
 #endif
+#define MAX_PATH 260
 %s
 static const char *host_of(const char *key) {
     for (size_t i = 0; i < table_cap; i++) if (table[i].key && !strcmp(table[i].key, key)) return table[i].host;

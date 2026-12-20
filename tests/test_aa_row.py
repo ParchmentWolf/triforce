@@ -248,6 +248,7 @@ int main() {
 '''
 
 MENU = r'''#include "@ROOT@/gpu/vk/aa_rows.h"
+#include "@ROOT@/host/oot_targets.h"   /* ((Triforce) OOT_TARGET_COUNT: Options df_tgt */
 #include "@ROOT@/gpu/vk/evil_hd.h"   /* ((Triforce, 11-23) the Anti-aliasing note while Evil HD is on) */
 #include "@ROOT@/gpu/vk/n64_rules.h"
 #include <algorithm>
@@ -260,7 +261,7 @@ using namespace mkwvk;
 namespace ur = mkwvk::upscaler_rows;
 @OPTIONS@
 Options opts;
-enum MenuTab { TAB_DISPLAY, TAB_GRAPHICS };
+enum MenuTab { TAB_DISPLAY, TAB_GRAPHICS, TAB_DF_ONE };
 @ROW@
 /* (stand-ins for what the menu asks the renderer: what upscales, RX_VK_AA, what became of the game's passes) */
 int up_now = ur::GAME, env_now = -1, state_now = aa_rows::QUIET;
@@ -286,6 +287,9 @@ int n64_in_front() { return n64_front; }
 bool n64_env_set() { return false; }
 int n64_rem_row(const int*) { return -1; }
 bool vr_row_locked(const int*) { return false; }   /* ((Triforce VR) VR off here: no row held for it */
+enum { HOS_NETPLAY_OFF, HOS_NETPLAY_FAILED };   /* ((Triforce) NetPlay off here: no row its host's */
+int net_state() { return HOS_NETPLAY_OFF; }
+bool net_play_value(const int*, int*) { return false; }
 @TEXT@
 @HINT@
 @FIXED@
@@ -414,7 +418,7 @@ def main():
     read = menu[menu.index("            for (Row& r : rows) {\n                if (!ini_row(r) || strcmp(line, ini_key(r))) continue;"):]
     read = block(read, 0)
     check("std::min(std::max(v, r.lo), r.hi)" in read, "menu_init no longer clamps a saved value to its row")
-    check('if (ini_row(r)) put(ini_key(r), std::to_string(*r.value));' in definition(menu, "void save"),
+    check(re.search(r'if \(ini_row\(r\)(?: && !np_row\(r\))?\) put\(ini_key\(r\), std::to_string\(\*r\.value\)\);', definition(menu, "void save")),
           "save no longer writes every row as <key>=<number>")
 
     # the renderer's side: what is in effect is the row's rule, asked with what upscales as the menu's Upscaler row shows it

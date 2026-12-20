@@ -121,7 +121,7 @@ def check_rows(menu, header):
         size = re.search(r"const char\* %s\(int v\) \{\s*static char b\[(\d+)\];" % fn, menu)
         check(size and int(size.group(1)) > len("100%"), "%s has no room for 100" % fn)
     # (kept in the options file as every row: written by its key, read back clamped to its range)
-    check('if (ini_row(r)) put(ini_key(r), std::to_string(*r.value));' in definition(menu, "void save"),
+    check(re.search(r'if \(ini_row\(r\)(?: && !np_row\(r\))?\) put\(ini_key\(r\), std::to_string\(\*r\.value\)\);', definition(menu, "void save")),
           "save no longer writes every row with a value under its key")
     init = definition(menu, "void menu_init")
     check("if (!ini_row(r) || strcmp(line, ini_key(r))) continue;" in init and "std::min(std::max(v, r.lo), r.hi)" in init,
@@ -401,7 +401,7 @@ def main():
     check(len(set(KEYS.values())) == len(KEYS), "two rows share a key")
     check_binding(source)
     check_docs()
-    options = re.search(r"struct Options \{.*?\n\};", header, re.S).group(0)
+    options = '#include "%s/host/oot_targets.h"\n' % ROOT.as_posix() + re.search(r"struct Options \{.*?\n\};", header, re.S).group(0)   # (OOT_TARGET_COUNT)
     defaults = {f: int(re.search(r"\bint %s = (-?\d+)[;,]" % f, options).group(1)) for f in SETTABLE if f not in
                 ("rdx_shadows", "rdx_contrast", "rdx_saturation")}
     defaults.update(rdx_shadows=50, rdx_contrast=50, rdx_saturation=50)   # (declared on rdx_highlights' line)
