@@ -7,7 +7,7 @@
    tunics, gauntlets, boots, swords and shields are the adult's whoever has them: theirs are the colours of the age he is now.
 
    The colours are kept as the launcher's Character page keeps them, <game>/mods/~Link colors/link_colors.json: either reads the
-   other's. The recoloured files its Apply makes beside it are not served (host/mods.c): the dye does what they did. */
+   other's (Linkle's, with her mod on, ~Linkle colors/). The recoloured files its Apply makes beside it are not served (host/mods.c): the dye does what they did. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
@@ -28,15 +28,35 @@ void rx_option_set(int id, int value);
 #define SLOT_CHILD 30
 #define SLOT_ADULT 31
 
+#define MOST 128
+typedef char most_holds[LINK_PIECES <= MOST && LINKLE_PIECES <= MOST ? 1 : -1];
+static const LinkPiece *pieces = link_pieces;   /* (who is played: hero) */
+static int npieces = LINK_PIECES, linkle;
+static void hero(void) {   /* (her mod is on or off from the start on) */
+    static volatile LONG known;
+    if (InterlockedCompareExchange(&known, 0, 0) == 2) return;
+    if (InterlockedCompareExchange(&known, 1, 0) == 0) {
+        int hos_mods_file(const char *rel, char *out, size_t cap);
+        char path[MAX_PATH];
+        linkle = hos_mods_file(LINKLE_MODEL, path, sizeof path);
+        if (linkle) pieces = linkle_pieces, npieces = LINKLE_PIECES;
+        InterlockedExchange(&known, 2);
+    }
+    while (InterlockedCompareExchange(&known, 0, 0) != 2) Sleep(0);
+}
+static const char *age_key(int adult) { return linkle ? adult ? "\"linkle:adult\"" : "\"linkle:child\"" : adult ? "\"adult\"" : "\"child\""; }
+
+int hos_oot_cosmetics_linkle(void) { hero(); return linkle; }   /* (host/oot_timeless.c) */
+
 static int first_of(int i) {   /* (a texture's place: the first piece that names it) */
-    for (int k = 0; k < i; k++) if (!strcmp(link_pieces[k].tex, link_pieces[i].tex)) return k;
+    for (int k = 0; k < i; k++) if (!strcmp(pieces[k].tex, pieces[i].tex)) return k;
     return i;
 }
 
-static int shared(int i) { return !strncmp(link_pieces[i].tex, "Angin_Tile_", 11) || !strncmp(link_pieces[i].tex, "Eye_", 4); }
+static int shared(int i) { return !strncmp(pieces[i].tex, "Angin_Tile_", 11) || !strncmp(pieces[i].tex, "Eye_", 4) || !strncmp(pieces[i].tex, "CmnTex_", 7); }
 static unsigned mark_of(int i) {   /* (by whose it is: char_dye.h kChildPart and kAdultPart) */
     i = first_of(i);
-    return (shared(i) ? 3000u : !strcmp(link_pieces[i].age, "child") ? 4000u : 5000u) + (unsigned)i;
+    return (shared(i) ? 3000u : !strcmp(pieces[i].age, "child") ? 4000u : 5000u) + (unsigned)i;
 }
 
 /* ---- the colours */
@@ -44,7 +64,7 @@ static unsigned mark_of(int i) {   /* (by whose it is: char_dye.h kChildPart and
 typedef struct { char part[24]; uint8_t rgb[3], speed; } Color;   /* (speed: Rainbow's, 1 to 100; 0 the colour stays) */
 static Color colors[2][COLORS];   /* (0 the child's, 1 the adult's) */
 static int ncolors[2];
-static char others[4096];         /* (the file's Linkle colours, kept as they are) */
+static char others[4096];         /* (the file's colours of the other one, Link's or Linkle's, kept as they are) */
 static int loaded, version = 1;   /* (version: moves with a change, for the renderer to be told) */
 static SRWLOCK lock = SRWLOCK_INIT;
 int hos_pad_right(int up);   /* (nn_hid.c) */
@@ -58,8 +78,8 @@ static int gear_part(const char *part) {   /* (a tunic's, the boots', a sword's,
 static int known(int adult, const char *part) {
     if (!strcmp(part, "navi") || !strcmp(part, "eyes")) return 1;
     if (!adult && gear_part(part)) adult = 1;   /* (young Link's too, with Timeless Equipment) */
-    for (int i = 0; i < LINK_PIECES; i++)
-        if (!strcmp(link_pieces[i].age, adult ? "adult" : "child") && !strcmp(link_pieces[i].part, part)) return 1;
+    for (int i = 0; i < npieces; i++)
+        if (!strcmp(pieces[i].age, adult ? "adult" : "child") && !strcmp(pieces[i].part, part)) return 1;
     return 0;
 }
 static Color *color_of(int adult, const char *part) {
@@ -145,30 +165,31 @@ static void load(void) {   /* (lock held) */
     char dir[MAX_PATH], path[MAX_PATH + 64];
     if (!game_folder(dir, sizeof dir)) return;
     size_t n = 0;
-    snprintf(path, sizeof path, "%smods/~Link colors/link_colors.json", dir);
+    snprintf(path, sizeof path, "%smods/~Link%s colors/link_colors.json", dir, linkle ? "le" : "");
     char *text = (char *)file_read(path, &n);
     if (!text) return;
-    colors_of(text, "\"child\"", 0), colors_of(text, "\"adult\"", 1);
+    colors_of(text, age_key(0), 0), colors_of(text, age_key(1), 1);
     const char *runs = strstr(text, "\"rainbow\"");
-    if (runs) colors_of(runs, "\"child\"", 0), colors_of(runs, "\"adult\"", 1);
-    static const char *const hers[] = {"\"linkle:child\"", "\"linkle:adult\""};
+    if (runs) colors_of(runs, age_key(0), 0), colors_of(runs, age_key(1), 1);
+    static const char *const both[2][2] = {{"\"linkle:child\"", "\"linkle:adult\""}, {"\"child\"", "\"adult\""}};
+    const char *const *const hers = both[linkle != 0];
     for (int i = 0; i < 2; i++) {
         const char *at = strstr(text, hers[i]), *end = at ? strchr(at, '}') : NULL;
         const size_t have = strlen(others);
         if (end && have + (size_t)(end - at) + 16 < sizeof others) snprintf(others + have, sizeof others - have, "    %.*s,\n", (int)(end + 1 - at), at);
     }
     free(text);
-    hos_log("cosmetics: Link's colours: %d as a child, %d as an adult (%s)", ncolors[0], ncolors[1], path);
+    hos_log("cosmetics: %s's colours: %d as a child, %d as an adult (%s)", linkle ? "Linkle" : "Link", ncolors[0], ncolors[1], path);
 }
 static void save(void) {   /* (lock held) */
     char dir[MAX_PATH], path[MAX_PATH + 64], off[MAX_PATH + 64], text[16384];
     if (!game_folder(dir, sizeof dir)) return;
     snprintf(path, sizeof path, "%smods", dir), CreateDirectoryA(path, NULL);
-    snprintf(path, sizeof path, "%smods/~Link colors", dir), snprintf(off, sizeof off, "%smods/-~Link colors", dir);
+    snprintf(path, sizeof path, "%smods/~Link%s colors", dir, linkle ? "le" : ""), snprintf(off, sizeof off, "%smods/%s~Link%s colors", dir, linkle ? "_" : "-", linkle ? "le" : "");
     if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES && !MoveFileExA(off, path, 0)) CreateDirectoryA(path, NULL);
     size_t k = (size_t)snprintf(text, sizeof text, "{\n  \"colors\": {\n");
     for (int a = 0; a < 2; a++) {
-        k += (size_t)snprintf(text + k, sizeof text - k, "    \"%s\": {", a ? "adult" : "child");
+        k += (size_t)snprintf(text + k, sizeof text - k, "    %s: {", age_key(a));
         for (int gear = 0, n = 0; gear < 2; gear++)   /* (his own parts first: NetPlay tells the others the first ones of a long list) */
             for (int i = 0; i < ncolors[a]; i++) {
                 if (gear_part(colors[a][i].part) != gear) continue;
@@ -181,10 +202,10 @@ static void save(void) {   /* (lock held) */
     const time_t now = time(NULL);
     const struct tm *u = gmtime(&now);
     if (u) strftime(made, sizeof made, "%Y-%m-%dT%H:%M:%SZ", u);
-    k += (size_t)snprintf(text + k, sizeof text - k, "%s    \"hero\": \"link\"\n  },\n  \"rainbow\": {\n", others);
+    k += (size_t)snprintf(text + k, sizeof text - k, "%s    \"hero\": \"%s\"\n  },\n  \"rainbow\": {\n", others, linkle ? "linkle" : "link");
     for (int a = 0; a < 2; a++) {   /* (the launcher's file has no such part and passes it by) */
         int n = 0;
-        k += (size_t)snprintf(text + k, sizeof text - k, "    \"%s\": {", a ? "adult" : "child");
+        k += (size_t)snprintf(text + k, sizeof text - k, "    %s: {", age_key(a));
         for (int i = 0; i < ncolors[a]; i++)
             if (colors[a][i].speed) k += (size_t)snprintf(text + k, sizeof text - k, "%s\"%s\": \"~%d\"", n++ ? ", " : "", colors[a][i].part, colors[a][i].speed);
         k += (size_t)snprintf(text + k, sizeof text - k, "}%s\n", a ? "" : ",");
@@ -192,10 +213,10 @@ static void save(void) {   /* (lock held) */
     k += (size_t)snprintf(text + k, sizeof text - k, "  },\n  \"ootrr\": null,\n  \"made\": \"%s\"\n}", made);
     snprintf(off, sizeof off, "%s/link_colors.json", path);
     const int ok = k < sizeof text && file_write(off, text, k);
-    static const char mod[] = "{\n  \"name\": \"Link's colors\",\n  \"author\": \"Triforce\"\n}";
+    const char *const mod = linkle ? "{\n  \"name\": \"Linkle's colors\",\n  \"author\": \"Triforce\"\n}" : "{\n  \"name\": \"Link's colors\",\n  \"author\": \"Triforce\"\n}";
     snprintf(path + strlen(path), sizeof path - strlen(path), "/triforce_mod.json");
-    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) file_write(path, mod, sizeof mod - 1);
-    hos_log("cosmetics: Link's colours %s: %d as a child, %d as an adult (%s)", ok ? "kept" : "NOT kept", ncolors[0], ncolors[1], off);
+    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) file_write(path, mod, strlen(mod));
+    hos_log("cosmetics: %s's colours %s: %d as a child, %d as an adult (%s)", linkle ? "Linkle" : "Link", ok ? "kept" : "NOT kept", ncolors[0], ncolors[1], off);
 }
 
 /* ---- the marked textures */
@@ -209,6 +230,13 @@ static int mark(uint8_t *b, size_t n, unsigned id) {
     if (!brti || (size_t)(brti - b) + 0x78 > n) return 0;
     const uint32_t kind = rd32(brti + 0x1c) >> 8, levels = rd16(brti + 0x16);
     const uint64_t table = rd64(brti + 0x70);
+    if (kind == 0x0b && levels > 2 && table + 8ull * levels <= n) {   /* (plain texels: in the last level but one, 2 x 2, its first row of them) */
+        const uint64_t at = rd64(b + table + 8ull * (levels - 2));
+        const uint8_t m[8] = {0x50, 0x4e, 0x54, 0x49, (uint8_t)id, (uint8_t)(id >> 8), 0xa5, 0x5a};
+        if (at + 8 > n) return 0;
+        memcpy(b + at, m, 8);
+        return 1;
+    }
     const int astc = kind >= 0x2d && kind <= 0x3a, bc = kind == 0x1a ? 1 : kind == 0x1c ? 3 : kind == 0x20 ? 7 : 0;
     if ((!astc && !bc) || levels < 2 || table + 8ull * levels > n) return 0;   /* (one level alone: the mark would be the picture) */
     const uint64_t last = rd64(b + table + 8ull * (levels - 1));
@@ -276,18 +304,19 @@ static int write_packed(const char *path, const uint8_t *d, size_t n) {   /* (a 
 /* host/mods.c hos_mods_romfs: a part's texture (key: its path, lower case; host: the mod's file of it, NULL the game's) served
    marked: 1, out its file. Made once, again when the file it is made from is another */
 int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char *out, size_t cap) {
-    static signed char made[LINK_PIECES];   /* (0 not looked at, 1 there, -1 cannot be) */
+    static signed char made[MOST];   /* (0 not looked at, 1 there, -1 cannot be) */
     if (strncmp(key, "tex/", 4)) return 0;
+    hero();
     int i = 0;
-    for (; i < LINK_PIECES; i++) {
-        const char *a = link_pieces[i].tex, *b = key + 4;
+    for (; i < npieces; i++) {
+        const char *a = pieces[i].tex, *b = key + 4;
         while (*a && (*a >= 'A' && *a <= 'Z' ? *a + 32 : *a) == *b) a++, b++;
         if (!*a && !strcmp(b, ".bntx.zs")) break;
     }
-    if (i == LINK_PIECES || !hos_romfs_dir) return 0;
+    if (i == npieces || !hos_romfs_dir) return 0;
     char dir[MAX_PATH], src[MAX_PATH + 160], dst[MAX_PATH + 160], note[MAX_PATH + 160], want[MAX_PATH + 240];
     if (!game_folder(dir, sizeof dir)) return 0;
-    snprintf(dst, sizeof dst, "%scosmetics/Tex/%s.bntx.zs", dir, link_pieces[i].tex);
+    snprintf(dst, sizeof dst, "%scosmetics/Tex/%s.bntx.zs", dir, pieces[i].tex);
     AcquireSRWLockExclusive(&lock);
     if (!made[i]) {
         made[i] = -1;
@@ -297,7 +326,7 @@ int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char
         HANDLE look = FindFirstFileA(src, &at);
         if (look != INVALID_HANDLE_VALUE) {
             FindClose(look);
-            snprintf(want, sizeof want, "3 %s %lu %lu %lu", src, (unsigned long)at.nFileSizeLow, (unsigned long)at.ftLastWriteTime.dwLowDateTime,
+            snprintf(want, sizeof want, "4 %u %s %lu %lu %lu", mark_of(i), src, (unsigned long)at.nFileSizeLow, (unsigned long)at.ftLastWriteTime.dwLowDateTime,
                      (unsigned long)at.ftLastWriteTime.dwHighDateTime);
             snprintf(note, sizeof note, "%s.from", dst);
             size_t n = 0, dn = 0;
@@ -312,7 +341,7 @@ int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char
                 snprintf(folder, sizeof folder, "%scosmetics", dir), CreateDirectoryA(folder, NULL);
                 snprintf(folder, sizeof folder, "%scosmetics/Tex", dir), CreateDirectoryA(folder, NULL);
                 if (d && mark(d, dn, mark_of(i)) && write_packed(dst, d, dn) && file_write(note, want, strlen(want))) made[i] = 1;
-                else hos_log("cosmetics: %s cannot be dyed (%s)", link_pieces[i].tex, d ? "its format, or no room for it" : src);
+                else hos_log("cosmetics: %s cannot be dyed (%s)", pieces[i].tex, d ? "its format, or no room for it" : src);
                 free(d);
             }
         }
@@ -333,30 +362,40 @@ void hos_dye_say(unsigned id, const uint8_t *say, int n) {   /* (char_dye.h opti
 }
 static void put16(uint8_t *o, int *k, unsigned v) { o[(*k)++] = (uint8_t)v, o[(*k)++] = (uint8_t)(v >> 8); }
 static int age_now;   /* (1 the child, 2 the adult; 0 not known) */
+static int tunic_now;   /* (young Linkle's, with Timeless Equipment: 1 the Goron Tunic, 2 the Zora Tunic; her own clothes are coloured for it) */
+static const Color *cloth_of(int a, const char *part) {   /* (lock held) */
+    static const Color own[2] = {{"goron", {LINKLE_CHILD_GORON >> 16, LINKLE_CHILD_GORON >> 8 & 255, LINKLE_CHILD_GORON & 255}, 0},
+                                 {"zora", {LINKLE_CHILD_ZORA >> 16, LINKLE_CHILD_ZORA >> 8 & 255, LINKLE_CHILD_ZORA & 255}, 0}};
+    const int worn = a == 0 && linkle && !strcmp(part, "kokiri") ? __atomic_load_n(&tunic_now, __ATOMIC_RELAXED) : 0;
+    if (!worn) return color_of(a, part);
+    const Color *col = color_of(0, own[worn - 1].part);
+    return col ? col : &own[worn - 1];
+}
 static void colors_say(void) {   /* (lock held) each texture of each age: its parts' colours, the ones not set left out */
-    static uint8_t told[2][LINK_PIECES][256];   /* (what each was last told as: one that is the same is not dyed again) */
+    static uint8_t told[2][MOST][480];   /* (what each was last told as: one that is the same is not dyed again) */
     for (int a = 0; a < 2; a++)
-        for (int i = 0; i < LINK_PIECES; i++) {
-            if (first_of(i) != i || (!shared(i) && a != (strcmp(link_pieces[i].age, "child") != 0))) continue;
-            uint8_t say[256] = {0};
+        for (int i = 0; i < npieces; i++) {
+            if (first_of(i) != i || (!shared(i) && a != (strcmp(pieces[i].age, "child") != 0))) continue;
+            uint8_t say[480] = {0};
             int k = 1, np = 0;
-            for (int j = i; j < LINK_PIECES; j++) {
-                const LinkPiece *p = &link_pieces[j];
-                if (strcmp(p->tex, link_pieces[i].tex) || strcmp(p->age, a ? "adult" : "child") || k + 12 > (int)sizeof say) continue;
+            for (int j = i; j < npieces; j++) {
+                const LinkPiece *p = &pieces[j];
+                if (strcmp(p->tex, pieces[i].tex) || strcmp(p->age, a ? "adult" : "child") || k + 12 + 8 * p->areas > (int)sizeof say) continue;
                 const int tunic = gear_part(p->part);
-                const Color *col = color_of(tunic && __atomic_load_n(&age_now, __ATOMIC_RELAXED) == 1 ? 0 : a, p->part);
+                const Color *col = cloth_of(tunic && __atomic_load_n(&age_now, __ATOMIC_RELAXED) == 1 ? 0 : a, p->part);
                 const int band = p->hue_hi > 0;
                 int stays = 0;   /* (not set, within a texture whose rest is: told, so that the rest does not go over it) */
-                for (int r = j + 1; !col && band && r < LINK_PIECES; r++) {
-                    const LinkPiece *o = &link_pieces[r];
+                for (int r = j + 1; !col && band && r < npieces; r++) {
+                    const LinkPiece *o = &pieces[r];
                     stays |= !strcmp(o->tex, p->tex) && !strcmp(o->age, p->age) && o->hue_hi <= 0 && color_of(gear_part(o->part) && __atomic_load_n(&age_now, __ATOMIC_RELAXED) == 1 ? 0 : a, o->part);
                 }
                 if (!col && !stays) continue;
                 if (col) memcpy(say + k, col->rgb, 3);
                 k += 3;
                 put16(say, &k, band ? (unsigned)(p->hue_lo * 10) : 0), put16(say, &k, band ? (unsigned)(p->hue_hi * 10) : 3600);
-                say[k++] = band ? (uint8_t)(p->sat * 250) : 0, say[k++] = 0, say[k++] = 252, say[k++] = !col ? 0x40 : col->speed ? 0x80 : 0;
+                say[k++] = band ? (uint8_t)(p->sat * 250) : 0, say[k++] = (uint8_t)(p->val * 250), say[k++] = 252, say[k++] = (uint8_t)((!col ? 0x40 : col->speed ? 0x80 : 0) | p->areas);
                 if (col && col->speed) say[k++] = col->speed;
+                for (int q = 0; q < 4 * p->areas; q++) put16(say, &k, (unsigned)(p->area[q / 4][q % 4] * 10000));
                 np++;
             }
             say[0] = (uint8_t)np;
@@ -367,11 +406,14 @@ static void colors_say(void) {   /* (lock held) each texture of each age: its pa
 }
 
 static void tell(void) {   /* (the file's colours told once, then each change) */
-    static int told, told_age;
+    static int told, told_age, told_tunic;
+    int hos_oot_timeless_tunic(void);   /* (host/oot_timeless.c) */
+    hero();
     AcquireSRWLockExclusive(&lock);
     load();
-    const int age = __atomic_load_n(&age_now, __ATOMIC_RELAXED);
-    if ((told != version || told_age != age) && (told || ncolors[0] + ncolors[1])) colors_say(), told = version, told_age = age;
+    const int age = __atomic_load_n(&age_now, __ATOMIC_RELAXED), tunic = linkle ? hos_oot_timeless_tunic() : 0;
+    __atomic_store_n(&tunic_now, tunic, __ATOMIC_RELAXED);
+    if ((told != version || told_age != age || told_tunic != tunic) && (told || tunic || ncolors[0] + ncolors[1])) colors_say(), told = version, told_age = age, told_tunic = tunic;
     ReleaseSRWLockExclusive(&lock);
 }
 void hos_oot_cosmetics_update(Ctx *c, uint64_t actor) {   /* (Link's update, host/hos_main.c) */
@@ -388,6 +430,8 @@ int hos_oot_cosmetics(int op, int which, const char *part, unsigned *rgb) {
     int r = 0;
     const int adult = which == 2;
     if (op == HOS_COSMETICS_STICK) return hos_pad_right(which);
+    hero();
+    if (op == HOS_COSMETICS_HERO) return linkle;
     if (op == HOS_COSMETICS_LINK) return __atomic_load_n(&age_now, __ATOMIC_RELAXED);
     AcquireSRWLockExclusive(&lock);
     load();

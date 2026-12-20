@@ -589,8 +589,10 @@ class PlayRowsTest(unittest.TestCase):
 
     def test_timeless_patch(self):
         """Timeless Equipment's hooks (nx2/oot_patches.py patch_timeless): each once at its call, and left as they are"""
-        lift = '#include "a64.h"\n' + "".join("\n" + head + "    c->x[0] = 1;\n" + call + "}\n"
-                                              for head, call, _, _ in oot_patches.TIMELESS_PLACES)
+        calls = {}
+        for head, call, _, _ in oot_patches.TIMELESS_PLACES:
+            calls[head] = calls.get(head, "") + call   # (one function has two)
+        lift = '#include "a64.h"\n' + "".join("\n" + head + "    c->x[0] = 1;\n" + body + "}\n" for head, body in calls.items())
         got, n = oot_patches.patch_timeless(lift)
         self.assertEqual(n, len(oot_patches.TIMELESS_PLACES))
         for _, call, hook, before in oot_patches.TIMELESS_PLACES:
@@ -605,6 +607,9 @@ class PlayRowsTest(unittest.TestCase):
             name = re.search(r"hos_oot_\w+", hook).group()
             at = re.search(r"^\w[^\n;]*\b%s\([^\n;]*\{" % name, host, re.M)
             self.assertIsNotNone(at, name)
+            if name == "hos_oot_linkle_tunic":   # (not the row's: young Linkle's alone, for as long as her mod is on)
+                self.assertIn("if (!hos_oot_cosmetics_linkle()) return 0;", host[at.start():at.start() + 220])
+                continue
             self.assertIn("super_on()" if name == "hos_oot_super_tunic" else "timeless_on()", host[at.start():at.start() + 220], name)
         self.assertIn("return timeless_on() ? 3 : most;", host)
         self.assertEqual(option_defaults()["timeless_equipment"], 0)

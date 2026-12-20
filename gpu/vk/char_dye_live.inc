@@ -23,6 +23,8 @@ struct Live {
     VkImage image = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
     std::vector<VkImageView> level;        // (each, to write)
+    VkBuffer parts = VK_NULL_HANDLE;       // (its dye's parts as the shader reads them, written before each time)
+    VmaAllocation parts_allocation = nullptr;
     uint64_t bytes = 0;
     bool srgb = false, painted = false;
 };
@@ -33,18 +35,21 @@ std::vector<std::pair<uint32_t, uint32_t>> refused;   // (a texture's id and the
 VkPipelineLayout layout = VK_NULL_HANDLE;
 VkPipeline pipeline = VK_NULL_HANDLE;
 VkSampler sampler = VK_NULL_HANDLE;
-struct Push { uint32_t parts[6][4]; int32_t level, count, linear_source, keep; };
-static_assert(sizeof(Push) == 112);   // (what every Vulkan GPU takes: 128)
+struct Push { int32_t level, count, linear_source, keep; };
+constexpr int kParts = 12;
+struct PartGpu { uint32_t q[4]; int32_t areas[4]; float area[4][4]; };   // (char_dye.comp Part)
+static_assert(sizeof(PartGpu) == 96);
 
 bool ready() {
     static int state = 0;
     if (state) return state > 0;
     state = -1;
     if (!dev.push_descriptor || !vkCmdPushDescriptorSetKHR || getenv("RX_VK_DYE_CPU")) return false;
-    const VkDescriptorSetLayoutBinding b[2] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
-                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
+    const VkDescriptorSetLayoutBinding b[3] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+                                               {2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
     VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    sl.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, sl.bindingCount = 2, sl.pBindings = b;
+    sl.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, sl.bindingCount = 3, sl.pBindings = b;
     VkDescriptorSetLayout set = VK_NULL_HANDLE;
     if (vkCreateDescriptorSetLayout(dev.device, &sl, nullptr, &set) != VK_SUCCESS) return false;
     const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Push)};
@@ -75,6 +80,7 @@ bool ready() {
 void let_go(Live& l, uint64_t value) {
     Dead d{value, l.image, l.allocation, std::move(l.level), {}};
     if (l.in) d.views.push_back(l.in);
+    d.buffer = l.parts, d.buffer_alloc = l.parts_allocation;
     for (const auto& o : l.out) d.views.push_back(o.second);
     dead.push_back(std::move(d));
     total_bytes -= std::min(total_bytes, l.bytes);
@@ -127,7 +133,7 @@ bool make(const Want& w) {
     }
     for (uint32_t i = 0; i < t.levels; i++)
         if (const VkImageView v = view_of(l.image, formats[0], VK_IMAGE_VIEW_TYPE_2D, i, 1, {}, VK_IMAGE_USAGE_STORAGE_BIT)) l.level.push_back(v);
-    if (l.level.size() != t.levels) {
+    if (l.level.size() != t.levels || !create_buffer(sizeof(PartGpu) * kParts, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, l.parts, l.parts_allocation, nullptr)) {
         for (const VkImageView v : l.level) vkDestroyImageView(dev.device, v, nullptr);
         vkDestroyImageView(dev.device, l.in, nullptr);
         destroy_image(l.image, l.allocation);
@@ -149,25 +155,37 @@ bool make(const Want& w) {
 }
 void paint(VkCommandBuffer cmd, Live& l, const std::vector<char_dye::Part>& parts) {
     Push pc{};
+    PartGpu told[kParts]{};
     pc.linear_source = l.srgb;
     for (const char_dye::Part& p : parts) {
-        if (pc.count == 6) break;
+        if (pc.count == kParts) break;
         float lin[3] = {p.lin[0], p.lin[1], p.lin[2]};
         if (p.speed) char_dye::rainbow(p, lin);
         const float k = char_dye::carry_of(p, lin);
-        uint32_t* const q = pc.parts[pc.count];
+        PartGpu& g = told[pc.count];
         const auto two = [](float a, float b) { return (uint32_t)char_dye::half(a) | (uint32_t)char_dye::half(b) << 16; };
-        q[0] = two(lin[0] * k, lin[1] * k), q[1] = two(lin[2] * k, p.hue_lo), q[2] = two(p.hue_hi, p.min_sat), q[3] = two(p.min_val, p.max_val);
+        g.q[0] = two(lin[0] * k, lin[1] * k), g.q[1] = two(lin[2] * k, p.hue_lo), g.q[2] = two(p.hue_hi, p.min_sat), g.q[3] = two(p.min_val, p.max_val);
+        g.areas[0] = p.nrects;
+        std::memcpy(g.area, p.rects, sizeof(float) * 4 * (size_t)p.nrects);
         if (p.keep) pc.keep |= 1 << pc.count;
         pc.count++;
     }
+    vkCmdUpdateBuffer(cmd, l.parts, 0, sizeof told, told);
+    VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT, mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, mb.dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT;
+    VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    di.memoryBarrierCount = 1, di.pMemoryBarriers = &mb;
+    vkCmdPipelineBarrier2(cmd, &di);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     for (uint32_t i = 0; i < l.levels; i++) {
         const VkDescriptorImageInfo in{sampler, l.in, VK_IMAGE_LAYOUT_GENERAL}, out{VK_NULL_HANDLE, l.level[i], VK_IMAGE_LAYOUT_GENERAL};
-        VkWriteDescriptorSet wr[2]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        const VkDescriptorBufferInfo said{l.parts, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet wr[3]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         wr[0].dstBinding = 0, wr[0].descriptorCount = 1, wr[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, wr[0].pImageInfo = &in;
         wr[1].dstBinding = 1, wr[1].descriptorCount = 1, wr[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wr[1].pImageInfo = &out;
-        vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 2, wr);
+        wr[2].dstBinding = 2, wr[2].descriptorCount = 1, wr[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, wr[2].pBufferInfo = &said;
+        vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 3, wr);
         pc.level = (int32_t)i;
         vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
         vkCmdDispatch(cmd, (std::max(1u, l.w >> i) + 7) / 8, (std::max(1u, l.h >> i) + 7) / 8, 1);

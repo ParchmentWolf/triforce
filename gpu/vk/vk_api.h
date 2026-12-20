@@ -639,6 +639,7 @@ typedef struct MkwVkHost {
 } MkwVkHost;
 enum { HOS_COSMETICS_LINK, HOS_COSMETICS_GET, HOS_COSMETICS_SET, HOS_COSMETICS_KEEP,
        HOS_COSMETICS_GET_RAINBOW, HOS_COSMETICS_SET_RAINBOW,   /* (rgb: how fast the part's colour runs through the hues, 1 to 100; 0 not) */
+       HOS_COSMETICS_HERO,    /* (who is played: 0 Link, 1 Linkle, her mod on) */
        HOS_COSMETICS_STICK };   /* (the controllers' right stick, -32768 to 32767: which 0 left and right, the page's Link turns by it; 1 up and down, he is brought nearer) */
 enum { HOS_MAP_WHERE, HOS_MAP_VISITED, HOS_MAP_DUNGEON_ITEMS,
        HOS_MAP_KEY,     /* (a chest of the dungeon Link is in opened, live (its placement's decimal id in text): 1, 0 not, -1 not known) */
