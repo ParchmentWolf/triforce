@@ -246,7 +246,7 @@ def table_rows():
     body = text[text.index("Row rows[] = {"):text.index("constexpr int kRowsEnd")]
     rows = {}
     for m in re.finditer(r'\{(TAB_[A-Z0-9]+), "([^"]+)", &opts\.(\w+), (-?\w+), ([^,]+), (\d+),', body):
-        rows[m.group(2)] = (m.group(1), m.group(3), m.group(4), m.group(5).strip(), int(m.group(6)))
+        rows.setdefault(m.group(2), (m.group(1), m.group(3), m.group(4), m.group(5).strip(), int(m.group(6))))   # (the VR page has a Field of view of its own)
     return rows
 
 
@@ -304,9 +304,9 @@ ROWS = (
     ("Field of view", "TAB_GAMEPLAY", "fov", "50", "150", 5, 100, "HOS_OPT_FOV", "Game"),
     ("Text size", "TAB_DISPLAY", "text_size", "0", "4", 1, 0, "HOS_OPT_TEXT_SIZE", "Interface"),
     ("Camera centering", "TAB_CONTROLS", "camera_centering", "0", "1", 1, 1, "HOS_OPT_CAMERA_CENTERING", "Sticks & camera"),
-    ("Damage taken", "TAB_GAMEPLAY", "damage_taken", "0", "3", 1, 1, "HOS_OPT_DAMAGE_TAKEN", "Game"),
-    ("Skip opening", "TAB_GAMEPLAY", "skip_opening", "0", "1", 1, 0, "HOS_OPT_SKIP_OPENING", "Game"),
-    ("Skip title screen", "TAB_GAMEPLAY", "skip_title", "0", "1", 1, 0, "HOS_OPT_SKIP_TITLE", "Game"),
+    ("Hurt Scaling", "TAB_DIFFICULTY", "damage_taken", "0", "3", 1, 1, "HOS_OPT_DAMAGE_TAKEN", "Game"),
+    ("Opening", "TAB_FASTQ", "skip_opening", "0", "1", 1, 0, "HOS_OPT_SKIP_OPENING", "Game"),
+    ("Title Screen", "TAB_FASTQ", "skip_title", "0", "1", 1, 0, "HOS_OPT_SKIP_TITLE", "Game"),
     ("Autosave", "TAB_GAMEPLAY", "autosave", "0", "1", 1, 1, "HOS_OPT_AUTOSAVE", "Game"),
     ("Unlimited amiibo uses", "TAB_GAMEPLAY", "amiibo_unlimited", "0", "1", 1, 0, "HOS_OPT_AMIIBO_UNLIMITED", "amiibo"),
     ("Mute in background", "TAB_AUDIO", "mute_background", "0", "1", 1, 0, "HOS_OPT_MUTE_BACKGROUND", "Volume"),
@@ -443,7 +443,9 @@ class PlayRowsTest(unittest.TestCase):
         host = (ROOT / "host/oot_opening.c").read_text(encoding="utf-8")
         body = host[host.index("int hos_oot_opening(Ctx *c, int mode) {"):]
         off = body.index("rx_option(HOS_OPT_SKIP_OPENING, 0) <= 0")
-        self.assertLess(off, body.index("recomp_load"))
+        # (NetPlay's death probe, where there is one, only reads the name first)
+        probe = body.find("hos_oot_death_request(seen)")
+        self.assertLess(off, body.index("recomp_load", max(probe, 0)))
         self.assertIn('return 0;   /* (the request is still sent) */', body)
         self.assertEqual(sorted(set(re.findall(r'"(Dm_\w+|Opening_\w+)"', body))),
                          ["Dm_Kokiri_0000", "Dm_Kokiri_0030", "Opening_Introduction", "Opening_LoadingKokiriForest"])
@@ -752,7 +754,9 @@ int main(void) {
         self.assertEqual(len(set(api.values())), len(api), "two options with one number")
         tabs = {"TAB_SYSTEM": "System", "TAB_CONTROLS": "Controls", "TAB_AUDIO": "Audio", "TAB_DISPLAY": "Display",
                 "TAB_GRAPHICS": "Graphics", "TAB_PAGE": "Controls", "TAB_MOTION": "Controls", "TAB_GAMEPLAY": "Gameplay",
-                "TAB_PERFORMANCE": "Performance"}
+                "TAB_PERFORMANCE": "Performance", "TAB_FASTQ": "Gameplay", "TAB_DIFFICULTY": "Gameplay"}
+        # (the rows the menu has on its Enhancements' pages by shorter names: the launcher's, kept under the same key of the file)
+        launchers = {"Hurt Scaling": "Damage taken", "Opening": "Skip opening", "Title Screen": "Skip title screen"}
         for name, tab, field, lo, hi, step, default, option, section in ROWS:
             self.assertEqual(rows.get(name), (tab, field, lo, hi, step), name)
             self.assertEqual(defaults.get(field), default, name + ": default")
@@ -763,17 +767,27 @@ int main(void) {
             if section is None:   # (a Debug tab's row: not in the launcher, a kept key there)
                 self.assertNotIn(name, schema)
                 continue
-            self.assertIn(name, schema, name + ": in the launcher's schema")
-            row = schema[name]
+            theirs = launchers.get(name, name)
+            self.assertIn(theirs, schema, name + ": in the launcher's schema")
+            row = schema[theirs]
+            if theirs != name:
+                self.assertIn('"%s"}' % theirs.lower().replace(" ", "_"), re.search(r'"%s", &opts\.%s,.*?\},' % (name, field), self.menu_text(), re.S).group(0),
+                              name + ": the key the launcher writes")
             self.assertEqual(row[:2], (tabs[tab], section), name + ": the launcher's tab and section")
             self.assertEqual(row[3:7], (lo, hi, step, default), name + ": the launcher's range and default")
-            self.assertEqual(row[9], table_help(name), name + ": the launcher's help is the menu's")
+            if theirs == name:
+                self.assertEqual(row[9], table_help(name), name + ": the launcher's help is the menu's")
+
+    def menu_text(self):
+        return (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
 
     def test_launcher_order(self):
         """The launcher's rows come in the menu's order (the launcher's own test holds the whole table to it)"""
         text = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
         body = text[text.index("Row rows[] = {"):text.index("constexpr int kRowsEnd")]
-        menu = [m.group(1) for m in re.finditer(r'\{TAB_[A-Z0-9]+, "([^"]+)", &(?:opts|merged)\.', body)]
+        # (not the rows of Gameplay's Enhancements' pages, which the launcher has among the Gameplay tab's own)
+        menu = [m.group(2) for m in re.finditer(r'\{(TAB_[A-Z0-9]+), "([^"]+)", &(?:opts|merged)\.', body)
+                if m.group(1) not in ("TAB_MECH", "TAB_1998", "TAB_FASTQ", "TAB_CHEATS", "TAB_DIFFICULTY", "TAB_VRSET")]
         launcher = [row[2] for row in schema_rows()]
         both = [name for name in launcher if name in menu]
         self.assertEqual(both, [name for name in menu if name in both])

@@ -179,7 +179,7 @@ def check_sources(menu, header, api, replay, readme):
     check('constexpr char kModCheatHeading[] = "Mod cheats";' in menu, "the heading's name in the table is not the one row_shown tells it by")
     check(re.search(r"static_assert\(mod_cheat_rows::kSlots == %d," % slots, menu), "nothing holds the table to the list's slots")
     # ((Triforce) and DLSS 5's preset, which says what its rows hold, is not saved either: dlss5_unsaved)
-    check('bool ini_row(const Row& r) {\n    return r.value && r.value != &opts.language && !is_merged(r.value) && r.value != &output_pick &&' in menu, "a row without a value may be a row of the options file now")
+    check('bool ini_row(const Row& r) {\n    return r.value && r.tab != TAB_DF_ONE && r.value != &opts.language && !is_merged(r.value) && r.value != &output_pick &&' in menu, "a row without a value may be a row of the options file now")
     # shown only once named
     shown = block(menu, "bool row_shown(int i) {")
     check("(!rows[i].heading || strcmp(rows[i].name, kModCheatHeading) || mod_cheats.shown() > 0)" in shown

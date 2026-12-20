@@ -45,7 +45,7 @@ def sources():
     # (a click with the menu open is the menu's: it never captures the mouse for the game)
     down = sdl[sdl.index("case HOS_SDL_EV_MOUSE_DOWN:"):]
     down = down[:down.index("break;")]
-    if "if (menu_open)" not in down or "else if (renderer && !mouse_captured) mouse_capture(1);" not in down:
+    if "if (menu_open)" not in down or not re.search(r"else if \(renderer && !mouse_captured(?: && !free_now\(\))?\) mouse_capture\(1\);", down):
         raise SystemExit("display_sdl.c: a click with the menu open captures the mouse")
     down = win[win.index("case WM_LBUTTONDOWN:"):]
     down = down[:down.index("return 0;")]

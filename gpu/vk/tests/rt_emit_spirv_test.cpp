@@ -289,7 +289,7 @@ int failures = 0;
 void check(bool ok, const char* what) {
     if (!ok) failures++, std::printf("FAIL: %s\n", what);
 }
-bool near(float a, float b) { return std::fabs(a - b) <= 1e-5f * (1.0f + std::fabs(a) + std::fabs(b)); }
+bool close_to(float a, float b) { return std::fabs(a - b) <= 1e-5f * (1.0f + std::fabs(a) + std::fabs(b)); }
 
 re::Verdict run(const std::vector<uint32_t>& frag, re::Emission& e) { return re::emit_find(frag.data(), frag.size(), nullptr, 0, e); }
 bool has(const std::vector<re::Word>& v, uint16_t block, uint32_t word) { return std::find(v.begin(), v.end(), re::Word{block, word}) != v.end(); }
@@ -310,7 +310,7 @@ void test_mask_and_constant() {
     const Env env = make_env();
     for (uint32_t c = 0; c < 3; c++) {
         const float tex = env.sample(e.roles.samples[0], 0, {env.varying(6, 0), env.varying(6, 1)});
-        check(near(eval(e.roles, e.colour[c], env), tex * env.konst(5, 10 + c) * env.konst(5, 20)), "mask and constant: E is mask * tint * intensity (the light's terms are gone)");
+        check(close_to(eval(e.roles, e.colour[c], env), tex * env.konst(5, 10 + c) * env.konst(5, 20)), "mask and constant: E is mask * tint * intensity (the light's terms are gone)");
     }
     check(e.leaves.words.size() == 4 && has({e.leaves.words.begin(), e.leaves.words.end()}, 5, 10) && has(e.leaves.words, 5, 20) && !has(e.leaves.words, 6, 292), "mask and constant: the draw's words c5[10..12] and c5[20], none of the light block's");
     check(e.leaves.tex.size() == 1 && e.leaves.tex[0].role == re::TexRole::kMask && e.leaves.tex[0].offset == 0x20, "mask and constant: one texture, a mask (the same channel in every colour channel)");
@@ -321,7 +321,7 @@ void test_mask_and_constant() {
     // folded with a draw's words
     const re::WordReader words = [](uint32_t b, uint32_t w, uint32_t* bits) { *bits = rr::detail::as_bits(0.5f * static_cast<float>(b) + 0.1f * static_cast<float>(w)); return true; };
     const re::Folded f = re::fold(e, words, 0.5f);
-    check(near(f.v[1], 0.5f * (0.5f * 5 + 1.1f) * (0.5f * 5 + 2.0f)) && f.assumed_textures == 1 && !f.exact, "mask and constant: folded with the words, the mask taken as 0.5 and said so");
+    check(close_to(f.v[1], 0.5f * (0.5f * 5 + 1.1f) * (0.5f * 5 + 2.0f)) && f.assumed_textures == 1 && !f.exact, "mask and constant: folded with the words, the mask taken as 0.5 and said so");
     const re::WordReader off = [](uint32_t b, uint32_t w, uint32_t* bits) { *bits = (b == 5 && w == 20) ? 0u : rr::detail::as_bits(1.0f); return true; };
     const re::Folded g = re::fold(e, off);
     check(g.v[0] == 0 && g.v[1] == 0 && g.v[2] == 0, "mask and constant: a draw with the intensity word at 0 does not emit");
@@ -410,7 +410,7 @@ void test_accumulator_start() {
     re::Emission e;
     check(run(make_program(p), e) == re::Verdict::kEmits && e.lit, "accumulator start: an accumulator that starts at 1 leaves its start in the dark");
     const Env env = make_env();
-    check(near(eval(e.roles, e.colour[2], env), env.konst(5, 12)), "accumulator start: E = c5[12] (the accumulator is its start, 1)");
+    check(close_to(eval(e.roles, e.colour[2], env), env.konst(5, 12)), "accumulator start: E = c5[12] (the accumulator is its start, 1)");
     check(e.cls == re::Cls::kResidue && e.kills.empty(), "accumulator start: no material word switches it off as a whole: residue");
     p.init = 0.0f;
     check(run(make_program(p), e) == re::Verdict::kNone, "accumulator start: the same program with accumulators starting at 0 has nothing left");
@@ -489,7 +489,7 @@ void test_dark_is_exact() {
     for (const re::Word& w : e.leaves.words) light_words = light_words || w.block == 6;
     check(!light_words && e.leaves.tex.empty(), "dark: no word of the light block and no texture is left in E (the albedo's lit terms are all 0 with the lights)");
     const Env env = make_env();
-    check(near(eval(e.roles, e.colour[1], env), env.konst(5, 106) * env.konst(5, 11)), "dark: E = c5[106] * c5[11]");
+    check(close_to(eval(e.roles, e.colour[1], env), env.konst(5, 106) * env.konst(5, 11)), "dark: E = c5[106] * c5[11]");
 }
 
 }   // namespace

@@ -183,10 +183,10 @@ def menu_fixture():
     if not arrow:
         raise SystemExit("the arrows no longer step a row with set_row")
     return FIXTURE % {
-        "options": re.search(r"struct Options \{.*?\n\};", header, re.S).group(0),
+        "options": '#include "%s/host/oot_targets.h"   // (OOT_TARGET_COUNT)\n' % ROOT.as_posix() + re.search(r"struct Options \{.*?\n\};", header, re.S).group(0),
         "tabs": re.search(r"enum MenuTab \{.*?\};", menu, re.S).group(0),
         "row": re.search(r"struct Row \{.*?\n\};", menu, re.S).group(0),
-        "is_slider": one_line(menu, "bool is_slider"),
+        "is_slider": definition(menu, "bool is_slider"),
         "stops": one_line(menu, "bool stops_at_ends"),
         "snap": one_line(menu, "int rumble_step"),
         "ini_key": definition(menu, "const char* ini_key"),
@@ -201,10 +201,14 @@ def option_ids():
     """option 9 is the menu's Rumble strength, and no other option has its id"""
     replay, api = read("gpu", "vk", "vk_replay.cpp"), read("gpu", "vk", "vk_api.h")
     api += read("gpu", "vk", "startup_guard.h")   # ((Triforce, 12-08) the title guard's options: kept out of vk_api.h (the shaders' stamp)
+    api = re.sub(r"/\*.*?\*/|//[^\n]*", "", api, flags=re.S)
     value = {}   # (every HOS_OPT_* enum: the cheats', the motion rows' and DLSS's jitter; one of a single name too)
-    for first, start, rest in re.findall(r"enum \{ (HOS_OPT_\w+) = (\d+)(?:, ([^}]*))?\s*\}", api):
-        names = [first] + [n.strip() for n in rest.split(",") if n.strip()]
-        value.update({n: int(start) + i for i, n in enumerate(names)})
+    for names in re.findall(r"enum \{ (HOS_OPT_\w+ = \d+[^}]*)\}", api):
+        at = -1
+        for part in filter(None, (p.strip() for p in names.split(","))):
+            name, _, given = part.partition("=")   # (one after the first may have a number of its own)
+            at = eval(given, {}, value) if given.strip() else at + 1
+            value[name.strip()] = at
     table = block(replay, replay.index("t.option = [](int id) -> int {"))
     ids = []
     for name in re.findall(r"\bid == (\w+)", table):
@@ -214,15 +218,21 @@ def option_ids():
     if not re.search(r"\bid == 9 \? opts\.rumble\b", table):
         raise SystemExit("vk_replay.cpp: option 9 is not the menu's Rumble strength")
     base = int(re.search(r"#define OOT_CHEAT_ITEM_BASE (\d+)", read("gpu", "vk", "oot_cheat_items.h")).group(1))
-    if any(i >= base for i in ids):
-        raise SystemExit("vk_replay.cpp: an option id is among the cheat items'")
+    # (the cheat items' numbers, base on, are told by the game's side alone, over option_set; NetPlay's and the Difficulty's options
+    # have the same ones the other way, read over option: none of those may be told too)
+    told = set()
+    for path in (ROOT / "host").rglob("*.c"):
+        told |= set(re.findall(r"\brx_option_set\(\s*(HOS_OPT_\w+)", path.read_text(encoding="utf-8", errors="replace")))
+    both = [n for n in told if n in set(re.findall(r"\bid == (HOS_OPT_\w+)", table)) and value.get(n, 0) >= base]
+    if both:
+        raise SystemExit("vk_replay.cpp: an option read among the cheat items' numbers is set too: %s" % both)
     users = []
     for folder in ("host", "gpu"):
         for path in (ROOT / folder).rglob("*.c*"):
             text = path.read_text(encoding="utf-8", errors="replace")
             if re.search(r"\brx_option(_set)?\(\s*9\s*,", text):
                 users.append(path.relative_to(ROOT).as_posix())
-    if users != ["host/pad_sdl.c"]:
+    if [u for u in users if u != "host/vr_game.c"] != ["host/pad_sdl.c"]:   # (and the headset's controllers, where there is VR)
         raise SystemExit("option 9 is read or set outside host/pad_sdl.c: %s" % users)
 
 
