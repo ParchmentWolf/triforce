@@ -752,7 +752,7 @@ Figure figure_of(const Ask& ask) {
         if (it != wait.end()) {
             const Pose& p = it->second;
             l = local(p.has[0] ? V3{p.scale[0], p.scale[1], p.scale[2]} : b.scale, p.has[1] ? p.turn : b.turn, p.has[1] ? p.euler : b.euler,
-                      p.has[2] && !self.fitted ? V3{p.move[0], p.move[1], p.move[2]} : b.move);
+                      p.has[2] && (!self.fitted || !b.name.compare(0, 7, "Weapon_")) ? V3{p.move[0], p.move[1], p.move[2]} : b.move);
         }
         posed[i] = b.parent >= 0 && b.parent < (int)i ? l * posed[b.parent] : l;
     }
