@@ -335,6 +335,8 @@ struct Piece {
     float iris = 1;
     std::shared_ptr<Image> gaps, bumps;   // (hair: the dark between its strands, and their relief)
     std::vector<V3> along;                // (hair: the way the strands run, by the corner)
+    std::shared_ptr<Image> metal, rough, dents, relief;   // (how much it is metal, how dull, the dark of its hollows, its relief; metal null: none of it is)
+    bool glass = false;      // (seen through: the Hover Boots' toe and heel)
     bool cut = false;        // (its texture's alpha cuts it: hair, lashes, a feather)
     bool brow = false;       // (his brows and lashes: gray cards, the game's shader gives them their brown)
     std::vector<Tint> tints;
@@ -343,7 +345,7 @@ struct Figure { std::vector<Piece> pieces; float high = 1, wide = 1, room = 2.5f
 
 bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
 bool ends(const std::string& s, const char* with) { const size_t n = strlen(with); return s.size() >= n && !s.compare(s.size() - n, n, with); }
-bool skipped(const std::string& mat) { return has(mat, "Eye_Outer") || has(mat, "EyeShadow") || has(mat, "Eyeshadow"); }
+bool skipped(const std::string& mat) { return has(mat, "TransParent_Backside") || has(mat, "Eye_Outer") || has(mat, "EyeShadow") || has(mat, "Eyeshadow"); }
 
 /// The adult's tunics on young Link, as the game fits them with Timeless Equipment (host/oot_timeless.c fit_parts, own_bones_find): each
 /// of his bones the tunic has too, sized for its part of the body; the skirt's from his own; the others from their parent's
@@ -758,6 +760,14 @@ Figure figure_of(const Ask& ask) {
             p.color = color.empty() && mat.name == "Mt_Weapon_Sword_Master" ? hilt : color.empty() ? nullptr : image(color);
             if (!p.color) continue;
             p.iris = mat.iris;
+            p.glass = mat.name == "Mt_Boots_TransParent";
+            for (const std::string& t : mat.tex)   // (what he wears: what he holds reads well enough in its own colours)
+                if (ends(t, "_Mtl") && &m != &blade && &m != &guard && &m != &sheath) p.metal = image(t);
+            for (const std::string& t : mat.tex) {
+                if (p.metal && ends(t, "_Rgh")) p.rough = image(t);
+                if (p.metal && ends(t, "_AO")) p.dents = image(t);
+                if (p.metal && ends(t, "_Nrm")) p.relief = image(t);
+            }
             p.cut = hair || has(mat.name, "Eyelash") || has(mat.name, "Eyebrow") || has(mat.name, "Feather") || has(mat.name, "SoftEdge") || has(mat.name, "AlphaMask");
             p.brow = has(mat.name, "Eyelash") || has(mat.name, "Eyebrow");
             for (int i = 0; i < LINK_PIECES; i++) {
@@ -849,6 +859,10 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
     const int fine = a.plain ? 1 : 2, w = a.w * fine, h = a.h * fine;
     std::vector<float> depth((size_t)w * h, -1e9f);
     std::vector<uint8_t> px((size_t)w * h * 4, 0);
+    const bool clear = std::any_of(fig.pieces.begin(), fig.pieces.end(), [](const Piece& p) { return p.glass; });
+    std::vector<float> clear_depth(clear ? depth.size() : 0, -1e9f);   // (what is seen through: the nearest of it, laid over the rest at the end)
+    std::vector<uint8_t> clear_px(clear ? px.size() : 0, 0);
+    bool glassy = false;
     constexpr float kTall = 1.70f;   // (the adult's height, his cap and the Iron Boots with it: young Link is as much smaller as he is)
     const float far_k = a.n64 ? h * 0.95f / fig.room : std::min(h * 0.95f / std::max(kTall, fig.high), w * 0.97f / fig.wide), zoom = std::clamp(a.zoom, 1.0f, 6.0f), k = far_k * zoom;
     const float there = h * 0.975f - far_k * a.focus * fig.high, to_middle = std::min(1.0f, (zoom - 1) / 0.8f);   // (nearer, what is looked at goes to the middle)
@@ -883,6 +897,7 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
     const auto band = [&](int from, int to) {   // (rows from..to: each thread its own, every shape)
         for (const auto& [piece, at, n, along, dyes] : ready) {
             const Piece& p = *piece;
+            if (p.glass != glassy) continue;
         for (size_t t = 0; t + 2 < p.index.size(); t += 3) {
             const uint32_t ia = p.index[t], ib = p.index[t + 1], ic = p.index[t + 2];
             const V3 A = at[ia], B = at[ib], C = at[ic];
@@ -891,6 +906,14 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
             const int x0 = std::max(0, (int)std::floor(std::min({A.x, B.x, C.x}))), x1 = std::min(w - 1, (int)std::ceil(std::max({A.x, B.x, C.x})));
             const int y0 = std::max(from, (int)std::floor(std::min({A.y, B.y, C.y}))), y1 = std::min(to - 1, (int)std::ceil(std::max({A.y, B.y, C.y})));
             const float inv = 1 / area;
+            V3 along_u, along_v;   // (the ways its picture runs over it, y up: for its relief)
+            if (p.relief) {
+                const float du1 = p.v[ib].u - p.v[ia].u, dv1 = p.v[ib].v - p.v[ia].v, du2 = p.v[ic].u - p.v[ia].u, dv2 = p.v[ic].v - p.v[ia].v, det = du1 * dv2 - du2 * dv1;
+                if (std::fabs(det) > 1e-12f) {
+                    const V3 e1{(B.x - A.x) / k, (A.y - B.y) / k, B.z - A.z}, e2{(C.x - A.x) / k, (A.y - C.y) / k, C.z - A.z};
+                    along_u = unit((e1 * dv2 + e2 * -dv1) * (1 / det), {}), along_v = unit((e2 * du1 + e1 * -du2) * (1 / det), {});
+                }
+            }
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++) {
                     const float fx = x + 0.5f, fy = y + 0.5f;
@@ -898,7 +921,7 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
                     if (wa < 0 || wb < 0 || wc < 0) continue;
                     const size_t i = (size_t)y * w + x;
                     const float z = wa * A.z + wb * B.z + wc * C.z;
-                    if (z <= depth[i]) continue;
+                    if (z <= depth[i] || (glassy && z <= clear_depth[i])) continue;
                     const float u = wa * p.v[ia].u + wb * p.v[ib].u + wc * p.v[ic].u, v = wa * p.v[ia].v + wb * p.v[ib].v + wc * p.v[ic].v;
                     const Image* img = p.color.get();
                     float tu = u, tv = v;
@@ -917,6 +940,10 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
                     const uint8_t* s = img->at(tu, tv);
                     if (p.cut && s[3] < 110) continue;
                     float c[3] = {char_dye::to_lin(s[0]), char_dye::to_lin(s[1]), char_dye::to_lin(s[2])};
+                    if (p.glass) {   // (its own texture is pale: the material's gold, unless it is dyed)
+                        static constexpr float gold[3] = {1.42f, 1.22f, 0.64f}, plain[3] = {1.5f, 1.5f, 1.5f};
+                        for (int q = 0; q < 3; q++) c[q] *= (dyes.empty() ? gold : plain)[q];
+                    }
                     for (size_t d = 0; dyed && d < dyes.size(); d++) {
                         const float wt = char_dye::weight(*dyes[d].band, s, 0, 0, 1, 1);
                         if (wt <= (dyes[d].stays ? 0.5f : 0.0f)) continue;
@@ -943,9 +970,24 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
                         const float across = dot(lean, half), facing = std::clamp(dot(nn, light) * 1.4f + 0.25f, 0.0f, 1.0f);
                         shine = facing * deep * (0.40f * std::pow(std::max(0.0f, 1 - across * across), 48.0f) + 0.12f * std::pow(std::max(0.0f, 1 - across * across), 9.0f));
                     }
-                    const float l = (0.42f + 0.85f * std::max(0.0f, dot(nn, light)) + 0.12f * std::max(0.0f, nn.y)) * gap;
-                    depth[i] = z;
-                    uint8_t* o = &px[i * 4];
+                    float l = (0.42f + 0.85f * std::max(0.0f, dot(nn, light)) + 0.12f * std::max(0.0f, nn.y)) * gap;
+                    if (const float m = p.metal ? p.metal->at(tu, tv)[0] / 255.0f : 0; m > 0.02f) {   // (metal: what it mirrors, a bright sky over a dark ground, the duller the softer)
+                        const float dull = p.rough ? p.rough->at(tu, tv)[0] / 255.0f : 0.5f, hollow = p.dents ? p.dents->at(tu, tv)[0] / 255.0f : 1;
+                        if (p.relief) {
+                            const uint8_t* d = p.relief->at(tu, tv);   // (its x the colour, its y, upward, the alpha)
+                            nn = unit(nn + along_u * ((d[0] / 127.5f - 1) * 1.6f) + along_v * ((1 - d[3] / 127.5f) * 1.6f), nn);
+                        }
+                        const V3 back{2 * nn.x * nn.z, 2 * nn.y * nn.z, 2 * nn.z * nn.z - 1};
+                        const float soft = 0.35f + 0.9f * dull, up = std::clamp((back.y - 0.05f + soft * 0.5f) / soft, 0.0f, 1.0f);
+                        const float side = std::pow(std::max(0.0f, -back.x), 3.0f);
+                        const float sky = 0.10f + 0.62f * up * up * (3 - 2 * up) + 0.22f * side + 0.16f * std::pow(std::max(0.0f, -back.y), 2.0f);
+                        const float spot = std::pow(std::max(0.0f, dot(back, light)), 5 + 70 * (1 - dull) * (1 - dull)) * (1.1f - 0.6f * dull);
+                        l += ((sky + spot) * (0.30f + 0.70f * hollow * hollow) - l) * m;
+                        shine += m * 0.10f * spot;
+                    }
+                    if (p.glass) shine = 0.55f * std::pow(std::max(0.0f, dot(nn, half)), 60.0f);
+                    (glassy ? clear_depth : depth)[i] = z;
+                    uint8_t* o = &(glassy ? clear_px : px)[i * 4];
                     for (int q = 0; q < 3; q++) o[q] = char_dye::to_srgb(std::min(1.0f, c[q] * l + shine * (p.sclera ? 1.0f : 0.35f + 0.65f * std::min(1.0f, c[q] * 2.2f))));
                     o[3] = 255;
                 }
@@ -959,6 +1001,12 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
     for (int i = 1; i < threads; i++) others.emplace_back(run);
     run();
     for (std::thread& t : others) t.join();
+    if (clear) {
+        glassy = true, next = 0, others.clear();
+        for (int i = 1; i < threads; i++) others.emplace_back(run);
+        run();
+        for (std::thread& t : others) t.join();
+    }
     // (what stands between a place and the light, by the depths drawn: a lock of hair on the next, the chin on the neck, a strap on the cloth)
     std::vector<uint8_t> shade((size_t)w * h, 0);
     next = 0, others.clear();
@@ -984,6 +1032,12 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
     for (std::thread& t : others) t.join();
     for (size_t i = 0; i < shade.size(); i++)
         if (shade[i]) for (int q = 0; q < 3; q++) px[i * 4 + q] = (uint8_t)(px[i * 4 + q] * (1 - 0.34f * shade[i] / 255.0f));
+    for (size_t i = 0; i < clear_depth.size(); i++) {
+        if (!clear_px[i * 4 + 3]) continue;
+        uint8_t* o = &px[i * 4];
+        for (int q = 0; q < 3; q++) o[q] = o[3] ? char_dye::to_srgb(char_dye::to_lin(o[q]) * 0.42f + char_dye::to_lin(clear_px[i * 4 + q]) * 0.58f) : clear_px[i * 4 + q];
+        o[3] = 255;
+    }
     if (fine == 1) { out = std::move(px); return; }
     out.assign((size_t)a.w * a.h * 4, 0);
     for (int y = 0; y < a.h; y++)
