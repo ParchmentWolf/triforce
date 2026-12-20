@@ -342,7 +342,9 @@ static void mods_scan(void) {
         static int split = -1;
         if (split < 0) split = getenv("HOS_MODS_SPLIT") && atoi(getenv("HOS_MODS_SPLIT")) == 1;
         const int hold = waits > 0 && !split, off = refused > 0 && !split;
-        const int files = hold || off ? 0 : index_romfs(dir, "", 0);
+        /* ((Triforce) the launcher's recoloured files are not served: the renderer dyes Link from the colours beside them (oot_cosmetics.c) */
+        const int dyed = !strcmp(mods[i].name, "~Link colors");
+        const int files = hold || off || dyed ? 0 : index_romfs(dir, "", 0);
         if (!off) cheat_files(&mods[i]);    /* (and its cheat file) */
         if (off)
             hos_log("mods: %s is off: %d of its code patch(es) could not be built in, and its RomFS files and cheats go with its code "
@@ -567,6 +569,17 @@ void hos_mods_init(const char *image_path) {
     hos_mod_cheats_ready();   /* (mod_cheats.c: every mod's cheat file is read) */
 }
 
+/* ((Triforce) the pictures of Link the menus draw) a mod's own file for a RomFS path, its place in out: 1, 0 none has it */
+int hos_mods_file(const char *rel, char *out, size_t cap) {
+    char key[MAX_PATH];
+    snprintf(key, sizeof key, "%s", rel);
+    lower_slash(key);
+    const Entry *e = table_n ? find(key) : NULL;
+    if (!e || e->is_dir) return 0;
+    snprintf(out, cap, "%s", e->host);
+    return 1;
+}
+
 /* nn_fs.c: the mod file for a RomFS path ("UI/x.zs", no mount, no leading slash), or 0 */
 int hos_mods_romfs(const char *rel, char *out, size_t cap) {
     char key[MAX_PATH];
@@ -576,6 +589,8 @@ int hos_mods_romfs(const char *rel, char *out, size_t cap) {
     int hos_scenes_romfs(const char *key, char *out, size_t cap);    /* ((Triforce, 11-24) scenes.c: the Foliage and Rain rows' files */
     Entry *e = table_n ? find(key) : NULL;
     if (timeless_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
+    int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char *out, size_t cap);   /* ((Triforce) Link's parts' textures, marked for his colours: oot_cosmetics.c */
+    if (hos_cosmetics_romfs(rel, key, e && !e->is_dir ? e->host : NULL, out, cap)) return 1;
     if (!e || e->is_dir) return hos_prompts_romfs(key, out, cap) || hos_scenes_romfs(key, out, cap);
     snprintf(out, cap, "%s", e->host);
     static volatile LONG logged;

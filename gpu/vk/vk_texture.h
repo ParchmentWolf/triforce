@@ -56,6 +56,11 @@ struct Texture {
     bool bc = false;          // (and kept as BC3: big ones, re-encoded on the GPU after decoding; vk_texture.cpp)
     bool bc_resized = false;  // (hookshot-amd: its BC3 image is a resized copy, uneven block levels on AMD; vk_texture.cpp)
     bool bc1 = false;         // (Triforce) and that kept image is BC1, not BC3: every block of it decodes opaque (tex_bc1.h)
+    uint32_t dye_id = 0;     // ((Triforce) a dyed character's texture to tint as it is decoded: its mark's id, char_dye.h; 0 none)
+    uint32_t dye_version = 0;   // ((Triforce) the dye's version it was dyed with (char_dye.h version_of)
+    uint8_t dec_bc = 0;       // ((Triforce) and a BC1 (1) or BC3 (3) one, decoded on the CPU into its RGBA8 image to be tinted)
+    uint32_t dye_part = 0;     // ((Triforce) a character's part texture (its mark's id, char_dye.h kPartMin up): drawn as it is, a
+                              // character's draws given its dyed copy (texture_variant)
     bool bc1_no = false;      // (Triforce) it was BC1 and had to become BC3 (content with alpha, a copy on the GPU): it stays BC3
     int block_w = 1, block_h = 1, bpb = 0;   // the storage's blocks
     // the game's texture
@@ -252,6 +257,10 @@ bool texture_views_gone_since(uint64_t since, std::vector<uint32_t>& out, uint64
 /// The texture an NVN texture's storage is (made and uploaded at first use, uploaded again when the CPU wrote its
 /// storage since). null for formats and targets that have no image (buffers, unknown formats).
 Texture* texture_get(const nvn_tex* t, bool for_sampling);
+/// ((Triforce)) a dyed character's dyed copy of a part texture: the same storage, made apart under the variant's key (its dye entry,
+/// char_dye.h), decoded and dyed as it uploads
+Texture* texture_variant(const nvn_tex* t, uint32_t variant);
+VkImageView texture_dye_live(Texture* from, uint32_t entry);   // ((Triforce) a Rainbow colour's: vk_texture.cpp)
 /// A view of it: the view's levels and layers (all when v is null), as view_type, in the view's format
 /// (attachment: one level, one layer; storage: one level, every layer, in a storage-capable format)
 enum class ViewUse { Sample, Attachment, Storage };

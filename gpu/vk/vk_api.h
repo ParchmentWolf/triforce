@@ -455,6 +455,9 @@ enum { HOS_OPT_NO_CLIP = 477, HOS_OPT_MOON_JUMP = 478 };
 /* ((Triforce) taken once: 1 when the menu closed for a teleport or an age switch, which the game takes in play alone: the host
    leaves the game's pause menu and Options as well (host/nn_hid.c leave_menus) */
 enum { HOS_OPT_LEAVE_MENUS = 479 };
+/* ((Triforce) Characters' own colours, option_set only, gpu/vk/char_dye.h: HOS_OPT_DYE_BYTE the next byte, HOS_OPT_DYE_SAID what the
+   bytes so far are: a dye of that id, or a skinning palette's place */
+enum { HOS_OPT_DYE_BYTE = 4121, HOS_OPT_DYE_SAID };
 enum { HOS_INFINITE_MONEY = 1, HOS_INFINITE_AMMO = 2, HOS_INFINITE_MAGIC = 4, HOS_INFINITE_NAYRU = 8, HOS_INFINITE_EPONA = 16,
        HOS_INFINITE_HEALTH = 32 };
 
@@ -631,7 +634,16 @@ typedef struct MkwVkHost {
        HOS_MAP_DUNGEON_ITEMS a dungeon's (its name in text) items, bit 0 its Map, 1 its Compass, 2 its Boss Key, bits 8 on its small
        keys, -1 not one */
     int (*map_query)(int op, char *text, int capacity);
+    /* ((Triforce) Link's colours, host/oot_cosmetics.c; which: 1 the child, 2 the adult): HOS_COSMETICS_LINK the age Link was last, 0 none
+       yet; GET a part's colour into rgb, 1, or 0 the game's own; SET it, rgb NULL the game's own; KEEP writes them to their file and
+       has the game's Link dyed */
+    int (*cosmetics)(int op, int which, const char *part, unsigned *rgb);
+    /* ((Triforce) the pictures of Link the menus draw, host/mods.c) a mod's own file for a RomFS path, its place in out: 1, 0 none has it */
+    int (*mod_file)(const char *rel, char *out, size_t cap);
 } MkwVkHost;
+enum { HOS_COSMETICS_LINK, HOS_COSMETICS_GET, HOS_COSMETICS_SET, HOS_COSMETICS_KEEP,
+       HOS_COSMETICS_GET_RAINBOW, HOS_COSMETICS_SET_RAINBOW,   /* (rgb: how fast the part's colour runs through the hues, 1 to 100; 0 not) */
+       HOS_COSMETICS_STICK };   /* (the controllers' right stick, -32768 to 32767: which 0 left and right, the page's Link turns by it; 1 up and down, he is brought nearer) */
 enum { HOS_MAP_WHERE, HOS_MAP_VISITED, HOS_MAP_DUNGEON_ITEMS,
        HOS_MAP_KEY,     /* (a chest of the dungeon Link is in opened, live (its placement's decimal id in text): 1, 0 not, -1 not known) */
        HOS_MAP_LINK,    /* (Link's place and facing into text, "x y z fx fz": 1, 0 not known) */

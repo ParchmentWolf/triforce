@@ -179,6 +179,7 @@ static int tab_goal = -1, tab_pages, tab_from = -9;   /* (a clicked tab: the pag
 static int64_t goal_ns;
 static uint64_t focused_button;   /* (the last pane f_802ed660 was handed) */
 static uint64_t asked;   /* (the button the mouse asked the focus for, until it has it) */
+int hos_radial_n64_front(void);   /* ((Triforce) radial_menu_game.c: the N64 menu in front of the pause menu's page */
 static int page_now = -1;   /* (the shown page: 0 Collection, 1 Equipment, 2 Items, 3 System; L and R step through them) */
 
 /* the game's focus setter on a button (on the game's thread, at a screen's update) */
@@ -737,6 +738,10 @@ static void mouse_tick_locked(Ctx *c, uint64_t screen) {
     uint32_t pressed;
     const int got = hos_mouse_game_pointer(&px, &py, &w, &h, &pressed, &wheel);
     if (!got) {   /* (outside the window or under the Insert menu: a release there is not seen, so no click on return) */
+        ldown = ldrag = 0;
+        return;
+    }
+    if (screen == pause_screen_now() && hos_radial_n64_front()) {   /* ((Triforce) the N64 menu over the System page: Save, Load and Quit under it are not clicked */
         ldown = ldrag = 0;
         return;
     }
@@ -1373,6 +1378,8 @@ void hos_oot_menu_tick(Ctx *c, uint64_t screen) {
     if (!screen) return;
     void hos_oot_timeless_menu(Ctx *c);   /* ((Triforce) the pause menu's Link's own clothes: host/oot_timeless.c) */
     hos_oot_timeless_menu(c);
+    void hos_oot_cosmetics_menu(Ctx *c);   /* ((Triforce) the pause menu's Link's colours: host/oot_cosmetics.c) */
+    hos_oot_cosmetics_menu(c);
     void hos_radial_screen_tick(Ctx *c, uint64_t screen);   /* ((Triforce) the HUD's D-pad icons, on its own screen's update */
     hos_radial_screen_tick(c, screen);
     if (trace < 0) trace = getenv("HOS_MENU_TRACE") != NULL;
@@ -1403,7 +1410,7 @@ void hos_oot_menu_tick(Ctx *c, uint64_t screen) {
     /* ((Triforce) the Mods entry: the pause menu's System page, the title's list; its call into the game after the lock) */
     ModsCall mods_now = {0};
     if (peek64(screen) == TITLE_LIST_VTABLE) mods_list_tick(screen, 1, &mods_now);
-    else if (screen == pause_screen_now() && page_now == 3) mods_list_tick(screen, 0, &mods_now);
+    else if (screen == pause_screen_now() && page_now == 3 && !hos_radial_n64_front()) mods_list_tick(screen, 0, &mods_now);
     for (int i = 0; i < (int)(sizeof seen / sizeof *seen); i++)   /* (a screen with no update for 200 ms has stopped) */
         if (seen[i].running && now - seen[i].seen_ns > 200000000) {
             seen[i].running = 0;
@@ -1511,6 +1518,8 @@ void hos_oot_menu_tick(Ctx *c, uint64_t screen) {
     if (screen < 0x100000 || screen >= HOS_GUEST_SPACE - 8) return;
     void hos_oot_timeless_menu(Ctx *c);   /* ((Triforce) as the Windows half */
     hos_oot_timeless_menu(c);
+    void hos_oot_cosmetics_menu(Ctx *c);   /* ((Triforce) the pause menu's Link's colours: host/oot_cosmetics.c) */
+    hos_oot_cosmetics_menu(c);
     void hos_radial_screen_tick(Ctx *c, uint64_t screen);   /* ((Triforce) the HUD's D-pad icons, as the Windows half */
     hos_radial_screen_tick(c, screen);
     memcpy(&vt, GP(screen), 8);

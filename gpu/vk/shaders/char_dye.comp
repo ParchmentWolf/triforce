@@ -1,0 +1,50 @@
+#version 450
+// ((Triforce) char_dye.h's dye on the GPU, for a colour that runs through the hues (Cosmetics' Rainbow): a character's part texture read
+// as the game has it, dyed as char_dye.h apply does it, into the copy his draws take (char_dye_live.inc), once a frame)
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 0, binding = 1, rgba8) writeonly uniform image2D dyed;
+// (a part: half floats: r g | b hue_lo | hue_hi min_sat | min_val max_val, its colour over the band's brightness)
+layout(push_constant) uniform Push {
+    uvec4 parts[6];
+    int level, count, linear_source, keep;   // (keep: a bit for each part that stays as it is)
+} pc;
+
+vec3 to_lin(vec3 x) { return mix(x / 12.92, pow((x + 0.055) / 1.055, vec3(2.4)), greaterThan(x, vec3(0.04045))); }
+vec3 to_srgb(vec3 x) { return mix(x * 12.92, 1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, greaterThan(x, vec3(0.0031308))); }
+
+float weight(float hue_lo, float hue_hi, float min_sat, float min_val, float max_val, vec3 p) {
+    if (hue_lo == 0.0 && hue_hi >= 360.0 && min_sat <= 0.0 && min_val <= 0.0) return 1.0;
+    float mx = max(p.r, max(p.g, p.b)), mn = min(p.r, min(p.g, p.b)), d = mx - mn;
+    if (mx <= 0.0) return 0.0;
+    float s = d / mx;
+    float hue = d <= 0.0 ? 0.0 : mx == p.r ? 60.0 * mod((p.g - p.b) / d + 6.0, 6.0) : mx == p.g ? 60.0 * ((p.b - p.r) / d + 2.0) : 60.0 * ((p.r - p.g) / d + 4.0);
+    float inside = 1.0;
+    if (hue_hi - hue_lo < 360.0) {
+        float span = mod(hue_hi - hue_lo + 360.0, 360.0), off = mod(hue - hue_lo + 360.0, 360.0);
+        float dist = off <= span ? 0.0 : min(off - span, 360.0 - off);
+        inside = clamp(1.0 - dist / 10.0, 0.0, 1.0);
+    }
+    float sat = min_sat <= 0.0 ? 1.0 : clamp((s - min_sat) / 0.06 + 0.5, 0.0, 1.0);
+    float val = clamp((mx - min_val) / 0.04 + 0.5, 0.0, 1.0) * clamp((max_val - mx) / 0.04 + 0.5, 0.0, 1.0);
+    return inside * sat * val;
+}
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(at, imageSize(dyed)))) return;
+    vec4 t = texelFetch(source, at, pc.level);
+    vec3 lin = pc.linear_source != 0 ? t.rgb : to_lin(t.rgb), enc = pc.linear_source != 0 ? to_srgb(t.rgb) : t.rgb;
+    float lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+    vec3 o = lin;
+    for (int i = 0; i < pc.count; i++) {
+        uvec4 q = pc.parts[i];
+        vec2 rg = unpackHalf2x16(q.x), bh = unpackHalf2x16(q.y), hs = unpackHalf2x16(q.z), v = unpackHalf2x16(q.w);
+        float w = weight(bh.y, hs.x, hs.y, v.x, v.y, enc);
+        bool stays = (pc.keep >> i & 1) != 0;
+        if (w <= (stays ? 0.5 : 0.0)) continue;
+        if (!stays) o = mix(lin, vec3(rg, bh.x) * lum, w);
+        break;
+    }
+    imageStore(dyed, at, vec4(to_srgb(clamp(o, 0.0, 1.0)), t.a));
+}

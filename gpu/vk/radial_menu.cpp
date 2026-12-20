@@ -886,6 +886,20 @@ int radial_menu_n64_gear(int cell, RadialMenuSlot *out, int *worn) {   // (cell 
     *worn = n64_gear_worn(cell);
     return 1;
 }
+void radial_menu_n64_figure(int out[5]) {
+    memset(out, 0, 5 * sizeof *out);
+    for (int i = 0; i < 3; i++) {
+        if (n64_gear_worn(i)) out[0] = 1 + i;
+        if (n64_gear_worn(3 + i)) out[1] = 1 + i;
+        if (i && n64_gear_worn(6 + i)) out[2] = i;
+        if (i && n64_gear_worn(9 + i)) out[3] = i;
+    }
+    const bool child = radial_menu_child() != 0, any = mkwvk::menu_timeless_equipment() != 0;
+    if (child && !any) out[2] = out[3] = 0;   // (nothing of the adult's on him)
+    const char *strength = !child || any ? first_got(kUpAdultStr) : nullptr;
+    if (strength) out[4] = strstr(strength, "Gold") ? 2 : 1;
+    else if (child && first_got(kUpChildStr)) out[4] = 3;
+}
 static int n64_upgrade(int i, RadialMenuTex *out, const char **label) {
     memset(out, 0, sizeof *out);
     if (label) *label = nullptr;
@@ -1176,8 +1190,8 @@ int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int wa
     if (n64_on) {   // ((Triforce) the N64 item menu: open over the game's pause menu (Start), shut with it (B or Start: the
                           // game's pause menu closed by a Start of ours); L and R step a cell's variants, back and on; the stick moves
                           // the cursor a cell, again after 0.35 s held, then every 0.12 s; A uses the cell and shuts both (an empty or
-                          // gray one: nothing); ZL goes to the Equipment page, ZR back, the game's page turned to match (its L and R)
-                          // so it draws what the page takes from it; a D-pad press puts its item on that direction. The game has no
+                          // gray one: nothing); ZL goes to the Equipment page, ZR back, the game's page kept on System under it all
+                          // the while, where B flips to at once (on Equipment with Animated Link in Pause Menu); a D-pad press puts its item on that direction. The game has no
                           // other input meanwhile
         const bool a = *buttons & 1, b = *buttons >> 1 & 1, l = *buttons >> kL & 1, r = *buttons >> kR & 1, st = *buttons >> kPlus & 1;
         const bool a_press = a && !w.n64_a_was, b_press = b && !w.n64_b_was, l_press = l && !w.n64_l_was, r_press = r && !w.n64_r_was;
@@ -1229,7 +1243,7 @@ int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int wa
                 left[0] = left[1] = right[0] = right[1] = 0;
                 return 1;
             }
-            w.n64_back = false, g_n64_back_ns.store(0);
+            w.n64_back = false, g_n64_back_ns.store(0), g_n64_sys_ns.store(0);
             radial_menu_nav_sound(7);
             *buttons = 0;
             left[0] = left[1] = right[0] = right[1] = 0;
@@ -1242,7 +1256,8 @@ int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int wa
         }
         if (b_press && !w.n64_back) {   // ((Triforce) B: the box flips over to its back, the game's System page (Save, Load, the Options...)
             w.n64_back = true, w.n64_back_start = g_start_ns.load(), w.n64_tap_next = now;
-            g_n64_sys_ns.store(0), g_n64_back_ns.store(steady_ns());
+            if (!g_menu_system.load()) g_n64_sys_ns.store(0);
+            g_n64_back_ns.store(steady_ns());
             radial_menu_nav_sound(6);
             *buttons = 0;
             left[0] = left[1] = right[0] = right[1] = 0;
@@ -1457,14 +1472,15 @@ int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int wa
             if (!key_of(value)) put_refused(RADIAL_MENU_N64, used_slot);
             else if (dpad_put(d, key_of(value))) fly_start(d, RADIAL_MENU_N64, used_slot, false, 0, 0);
         }
-        // (the game's page kept on Equipment, a tap of its L or R at a time (Collection 0, Equipment 1, Items 2 from the left):
-        // its figure drawn for ours whichever page is in front)
+        // (the game's page kept on System, a tap of its R at a time (Collection, Equipment, Items, System from the left): B's flip finds it there
         uint64_t tap = 0;
-        {
-            const bool sys = g_menu_system.load() != 0;   // ((Triforce) left on System (B's flip, an earlier pause): its L taps back
+        if (menu_n64_animated()) {   // (or on Equipment, by its L or R, for its figure: System left again after B's flip)
+            const bool sys = g_menu_system.load() != 0;
             const int raw = g_menu_page.load(), at = sys ? 3 : raw == 3 ? 0 : raw;
             if ((raw > 0 || sys) && at != 1 && now >= w.n64_tap_next) tap = 1ull << (at > 1 ? kL : kR), w.n64_tap_next = now + 200000000ull;
-        }
+        } else if (g_menu_system.load()) {
+            if (!g_n64_sys_ns.load()) g_n64_sys_ns.store(steady_ns());
+        } else if (g_menu_page.load() > 0 && now >= w.n64_tap_next) tap = 1ull << kR, w.n64_tap_next = now + 200000000ull;
         *buttons = tap;
         left[0] = left[1] = right[0] = right[1] = 0;
         return 1;
@@ -1662,7 +1678,7 @@ int64_t radial_menu_n64_fade_out_ns(void) { return g_n64_fade_out_ns.load(); }
 int radial_menu_n64_back_grab(void) { return g_n64_back_ns.load() && g_menu_system.load() && g_n64_pause.load(); }
 int radial_menu_menu_page_now(void) { return radial_menu_dpad_mode() || menu_rstick_c() ? g_menu_page.load() : -1; }
 int radial_menu_menu_page_raw(void) { return g_menu_page.load(); }
-int radial_menu_n64_over_pause(void) { return g_n64_pause.load(); }
+int radial_menu_n64_over_pause(void) { return !g_n64_pause.load() ? 0 : g_n64_back_ns.load() ? 2 : 1; }
 int radial_menu_n64_backdrop(void) {
     if (g_n64_pause.load() || g_n64_closing.load()) return 1;
     // (from Start's press, before the pause menu's first frame shows: at most 0.4 s, Start opening none in a cutscene)

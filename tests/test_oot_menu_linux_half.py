@@ -105,6 +105,7 @@ void hos_input_clear_toggles(void) {}   /* ((Triforce) 11-24: host/nn_hid.c's ho
 void hos_radial_menu_focus(uint64_t screen, uint64_t pane) { (void)screen, (void)pane; }
 void hos_radial_screen_tick(Ctx *c, uint64_t screen) { (void)c, (void)screen; }
 void hos_oot_timeless_menu(Ctx *c) { (void)c; }
+void hos_oot_cosmetics_menu(Ctx *c) { (void)c; }
 /* ((Triforce) the Skip title screen row, host/oot_autoload.c: asked the same way while benchmark mode is off) */
 static int skip, skip_asked, skip_entry;
 static uint64_t skip_vt;

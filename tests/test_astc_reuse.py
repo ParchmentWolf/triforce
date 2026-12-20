@@ -150,8 +150,8 @@ def main():
     check("astc_reuse::Hash blocks_hash;" in head and "bool freed_listed = false;" in head, "a texture does not keep its blocks' hash")
 
     inner = block(tex, "bool upload_inner(Texture& tex, const Ranges* dirty) {")
-    ask = ("if (tex.astc && !tex.uploaded && !tex.blocks_hash && astc_reuse_mode() != astc_reuse::kOff && reuse_upload(tex, total))")
-    in_order(inner, [ask, "if (tex.astc && (up_route = UP_ASTC, upload_astc_gpu(tex, total, dirty))) return true;"],
+    ask = ("if (tex.astc && !tex.dye_id && !tex.uploaded && !tex.blocks_hash && astc_reuse_mode() != astc_reuse::kOff && reuse_upload(tex, total))")
+    in_order(inner, [ask, "if (tex.astc && !tex.dye_id && (up_route = UP_ASTC, upload_astc_gpu(tex, total, dirty))) return true;"],
              "upload_inner does not hash a new ASTC texture's blocks once, only with the switch on, before its decode")
     up = block(tex, "bool reuse_upload(Texture& tex, uint64_t total) {")
     in_order(up, ["h.add(guest_bytes(tex.gpu + at, n, scratch), n);", "tex.blocks_hash = h.done();",

@@ -356,6 +356,7 @@ struct Options {
     int reshade = 0;
     int radial_menus = 0;        // (Triforce) the Item menu overlay row: 0 the game's Item Bar, 1 Radial Menu (radial_menu.cpp)
     int menu_1998 = 0;           // (Triforce) the Menu 1998 row: Start opens the N64 menu over the game's pause menu (radial_menu.cpp)
+    int animated_link = 0;       // (Triforce) Animated Link in Pause Menu: the N64 menu's Link the game's own figure, not drawn by us
     int radial_dpad = 0;         // (Triforce) the Dpad row: 0 Default (the game's own), 1 Off, 2 Assignable (four slots), 3 Assignable+Navi
 };
 extern Options opts;
