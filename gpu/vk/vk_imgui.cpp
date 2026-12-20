@@ -741,6 +741,13 @@ std::vector<std::string> folder_files(const std::string& dir, const char* ending
     std::sort(names.begin(), names.end());
     return names;
 }
+bool game_file(const char* path, std::vector<unsigned char>& bytes, bool mods) {
+    game_font::Reader reader;
+    if (!reader.open(romfs_dir())) return false;
+    char file[1024];
+    if (mods && host && host->mod_file && host->mod_file(path, file, sizeof file) && reader.read_mod(file, bytes)) return true;
+    return reader.read_packed(path, bytes);
+}
 bool game_files(const char* folder, const char* ending,
                 const std::function<void(const std::string& name, const std::vector<unsigned char>& bytes)>& each) {
     game_font::Reader reader;   // (its own: the fonts' is the presenting thread's)

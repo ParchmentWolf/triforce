@@ -50,7 +50,7 @@
 #include "fallback_overlap.h"   // ((Triforce) RX_VK_FALLBACK_OVERLAP: the mesh fallback's draws in batches, their slices)
 
 #include "vk_paths.h"
-#include "radial_menu.h"   // ((Triforce) the pause menu's page: pause_grab_note)
+#include "radial_menu.h"   // ((Triforce) the N64 menu's state: pause_back_record, pause_grab_pass)
 #include "page_table_census.h"   // ((Triforce) RX_VK_GP_TABLE's cover: page_table_cover_wanted)
 #include "compute_gate.h"   // ((Triforce) the driver's compute compiles, as many at once as the memory holds)
 #include "cpu_count.h"   // ((Triforce, 11-22, OS-49) the threads to size by: HOS_SIM_CPU
@@ -75,6 +75,7 @@
 #include "grass_distance.h"   // ((Triforce) the Grass distance row: grass_words, grass_patch)
 #include "vk_shader.h"
 #include "vk_texture.h"
+#include "char_dye.h"   // ((Triforce) a character\'s own colours: its draws given dyed copies of its textures)
 #include "movie_upscale_policy.h"
 #include "upscale_off.h"      // ((Triforce, 11-22, GPUWORK-20) which network dispatches the plain stretch stands in for)
 #include "vk_n64.h"           // ((Triforce, 11-22, N64 Classic) its 3D pass in the gameplay upscale's place: n64_upscale)
@@ -6969,6 +6970,51 @@ VkDescriptorBufferInfo kept_uniform(desc_keep::Prog* kp, size_t j, const NvnStat
 /// A sampled texture's view (as texture_view_of gives it: null, the dummy is drawn) and Texture, and its sampler, through the
 /// per-binding reuse: descriptor j of kp (null: resolved, as before). A draw's (not compute's) new ASTC textures may wait a frame.
 /// scene: the draw renders the jittered scene (draw_in_scene), its sampler the one with the upscaler's texture LOD bias
+// ((Triforce) Characters' own colours, char_dye.h) the character whose skinning palette the draw being built reads (its vertex
+// stage's uniform buffers 3 and 4: build_descriptors), -1 none; its part textures' views given that character's dyed copies
+// (dye_swap), after the per-binding reuse keeps the texture's own: another draw of the same handles (our Link's, another
+// character's) never takes a copy. The whole-draw skip cannot cross characters: its signature holds the palette's place
+thread_local int dye_cur_slot = -1;
+thread_local uint64_t dye_cur_at[2];   // (the palettes the draw being built reads)
+// (the puppet of a draw: its vertex stage's uniform buffers 3 and 4 that its shader reads; the other stays bound from the draw before,
+// often another puppet's)
+int dye_wearer_of(const NvnState& s, const Program& p) {
+    if (!char_dye::in_use()) return -1;
+    bool used[2] = {false, false};
+    for (const Stage& st : p.stages)
+        if (st.nvn_stage == 0)
+            for (const auto& d : st.info.constant_buffer_descriptors)
+                for (uint32_t k = 0; k < d.count; k++)
+                    if (d.index + k == 6 || d.index + k == 7) used[d.index + k - 6] = true;
+    dye_cur_at[0] = used[0] ? s.ubo[0][3].addr : 0, dye_cur_at[1] = used[1] ? s.ubo[0][4].addr : 0;
+    return char_dye::wearer_of(dye_cur_at[0], s.ubo[0][3].size, dye_cur_at[1], s.ubo[0][4].size);
+}
+void dye_swap(uint32_t handle, VkImageViewType vt, VkImageView* view, Texture** tex) {
+    if (!*tex || !(*tex)->dye_part || !handle || !char_dye::in_use()) return;
+    const uint32_t part = (*tex)->dye_part;
+    const int own = char_dye::own_slot(part);   // (Link's alone: dyed whoever reads it, but another slot's character)
+    if (own >= 0 && (dye_cur_slot < 0 || dye_cur_slot >= char_dye::kAnyone)) char_dye::learn(dye_cur_at[0], dye_cur_at[1], own);
+    const uint32_t entry = own >= 0 && (dye_cur_slot < 0 || dye_cur_slot >= char_dye::kAnyone) ? char_dye::entry_for(char_dye::kAnyone, part)
+                                                                                               : char_dye::entry_for(dye_cur_slot, part);
+    if (!entry) return;
+    nvn_tex t;
+    nvn_view v;
+    bool has_view = false;
+    if (!texture_of((int)(handle & 0xFFFFF), &t, &v, &has_view)) return;
+    ParLock lk;
+    Texture* dyed = texture_variant(&t, entry);
+    VkFormat fmt = VK_FORMAT_UNDEFINED;
+    const VkImageView dv = dyed ? texture_view(dyed, &t, has_view ? &v : nullptr, vt, ViewUse::Sample, &fmt, VK_FORMAT_UNDEFINED) : VK_NULL_HANDLE;
+    if (dv && char_dye::runs(entry)) {   // (a colour that runs: the image the GPU dyes anew each frame, viewed as the draw views the texture)
+        VkFormat own_format = VK_FORMAT_UNDEFINED;
+        if (texture_view(*tex, &t, has_view ? &v : nullptr, vt, ViewUse::Sample, &own_format, VK_FORMAT_UNDEFINED))
+            if (const VkImageView live = texture_dye_live(*tex, entry)) {
+                *view = live;
+                return;
+            }
+    }
+    if (dv) *view = dv, *tex = dyed;
+}
 VkSampler kept_texture(desc_keep::Prog* kp, size_t j, uint32_t handle, VkImageViewType vt, bool compare, bool compute, bool scene,
                        VkImageView* view, Texture** tex) {
     using namespace desc_keep;
@@ -6990,6 +7036,7 @@ VkSampler kept_texture(desc_keep::Prog* kp, size_t j, uint32_t handle, VkImageVi
             count_add(st_dk_taken, 1);
             *view = (VkImageView)(uintptr_t)e->out[1], *tex = (Texture*)(uintptr_t)e->out[2];
             view_slot_known = (e->flags & 1) != 0;
+            dye_swap(handle, vt, view, tex);
             return (VkSampler)(uintptr_t)e->out[0];
         }
     }
@@ -7008,6 +7055,7 @@ VkSampler kept_texture(desc_keep::Prog* kp, size_t j, uint32_t handle, VkImageVi
         else drop(*e), desc_drops++;   // (no sampler: the draw is left out, and the next one makes it again)
     }
     view_slot_known = known;
+    dye_swap(handle, vt, view, tex);
     return smp;
 }
 
@@ -7016,6 +7064,7 @@ VkSampler kept_texture(desc_keep::Prog* kp, size_t j, uint32_t handle, VkImageVi
 void build_descriptors(const NvnState& s, const Program& p, bool keep = false, bool scene = false) {
     auto& dwr = dw();   // ((Triforce, 11-22, DESC-20) once a call: the thread's one DescWriter, reset in place, never swapped (TLS_OBJECT(dw))
     dwr.reset();
+    dye_cur_slot = dye_wearer_of(s, p);   // ((Triforce) a dyed character's draw: dye_swap
     dwr.prog = &p;
     ub_prog_key = p.key;   // ((Triforce) the Grass distance row: uniform_range)
     desc_fp().clear(), desc_fp_dummy = false;   // (RX_VK_DESC_SLOTGEN: the samplers' generation is read before the first handle,
@@ -8374,6 +8423,10 @@ bool desc_sig_walk(const NvnState& s, const Program& p, desc_sig::Sig& out) {
     now.dummy = texture_dummy_generation(), now.epoch = texture_epoch();
     std::vector<uint64_t>& w = out.w;
     desc_sig::put_head(w, &p, sh.kinds, now);
+    // ((Triforce) Characters' own colours: the character a draw is of (dye_swap's). Its skinning palette is not read as a user uniform
+    // buffer, so without it a dyed character's draw kept another's descriptors: their dyed copies)
+    if (char_dye::in_use())
+        w.push_back(((uint64_t)(int64_t)dye_wearer_of(s, p) + 2) | (uint64_t)char_dye::version_now.load(std::memory_order_relaxed) << 8);
     static const bool stage_gen_off = getenv("RX_VK_BANK_GEN_OFF") != nullptr;   // (uniform_range's bank cache: its generation)
     for (const Stage& st : p.stages) {
         const Shader::Info& info = st.info;
@@ -13429,6 +13482,14 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     const bool depth_writes = depth_layouts_on() && depth_target_writes(s, at);
     if (depth_layouts_on() && (last_desc_depth_fb || (depth_writes && depth_sampled_has(gfx_depth_sampled(), at.depth))))
         last_desc_valid = false;
+    // ((Triforce) Characters' own colours: another character's draw of the program builds its own (dye_swap's dyed copies))
+    static thread_local int dye_built_slot = -1;
+    static thread_local uint32_t dye_built_version = 0;   // (and a colour changed since)
+    const uint32_t dye_version = char_dye::version_now.load(std::memory_order_relaxed);
+    const int dye_slot = char_dye::in_use()
+                            ? dye_wearer_of(s, p)
+                            : -1;
+    if (dye_slot != dye_built_slot || dye_version != dye_built_version) last_desc_valid = false;
     const bool same_gens = !no_reuse && !strict && last_desc_valid && last_desc_prog == &p && last_desc_bind == s.bind_gen &&
                            last_desc_ub == ub_gen && last_desc_dgen == dgen &&
                            (slotgen ? last_desc_fp_on && desc_slots_kept(reg_gen) : last_desc_reg == reg_gen) &&
@@ -13465,6 +13526,7 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         if (!uo_fast) {
             const desc_keep::Stamps uo_at = uo ? ubo_only_stamps() : desc_keep::Stamps{};   // (read before the build: uboonly.h)
             build_descriptors(s, p, true, scene);   // (textures first used here are uploaded by the recording's upload command buffer)
+            dye_built_slot = dye_cur_slot, dye_built_version = dye_version;
             ubo_only_built(s, p, uo, uo_at, desc_dummies - dummies0, desc_dummies_known - known0);
         }
         FINE_N(FC_WRITES, (int64_t)dw().writes.size());
@@ -14831,10 +14893,11 @@ void reshade_picture(VkCommandBuffer cmd, Texture* out, uint32_t level) {
 /// ((Triforce) The gameplay upscale's picture, written, before the HUD: the ReShade preset on it, then frame generation's copy of
 /// it (framegen_hudless_note), which so sees the picture the player sees)
 namespace {
-// ((Triforce) The N64 menu's pictures from the game's (pause_grab_view, pause_back_view): the 3D composed into the game's picture
-// before its HUD or a pause page's UI (the pass of program 0xbecef27180cc822f), blitted into sRGB 8 bits as the window shows it.
-// The Equipment page's figure, each frame that page shows; and in play, with the N64 menu row, the last frames, one kept as the
-// pause menu's backdrop: the newest made before Start was pressed (radial_menu_start_ns), the game then drawing its own scene
+// ((Triforce) The N64 menu's pictures. With Animated Link in Pause Menu, the game's own figure (pause_grab_view): the 3D composed into
+// the game's picture before a pause page's UI (the pass of program 0xbecef27180cc822f), blitted into sRGB 8 bits each frame the
+// Equipment page shows. From the window's (pause_back_view, pause_sys_view): in play, with the N64 menu row, the last
+// frames, one kept as the pause menu's backdrop: the newest made before Start was pressed (radial_menu_start_ns), the game then
+// drawing its own scene; and flipped to its back, the game's System page
 struct GrabImg {
     VkImage image = VK_NULL_HANDLE;
     VmaAllocation alloc = nullptr;
@@ -14845,7 +14908,7 @@ struct GrabImg {
 constexpr int kBackSlots = 4;
 struct PauseGrab {
     std::mutex mu;
-    GrabImg figure, collect, back[kBackSlots];   // (collect: the Collection page's, for Quest Status)
+    GrabImg figure, back[kBackSlots];
     GrabImg sys;   // ((Triforce) the game's System page as the window shows it, for the N64 menu's back
     int back_next = 0, back_kept = -1;   // (the slot the next play frame goes to; the one kept as the backdrop, -1 none)
     GrabImg blur[3];                     // ((Triforce) the kept backdrop halved three times, linearly: drawn stretched, it is blurred
@@ -14913,13 +14976,12 @@ void grab_blit(VkCommandBuffer cmd, GrabImg& g, Texture* pic, const char* what) 
 }
 }   // namespace
 void pause_grab_pass(VkCommandBuffer cmd, Texture* pic, uint32_t level) {
+    if (!menu_n64_animated() || radial_menu_menu_page_raw() != 1) return;
     if (!cmd || !pic || level || !pic->image || pic->samples != VK_SAMPLE_COUNT_1_BIT || pic->levels != 1 || pic->layers != 1 ||
         pic->type != VK_IMAGE_TYPE_2D)
         return;
-    const int page = radial_menu_menu_page_raw();
     std::lock_guard lk(pause_grab.mu);
-    if (page == 1) return grab_blit(cmd, pause_grab.figure, pic, "the Equipment page's figure");
-    if (page == 3) return grab_blit(cmd, pause_grab.collect, pic, "the Collection page's picture");
+    grab_blit(cmd, pause_grab.figure, pic, "the Equipment page's figure");
 }
 /// ((Triforce) At a present, before the overlays: the window's image (TRANSFER_DST_OPTIMAL, left so), in play with the N64 menu
 /// row, kept among the last frames for the pause menu's backdrop (pause_back_view)
@@ -15017,14 +15079,6 @@ void pause_back_record(VkCommandBuffer cmd, VkImage image, VkFormat format, uint
 bool pause_grab_view(VkImageView* view, uint32_t* w, uint32_t* h, bool srgb_target) {
     std::lock_guard lk(pause_grab.mu);
     const GrabImg& g = pause_grab.figure;
-    if (!g.view || grab_now_ns() - g.at > 200000000LL) return false;
-    *view = srgb_target ? g.view : g.unorm, *w = g.w, *h = g.h;
-    return true;
-}
-/// ((Triforce) The game's Collection page's picture before its UI, copied within the last 200 ms (Quest Status's medallions)
-bool pause_collect_view(VkImageView* view, uint32_t* w, uint32_t* h, bool srgb_target) {
-    std::lock_guard lk(pause_grab.mu);
-    const GrabImg& g = pause_grab.collect;
     if (!g.view || grab_now_ns() - g.at > 200000000LL) return false;
     *view = srgb_target ? g.view : g.unorm, *w = g.w, *h = g.h;
     return true;

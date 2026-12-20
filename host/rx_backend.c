@@ -63,6 +63,8 @@ const char *hos_mic_name(int index);
 void hos_mic_select(int mode, const char *name, int index);
 int hos_mic_test(int enabled, int *levels);   /* ((Triforce) 20: the Test microphone row) */
 int hos_prompts_live_parts(void);   /* ((Triforce) 23: prompts.c) */
+int hos_mods_file(const char *rel, char *out, size_t cap);   /* ((Triforce) mods.c */
+int hos_oot_cosmetics(int op, int which, const char *part, unsigned *rgb);   /* ((Triforce) Link's colours: oot_cosmetics.c) */
 int hos_oot_map_query(int op, char *text, int capacity);   /* ((Triforce) the N64 menu's Map page: oot_map.c) */
 int hos_reset_binding(int button);   /* ((Triforce) 23: nn_hid.c, the Controls page's per-control reset) */
 int hos_rebind_control(int set, int button, int slot, int code, uint64_t approved, uint64_t *conflicts);
@@ -451,6 +453,8 @@ static const MkwVkHost vk_host = {
     hos_nvn_call_lr,   /* ((Triforce, 12-03) host/nvn_native.c: the readbacks read late by call site */
     hos_ui_world_set,   /* ((Triforce) 26: host/hos_ui_tag.c) */
     hos_oot_map_query,   /* ((Triforce) the N64 menu's Map page: host/oot_map.c */
+    hos_oot_cosmetics,   /* ((Triforce) Link's colours: host/oot_cosmetics.c */
+    hos_mods_file,   /* ((Triforce) a mod's file: host/mods.c */
 };
 
 static const MkwVkRenderer *vk;   /* the Vulkan back end, when it was chosen and started */

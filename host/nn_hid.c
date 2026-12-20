@@ -1098,6 +1098,8 @@ void hos_layout_auto_now(void) { layout_auto_tick(hos_now_ns(), 1); }
    ocarina's note layer leaves them out too, oc_notes) */
 static uint64_t pad_after_menu;
 static volatile LONG pad_raw_now;   /* the gamepads' inputs at the last read, 1 << HOS_PAD_* */
+static volatile LONG pad_right[2];   /* (the right stick, left and right, up and down: the Cosmetics page's Link turns and comes nearer by it, host/oot_cosmetics.c) */
+int hos_pad_right(int up) { return (int)pad_right[up != 0]; }
 static uint64_t pad_raw_game;       /* (pads_read: the last read's inputs without the menu's Back+Start chord) */
 uint32_t hos_pad_raw(void) { return (uint32_t)pad_raw_now; }
 
@@ -1474,6 +1476,8 @@ static void pads_read(uint64_t *buttons, int32_t stick[4]) {
            One way at a time, held until it is let go (pad_left_stick_way) */
         uint64_t menu = raw;
         menu |= pad_left_stick_way(s[0], s[1], (uint64_t)(uint32_t)pad_raw_now & PAD_LS_ALL);
+        InterlockedExchange(&pad_right[0], s[2]);
+        InterlockedExchange(&pad_right[1], s[3]);
         if (s[3] > 16384) menu |= 1ULL << HOS_PAD_RS_UP;
         if (s[3] < -16384) menu |= 1ULL << HOS_PAD_RS_DOWN;
         InterlockedExchange(&pad_raw_now, (LONG)menu);

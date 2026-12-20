@@ -2382,6 +2382,8 @@ static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components
     oot_timeless_tick(c, now);
     void hos_oot_timeless_update(Ctx *c, uint64_t actor);   /* host/oot_timeless.c */
     hos_oot_timeless_update(c, actor);
+    void hos_oot_cosmetics_update(Ctx *c, uint64_t actor);   /* host/oot_cosmetics.c */
+    hos_oot_cosmetics_update(c, actor);
     void hos_oot_no_clip_update(Ctx *c, uint64_t components, int event);   /* host/oot_no_clip.c */
     hos_oot_no_clip_update(c, components, __atomic_load_n(&flight_event_playing, __ATOMIC_RELAXED));
     oot_link_tick(c, actor, now);   /* ((Triforce) the Game flags and Cutscenes pages) */

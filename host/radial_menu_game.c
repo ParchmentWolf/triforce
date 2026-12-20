@@ -55,6 +55,11 @@ int hos_dpad_off(void) {
 }
 
 const MkwVkRadialMenu *rx_radial_menu(void);   /* (rx_backend.c) */
+/* ((Triforce) the N64 menu's front over the pause menu: the mouse and the Mods entry not the hidden System page's (oot_menu.c) */
+int hos_radial_n64_front(void) {
+    const MkwVkRadialMenu *w = rx_radial_menu();
+    return w && w->n64_over_pause && w->n64_over_pause() == 1;
+}
 int hos_input_movie_active(void);              /* (input_movie.c) */
 int64_t hos_oot_player_seen_ns(void);           /* (hos_main.c: when Link's update last ran, 0 never) */
 

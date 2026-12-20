@@ -70,6 +70,8 @@
 #include "astc_bc_policy.h"
 #include "astc_opaque.h"
 #include "tex_bc1.h"
+#include "char_dye.h"   // ((Triforce) a character\'s own colours: its draws given dyed copies of its textures)
+#include "shaders/char_dye_comp_spv.h"
 #include "touch_quick.h"
 #include "tex_warm.h"      // (Triforce: textures made and uploaded ahead in light frames, texture_warm_step)
 #include "file_whole.h"    // ((Triforce, 11-22, TEX-23) the list of what was drawn, saved whole: warm_list_save)
@@ -259,9 +261,10 @@ VkComponentSwizzle component(unsigned s) {
 struct Key {
     uint64_t gpu;
     uint32_t target, width, height, depth, levels, samples, layout, cls;
+    uint32_t variant = 0;   // ((Triforce) a dyed character's dyed copy: its dye entry (texture_variant); 0 the texture itself
     bool operator==(const Key& o) const {
         return gpu == o.gpu && target == o.target && width == o.width && height == o.height && depth == o.depth &&
-               levels == o.levels && samples == o.samples && layout == o.layout && cls == o.cls;
+               levels == o.levels && samples == o.samples && layout == o.layout && cls == o.cls && variant == o.variant;
     }
 };
 struct KeyHash {
@@ -270,6 +273,7 @@ struct KeyHash {
         h = mix(h, (uint64_t)k.width << 32 | k.height);
         h = mix(h, (uint64_t)k.depth << 32 | k.levels);
         h = mix(h, (uint64_t)k.samples << 40 | (uint64_t)k.layout << 20 | k.cls);
+        if (k.variant) h = mix(h, k.variant);
         return (size_t)h;
     }
 };
@@ -3066,15 +3070,16 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
     }
     // ((Triforce, 11-21, TEX-14) a new ASTC texture's first upload: its blocks hashed once, whole or its first part
     // (layer_split.h passes a range), and a finalized one with the same blocks looked for: reuse_upload above)
-    if (tex.astc && !tex.uploaded && !tex.blocks_hash && astc_reuse_mode() != astc_reuse::kOff && reuse_upload(tex, total))
+    if (tex.astc && !tex.dye_id && !tex.uploaded && !tex.blocks_hash && astc_reuse_mode() != astc_reuse::kOff && reuse_upload(tex, total))
         return up_route = UP_ASTC, true;
-    if (tex.astc && (up_route = UP_ASTC, upload_astc_gpu(tex, total, dirty))) return true;
+    // ((Triforce) a dyed character's texture to tint (char_dye.h): on the CPU, where its texels are seen after the decode)
+    if (tex.astc && !tex.dye_id && (up_route = UP_ASTC, upload_astc_gpu(tex, total, dirty))) return true;
     up_route = UP_CPU;
     if (tex.bc) return false;   // (no CPU path into BC3)
     // (the GPU's unswizzle reads guest memory as it is: not where the capture kept the storage as it was at its submit.
     // ((Triforce, 11-17) neither it nor the all-zero clear below for an upload recorded into an earlier segment's init command
     // buffer (UploadRedirect, tl_up_redirect): upload_reads_live said neither takes it, and this keeps it so)
-    if (!tl_up_redirect && !(tex.gpu < (1ull << 40) && memory_has_shadow(tex.gpu, total)) && upload_unswizzle_gpu(tex, total, dirty))
+    if (!tex.dye_id && !tl_up_redirect && !(tex.gpu < (1ull << 40) && memory_has_shadow(tex.gpu, total)) && upload_unswizzle_gpu(tex, total, dirty))
         return up_route = UP_GPU, true;
     const bool linear = nvn_tex_is_linear(&tex.d);
     int widen_from = 0;
@@ -3116,7 +3121,8 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
         }
     }
     const int src_bpb = tex.bpb;
-    const int out_bpb = tex.astc ? 4 : widen_from ? (widen_from == 3 ? 4 : widen_from == 6 ? 8 : 16) : src_bpb;
+    const bool texels = tex.astc || tex.dec_bc;   // ((Triforce) blocks decoded into RGBA8 texels: ASTC, or a dyed character's BC (char_dye.h))
+    const int out_bpb = texels ? 4 : widen_from ? (widen_from == 3 ? 4 : widen_from == 6 ? 8 : 16) : src_bpb;
     const uint32_t copy_layers = tex.type == VK_IMAGE_TYPE_3D ? 1 : tex.layers;
     const VkImageAspectFlags aspect = tex.aspect;
     std::vector<VkBufferImageCopy> copies;
@@ -3136,7 +3142,7 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
             const uint64_t gobs_x = ((uint64_t)g.tw * src_bpb + 63) / 64;
             const uint64_t row_bytes = gobs_x * (512ull << (g.tile_h + g.tile_d));
             std::vector<std::pair<uint32_t, uint32_t>> runs;   // (first row, rows)
-            if (!dirty || linear || tex.astc || widen_from || g.td > 1 || g.tile_d) {
+            if (!dirty || linear || texels || widen_from || g.td > 1 || g.tile_d) {
                 runs.push_back({0, nrows});
             } else {
                 std::vector<uint8_t> mark(nrows, 0);
@@ -3159,7 +3165,7 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                 const uint32_t th = std::min(g.th - y0, nrow * rows_per);   // (blocks)
                 const uint64_t block_bytes = (uint64_t)g.tw * th * g.td * src_bpb;
                 const uint32_t px_h = std::min(g.h - y0 * (uint32_t)tex.block_h, th * (uint32_t)tex.block_h);
-                const uint64_t out_bytes = tex.astc ? (uint64_t)g.w * px_h * g.d * 4 : (uint64_t)g.tw * th * g.td * out_bpb;
+                const uint64_t out_bytes = texels ? (uint64_t)g.w * px_h * g.d * 4 : (uint64_t)g.tw * th * g.td * out_bpb;
                 const Staging st = staging((out_bytes + 15) & ~15ull, 16);
                 // ((Triforce) no staging: the sparse binds queued by the rows before are this image's: bound now, not left in
                 // sparse_binds for the next flush, which binds them into another texture's image)
@@ -3177,7 +3183,7 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                 }
                 buffer = st.buffer;
                 uint8_t* out = st.data;
-                uint8_t* blocks = (tex.astc || widen_from) ? (lin.resize(block_bytes), lin.data()) : out;
+                uint8_t* blocks = (texels || widen_from) ? (lin.resize(block_bytes), lin.data()) : out;
                 if (linear) {
                     const uint64_t row = (uint64_t)g.tw * src_bpb;
                     const uint64_t len = (uint64_t)stride * (g.th - 1) + row;
@@ -3270,6 +3276,10 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                     Tegra::Texture::ASTC::DecompressSerial(std::span<const uint8_t>(blocks, block_bytes), g.w, px_h, g.d,
                                                            (u32)tex.block_w, (u32)tex.block_h,
                                                            std::span<uint8_t>(out, (size_t)g.w * px_h * g.d * 4));
+                    if (tex.dye_id && g.d == 1) char_dye::apply(tex.dye_id, out, g.w, px_h, level == 0);   // ((Triforce) a dyed character's texture: dyed, char_dye.h)
+                } else if (tex.dec_bc) {   // ((Triforce) a dyed character's BC texture: decoded and tinted, char_dye.h)
+                    char_dye::decode_bc(tex.dec_bc, blocks, g.tw, th, out, g.w, px_h);
+                    char_dye::apply(tex.dye_id, out, g.w, px_h, level == 0);
                 } else if (widen_from) {
                     widen_rows(out, blocks, (size_t)g.tw * th * g.td, src_bpb, out_bpb, widen_alpha(src_vf));
                 }
@@ -3343,8 +3353,8 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                 flush_mapped_range(st.allocation, st.offset, out_bytes);   // (all CPU conversion workers joined before publication)
                 VkBufferImageCopy c{};
                 c.bufferOffset = st.offset;
-                c.bufferRowLength = tex.astc ? g.w : g.tw * tex.block_w;
-                c.bufferImageHeight = tex.astc ? px_h : th * tex.block_h;
+                c.bufferRowLength = texels ? g.w : g.tw * tex.block_w;
+                c.bufferImageHeight = texels ? px_h : th * tex.block_h;
                 c.imageSubresource = {aspect, level, tex.type == VK_IMAGE_TYPE_3D ? 0 : layer, 1};
                 c.imageOffset = {0, (int32_t)(y0 * (uint32_t)tex.block_h), 0};
                 c.imageExtent = {g.w, px_h, g.d};
@@ -3467,8 +3477,10 @@ texture_gone::Record views_gone;
 }  // namespace
 void texpack_gone(Texture& tex);   // (below, Evil HD's texture pack)
 namespace {
+#include "char_dye_live.inc"
 void destroy_later(Texture& tex) {
     gone_record.went(tex.id);
+    if (tex.dye_part) dye_live::gone(tex);
     Dead d{tex.last_value, tex.image, tex.allocation, {}, {}};
     if (tex.pool_key && tex.allocation && tex.sparse_chunks.empty() && pool_cap()) {   // (a render target's: to the pool, its views too)
         d.pool_key = tex.pool_key, d.view_map = std::move(tex.views), d.bytes = tex.bytes + tex.pad;
@@ -3612,6 +3624,13 @@ bool count_by_blocks() {
     }();
     return on;
 }
+/// ((Triforce)) a part texture's mark (char_dye.h kPartMin up): the texture itself drawn as it is (no dye, its usual path),
+/// a dyed character's copy of it (texture_variant: its key's variant) dyed by that character's entry
+static void dye_part_rule(Texture& x, const Key& key) {
+    if (x.dye_id < char_dye::kPartMin) { x.dye_id = 0; return; }
+    x.dye_part = x.dye_id;
+    x.dye_id = key.variant;
+}
 Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw, int bh, int bpb, bool as_target) {
     PROF_EXACT();   // (texture_get's slow path: PROF_TEXGET samples the rest)
     auto tex = std::make_unique<Texture>();
@@ -3733,6 +3752,33 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
         return nullptr;
     }
     x.samples = d.samples > 1 ? (VkSampleCountFlagBits)d.samples : VK_SAMPLE_COUNT_1_BIT;
+    if (astc && x.levels >= 1 && x.type == VK_IMAGE_TYPE_2D) {   // ((Triforce) a dyed character's texture to tint: its mark, char_dye.h
+        const LevelGeo g = level_geo(x, x.levels - 1);
+        std::vector<uint8_t> scratch;
+        if (g.offset + 16 <= x.guest_size)
+            if (const uint8_t* b = guest_bytes(x.gpu + g.offset, 16, scratch)) x.dye_id = char_dye::id_of(b);
+        dye_part_rule(x, key);
+        if (x.dye_id) logf("vk: texture %#llx %ux%u: a dyed character's, tinted %u as decoded", (unsigned long long)x.gpu, x.width,
+                            x.height, x.dye_id);
+    } else if (x.levels >= 1 && x.type == VK_IMAGE_TYPE_2D && x.layers == 1) {   // ((Triforce) and a BC1 or BC3 one: decoded on the CPU
+        const VkFormat f = x.format;
+        const int kind = f >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && f <= VK_FORMAT_BC1_RGBA_SRGB_BLOCK ? 1
+                       : f == VK_FORMAT_BC3_UNORM_BLOCK || f == VK_FORMAT_BC3_SRGB_BLOCK ? 3
+                       : f == VK_FORMAT_BC7_UNORM_BLOCK || f == VK_FORMAT_BC7_SRGB_BLOCK ? 7 : 0;
+        const LevelGeo g = kind ? level_geo(x, x.levels - 1) : LevelGeo{};
+        std::vector<uint8_t> scratch;
+        if (kind && g.offset + 16 <= x.guest_size)
+            if (const uint8_t* b = guest_bytes(x.gpu + g.offset, 16, scratch))
+                x.dye_id = kind == 7 ? char_dye::id_of_bc7(b) : char_dye::id_of_bc(b + (kind == 3 ? 8 : 0));
+        dye_part_rule(x, key);
+        if (x.dye_id) {
+            const bool srgb = f == VK_FORMAT_BC1_RGB_SRGB_BLOCK || f == VK_FORMAT_BC1_RGBA_SRGB_BLOCK || f == VK_FORMAT_BC3_SRGB_BLOCK ||
+                              f == VK_FORMAT_BC7_SRGB_BLOCK;
+            x.dec_bc = (uint8_t)kind, x.format = srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+            logf("vk: texture %#llx %ux%u BC%d: a dyed character's, decoded and tinted %u", (unsigned long long)x.gpu, x.width, x.height,
+                 kind, x.dye_id);
+        }
+    }
     {   // (decoded ASTC as BC3: 2D, at most the scratch's size; from blocks of 6 x 6 texels up (2.25 bits a texel or
         // less: BC3's 8 keep what they have) from 2 MB as RGBA8 (RX_VK_ASTC_BC_MB), the finer ones (UI, characters)
         // only from 64 MB)
@@ -3778,7 +3824,7 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
         }();
         static const bool rgba8_instead = getenv("RX_VK_UNEVEN_RGBA8") != nullptr;
         // (one whose levels the texture detail left out is BC3 all the same: a copy into a level it lacks is left out)
-        const bool bc_candidate = astc && !(x.skip && x.layers == 1 && !by_detail) && x.type == VK_IMAGE_TYPE_2D &&
+        const bool bc_candidate = astc && !x.dye_id && !(x.skip && x.layers == 1 && !by_detail) && x.type == VK_IMAGE_TYPE_2D &&
                                   x.samples == VK_SAMPLE_COUNT_1_BIT && x.width <= kBcDim && x.height <= kBcDim &&
                                   px * x.layers * 4 >= min_bytes;
         if (bc_candidate && uneven && amd_fix) {
@@ -4002,7 +4048,7 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
     uint64_t px = 0;
     for (uint32_t l = 0; l < x.levels; l++)
         px += (uint64_t)std::max(1u, x.width >> l) * std::max(1u, x.height >> l) * std::max(1u, x.depth >> l);
-    const uint32_t texel = x.bc || is_bc(x.format) ? 1 : astc ? 4 : std::max(1, from ? (from == 3 ? 4 : from == 6 ? 8 : 16) : bpb);
+    const uint32_t texel = x.bc || is_bc(x.format) ? 1 : astc || x.dec_bc ? 4 : std::max(1, from ? (from == 3 ? 4 : from == 6 ? 8 : 16) : bpb);
     x.bytes = x.sparse ? 0 : px * x.layers * texel * x.samples;   // (a sparse image's: as its layers are bound)
     // ((Triforce, 11-22, TEX-86) the game's own BC or ASTC blocks: whole blocks (tex_count.h), not a byte or 16 a texel. The pad
     // below still lifts the count to what the allocator gave)
@@ -4321,6 +4367,8 @@ void texture_begin_recording(VkCommandBuffer upload, uint64_t value) {
     up_used = false;
     memory_table_begin();
     memory_rb_recording_begun();   // (which readback pages its uploads may refresh: memory_rb_refresh)
+    if (!par_active.load(std::memory_order_relaxed) && dye_live::frame())   // ((Triforce) the Rainbow colours)
+        destroy_gen++, char_dye::version_now.fetch_add(1, std::memory_order_relaxed);   // (one made or gone: the draws look again)
 }
 VkCommandBuffer upload_command_buffer() {
     return upload_cmd();
@@ -4437,6 +4485,7 @@ static Key key_of(const nvn_tex* t, const VkFormatInfo& fi, int bpb) {
 }
 
 bool create_later(bool for_sampling);   // ((Triforce) below, with the new textures' budget)
+Texture* texture_touch(Texture* tex, bool for_sampling);
 void create_timed(int64_t ns);
 Texture* texture_get(const nvn_tex* t, bool for_sampling) {
     PROF_HOT(PROF_TEXGET);
@@ -4476,6 +4525,56 @@ Texture* texture_get(const nvn_tex* t, bool for_sampling) {
         if (tex->warmed && for_sampling && !warm_looking) tex->warmed = false, warm_learn(*tex);
     }
     return texture_touch(tex, for_sampling);
+}
+
+/// ((Triforce) Rainbow) the image a part texture's dye runs in, as the view of it a draw would have: null while there is none (asked for,
+/// made at the next frame's start: char_dye_live.inc)
+VkImageView texture_dye_live(Texture* from, uint32_t entry) {   // (after texture_view of the texture itself, for the same draw: view_asked)
+    const ViewAsked asked = view_asked;
+    const bool flat = asked.type == VK_IMAGE_VIEW_TYPE_2D || asked.type == VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    if (!from || !from->uploaded || from->gpu_written || from->layers != 1 || from->type != VK_IMAGE_TYPE_2D || !flat || asked.format == VK_FORMAT_UNDEFINED) {
+        static std::atomic<int> told{0};
+        if (from && told++ < 8)
+            logf("vk: the Rainbow colours: texture %#llx stays still: uploaded %d, written by the GPU %d, layers %u, view type %d, vk %d", (unsigned long long)from->gpu,
+                 (int)from->uploaded, (int)from->gpu_written, from->layers, (int)asked.type, (int)asked.format);
+        return VK_NULL_HANDLE;
+    }
+    for (dye_live::Live& l : dye_live::lives)
+        if (l.from == from && l.entry == entry) return l.painted && l.from_image == from->image ? dye_live::seen_as(l, asked) : VK_NULL_HANDLE;
+    for (const auto& r : dye_live::refused) if (r.first == from->id && r.second == entry) return VK_NULL_HANDLE;
+    for (const dye_live::Want& w : dye_live::wants) if (w.from == from && w.entry == entry) return VK_NULL_HANDLE;
+    dye_live::wants.push_back({from, entry, asked.format});
+    return VK_NULL_HANDLE;
+}
+Texture* texture_variant(const nvn_tex* t, uint32_t variant) {
+    if (!t || !t->gpu || !variant || t->d.target == NVN_TEXTURE_TARGET_BUFFER) return nullptr;
+    const VkFormatInfo fi = vk_format(t->d.format);
+    if (fi.format == VK_FORMAT_UNDEFINED) return nullptr;
+    int bw = 1, bh = 1;
+    const int bpb = nvn_block_size(t->d.format, &bw, &bh);
+    if (bpb <= 0) return nullptr;
+    Key k = key_of(t, fi, bpb);
+    k.variant = variant;
+    Texture* tex;
+    auto it = textures.find(k);
+    if (it == textures.end()) {
+        if (create_later(true)) return nullptr;
+        tex = create(k, t, fi.format, fi.astc, bw, bh, bpb, false);
+        if (!tex) return nullptr;
+        tex->dye_version = char_dye::version_of(variant);
+        if (!tex->dye_part) logf("vk: a dyed character's copy of texture %#llx has no part's mark: drawn undyed", (unsigned long long)t->gpu);
+    } else {
+        tex = it->second.get();
+        // (its colour changed since: dyed again from the game's bytes into the same image, at most once a submission)
+        const uint32_t now = char_dye::version_of(variant);
+        if (now && tex->uploaded && tex->dye_version != now && tex->checked_epoch != epoch) {
+            texture_touch(tex, true);
+            tex->checked_epoch = epoch;
+            if (upload(*tex, nullptr)) tex->dye_version = now, tex->upload_value = rec_value, tex->upload_seg = tl_seg;
+            return tex;
+        }
+    }
+    return texture_touch(tex, true);
 }
 
 // ---- ((Triforce, 12-05) depth and stencil images' layouts (depth_layouts.h, docs/depth-layouts.md) ----
@@ -6389,6 +6488,10 @@ VkImageView texture_view(Texture* tex, const nvn_tex* t, const nvn_view* v, VkIm
     if (!tex) return VK_NULL_HANDLE;
     const int nf = view_nvn_format(t, v);
     VkFormat f = view_format_of(tex->format, tex->astc, nf);
+    if (tex->dec_bc)   // ((Triforce) a dyed character's BC texture, its image RGBA8 texels (char_dye.h): viewed as such, its sRGB the view's
+        f = f == VK_FORMAT_BC1_RGB_SRGB_BLOCK || f == VK_FORMAT_BC1_RGBA_SRGB_BLOCK || f == VK_FORMAT_BC3_SRGB_BLOCK ||
+                    f == VK_FORMAT_BC7_SRGB_BLOCK
+                ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     const bool depth = is_depth_format(tex->format);
     if (tex->bc) {
         if (use != ViewUse::Sample) return VK_NULL_HANDLE;
@@ -6508,6 +6611,7 @@ VkImageView texture_view(Texture* tex, const nvn_tex* t, const nvn_view* v, VkIm
         if (format_out) *format_out = f;
         return twin3d_view(tex, f, level0, nlevels, (uint32_t)twin_layer, cm);
     }
+    if (use == ViewUse::Sample && tex->dye_part) view_asked = {f, type, level0, nlevels, layer0, cm};   // ((Triforce) the Rainbow colours: texture_dye_live)
     // ((Triforce, 11-24) Evil HD's texture pack: a flat colour texture it has an upscale of, from that one's image)
     if (use == ViewUse::Sample && type == VK_IMAGE_VIEW_TYPE_2D && nlayers == 1 && evil_hd_now())
         if (const VkImageView hv = pack_view(tex, f, level0, nlevels, cm, format_out)) return hv;
