@@ -103,6 +103,7 @@ static bool keyboard_toggle(int mode, int key, bool queued, bool has_focus = tru
     down_key = queued ? 0 : key;
     queued_key = queued ? key : 0;
     // KEY_POLL
+    (void)key_queued;   // (read further down the tick, past what is cut)
     CHECK(!queued_key);   // Disabled keys still have to be consumed from the host queue.
     const bool toggle = press[0] || press[6];
     CHECK(pad_last != toggle);
@@ -177,7 +178,7 @@ def main():
     # ((Triforce, 12-06) every page's row the one way, kSubPages: the Motion row's too)
     need(tick, r"press\[7\] && page_of_row\(r\) >= 0\) \{", "Motion does not open on confirm")
     need(tick, r"press\[7\] && !r\.value && can_bind\(\)\) page = 1", "Controls does not open on confirm")
-    need(tick, r"press\[5\] && is_sub_page\(cur_tab\)\) cur_tab = strip_tab\(cur_tab\)", "back does not leave the Motion page")
+    need(tick, r"press\[5\] && is_sub_page\(cur_tab\)\) cur_tab = parent_tab\(cur_tab\)", "back does not leave the Motion page")
     # (a click on a link row is confirm)
     need(tick, r"else if \(!d\.value\) press\[7\] = true;", "a click on a page row does not open it")
     # (the debug tools, rows of the Debug tab: confirm on Teleport opens its list, on Inventory the editor; the list pages go

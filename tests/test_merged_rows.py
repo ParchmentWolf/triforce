@@ -232,13 +232,18 @@ int main() {
 
 LOAD = r"""
 #define NOMINMAX
+#define _Static_assert static_assert   /* (vk_api.h's, in C++) */
+#include <array>
+#include <atomic>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <set>
 #include <string>
+#include <vector>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -251,6 +256,14 @@ LOAD = r"""
 #include "@VK@/output_sizes.h"
 #include "@VK@/replay_threads.h"
 #include "@VK@/ini_merge.h"
+#include "@VK@/../../host/oot_targets.h"
+#include "@VK@/n64_rules.h"
+#include "@VK@/fps_levels.h"
+#include "@VK@/rt_preset.h"
+#include "@VK@/evil_hd.h"
+#include "@VK@/menu_restart.h"
+#include "@VK@/achievement_rows.h"
+#include "@VK@/save_file_rows.h"
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); return 1; } } while (0)
 namespace mkwvk {
 @OPTIONS@
@@ -262,6 +275,20 @@ namespace mr7 = merged_rows;
 @OUT@
 @STUBS@
 constexpr int kMaxMics = 16;
+/* (the pages' names, and the values rows of other files' have: none of them is the options file's) */
+@NAMES@
+namespace i18n { constexpr int lang_count() { return 14; } }
+namespace reshade { constexpr int last_builtin_preset = 16; }
+namespace reshade_menu {
+int user_pick;
+const char* tx_preset(int) { return nullptr; }
+const char* tx_user(int) { return nullptr; }
+const char* hn_preset(int, int) { return nullptr; }
+}
+constexpr const char *kReshadeCompare = "", *kReshadeRescan = "";
+namespace sim_turf_settings { int global; std::array<int, 4> multipliers, values; }
+int output_pick, dlss5_preset_ui, df_one_none[6];
+bool dlss5_unsaved(const int* value) { return value == &dlss5_preset_ui; }
 constexpr char kModCheatHelp[] = "";
 struct { char names[96][8]; } mod_cheats;
 @MOD_ROWS@
@@ -279,6 +306,29 @@ std::string mic_key(const char* name) { return name; }
 void refresh_mics() {}
 void mic_tell_host() {}
 int rumble_step(int v) { return (std::min(std::max(v, 0), 300) + 12) / 25 * 25; }
+/* (the devices named in the file: none here, so each is the automatic one; the pages with files of their own; the host: none) */
+std::map<std::string, int> vr_flat;
+std::string fs_screen_want, output_want, output_saved_name;
+std::vector<std::string> fs_screen_labels;
+std::string fs_key(const std::string& name) { return name; }
+std::string output_id_key(const char* id) { return id; }
+void refresh_outputs() {}
+bool can_outputs() { return false; }
+struct { void (*audio_output_select)(const char*); } host_none, *host = &host_none;
+void dlss5_custom_read(const char*) {}
+void vr_settings_sync(bool) {}
+void sens_watch(const char*) {}
+@RT_SET@
+/* (what runs, for the rows that take a restart: the start as it is, no frame generation from NVIDIA) */
+namespace mr = menu_restart;
+mr::State restart_state;
+int restart_slot_of(const Row&) { return -1; }
+std::atomic<int> res_held{0};
+namespace rt { bool scene_capable_unasked() { return false; } }
+namespace fsr4fg { bool offered_known() { return false; } }
+bool fg_dlss_offered = false;
+int fg_dlss_max = 1;
+@FG_RUN@
 int hdr_at_start, renodx_at_start, upscale_pre_at_start, tex_detail_at_start, tex_bc1_at_start, replay_threads_at_start;
 bool has_options = false;
 void load() {
@@ -440,7 +490,17 @@ def load_fixture():
     table = menu[menu.index("Row rows[] = {"):]
     table = table[:table.index("\n};\n") + 4]
     # (the rows' words and lines: stand-ins, this is about what is saved)
-    names = sorted(set(re.findall(r"\b((?:tx|hn)_[a-z0-9_]+)\b", table)))
+    names = sorted(set(re.findall(r"(?<!::)\b((?:tx|hn|sim_turf_text)_[a-z0-9_]+)\b", table)))
+    rows_text = re.sub(r'"(?:[^"\\]|\\.)*"|//[^\n]*', "", table)
+    pages = []   # (the constants the table names that stand before it: a page's row, a count)
+    for name in sorted(set(re.findall(r"(?<!::)\bk[A-Z0-9]\w*", rows_text))):
+        at = re.search(r"^constexpr (?:char|const char\*|int) %s(?:\[\])? = [^;]*;" % name, menu, re.M)
+        if at and at.start() < menu.index("struct Merged {"):
+            pages.append(at.group(0))
+    pages = [p for p in pages if "kMaxMics" not in p and "kLastOutput" not in p]
+    speeds = re.search(r"^constexpr int link_speeds\[\] = [^;]*;", menu, re.M)
+    if speeds:
+        pages.insert(0, speeds.group(0))
     stubs = "\n".join("const char* %s(int%s) { return nullptr; }" % (n, ", int" if n.startswith("hn_") else "") for n in names)
     mod_rows = menu[menu.index("#define MOD_CHEAT_ROW(i)"):menu.index("static_assert(mod_cheat_rows::kSlots")]
     merged = menu[menu.index("struct Merged {"):menu.index("Row rows[] = {")]
@@ -456,7 +516,8 @@ def load_fixture():
     for mark, text in (("@OPTIONS@", re.search(r"struct Options \{.*?\n\};", header, re.S).group(0)),
                        ("@TABS@", re.search(r"enum MenuTab \{.*?\};", menu, re.S).group(0)),
                        ("@ROW@", re.search(r"struct Row \{.*?\n\};", menu, re.S).group(0)),
-                       ("@OUT@", out), ("@STUBS@", stubs), ("@MOD_ROWS@", mod_rows), ("@MERGED@", merged), ("@TABLE@", table),
+                       ("@OUT@", out), ("@STUBS@", stubs), ("@NAMES@", "\n".join(pages)), ("@RT_SET@", definition(menu, "void rt_row_set")),
+                       ("@FG_RUN@", definition(menu, "void framegen_runtime")), ("@MOD_ROWS@", mod_rows), ("@MERGED@", merged), ("@TABLE@", table),
                        ("@INI_KEY@", definition(menu, "const char* ini_key")), ("@INI_ROW@", definition(menu, "bool ini_row")),
                        ("@LOAD@", reading), ("@SYNC@", sync), ("@RESTART@", definition(menu, "int restart_value_of"))):
         fixture = fixture.replace(mark, text)
