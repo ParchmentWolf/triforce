@@ -9,6 +9,10 @@ over the lender's, the turns as they are (the two skeletons' bones point the sam
 borrower's AnimationParam: of clips with one name the last project's plays, so his own are never replaced. The events (an arrow let
 go, a footstep) are the lender's file under the lent project's name.
 
+Playable Linkle's mod brings young Link's pack with clips of its own names, fitted from his skeleton to hers. For her the lent projects
+are fitted so too: LINKLE's AnimationParam, hers with them first, is made here from the names alone, and host/mods.c puts it into
+her pack while her mod is on (linkle_packs_make).
+
 Output: <out>/timeless/romfs. host/mods.c gives the game Link's pack here only while the row is on (timeless_romfs), each time it
 loads one: with it off the game loads what the console does."""
 import argparse
@@ -32,6 +36,16 @@ KEPT = re.compile(r"Horse|Ocarina|^Evt_|^Demo_|^Dm_|^Door|^Stair_|^Wait_Service|
 # menu's figure has it so too: gpu/vk/link_preview.cpp)
 UPENDED = {"Child": ("LSword", "Weapon_L", -0.1)}
 ROOT_STEP = {"Child": 0.83, "Adult": 1.2}   # (the borrower's own run over the lender's, a frame: Move_Run)
+
+
+LINKLE = "Component/AnimationParam/Player_Linkle_Child.engine__component__AnimationParam.bgyml"
+LINKLE_CLIPS = ("Demo", "01", "02", "03", "04", "Cba")
+
+
+def linkle_param(projects, version):
+    """young Linkle's AnimationParam: the lent projects, then her own, each fitted to her from its skeleton file"""
+    names = projects + ["Linkl__Child_%s_Animation" % c for c in LINKLE_CLIPS]
+    return a.byml_write({"AnimationResources": [{"IsRetarget": (0xD0, 1), "ModelProjectName": n, "RetargetModel": "Skeleton"} for n in names]}, version)
 
 
 def rest_lengths(rom, age):
@@ -149,8 +163,11 @@ def main():
         grown[param] = growth
         files[rel], more = hold(rom.read("Pack/Actor/Player_%s.pack.zs" % lender, b"pack.zsdic"), pack_bytes, lender, borrower)
         grown.update(more)
+        if borrower == "Child":
+            files[LINKLE + ".zs"] = linkle_param(projects, a.byml_read(pack_file(pack_bytes, param))[1])
         print("lend_anims: %s: %d of the %s's clips" % (borrower, told, lender.lower()), flush=True)
     sizes = {(rel[:-3] if rel.endswith(".zs") else rel): a.room(len(data)) for rel, data in files.items()}
+    sizes[LINKLE] = 32 << 10   # (read from her pack into a heap of its own: not a file's room)
     name, table = a.size_table_base(args.out, args.romfs, under)
     files["System/Resource/" + name] = a.restbl_raise(table, sizes, grown)
 

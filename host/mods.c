@@ -418,20 +418,24 @@ static void timeless_scan(void) {
     snprintf(sys, sizeof sys, "%s\\System", root);
     index_romfs(sys, "system", 0);
 }
+static char linkle_packs[2][MAX_PATH];   /* (linkle_packs_make: the adult's, the child's) */
 static int timeless_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
     int rx_option(int id, int otherwise);
     int hos_ini_option(const char *name, int otherwise);
     if (!timeless_root[0]) return 0;
+    if (e && strstr(key, ".skeleton.")) return 0;   /* (Linkle's, under a lent project's name: linkle_packs_make) */
     if (!strncmp(key, "model/triforce_lent_", 20) || !strncmp(key, "animationevent/animation/triforce_lent_", 39)) {
         snprintf(out, cap, "%s\\%s", timeless_root, rel);
         return 1;
     }
     const int child = !strcmp(key, "pack/actor/player_child.pack.zs");
     if (!child && strcmp(key, "pack/actor/player_adult.pack.zs")) return 0;
-    if (e && !strstr(e->host, "add_anims")) return 0;   /* (a mod's own Link) */
+    const int hers = e && linkle_packs[child][0];
+    if (e && !hers && !strstr(e->host, "add_anims")) return 0;   /* (a mod's own Link) */
     const int on = rx_option(HOS_OPT_TIMELESS, hos_ini_option("timeless_equipment", 0)) > 0;
     hos_log("mods: Link's pack (%s) loaded %s the lent animations", child ? "child" : "adult", on ? "with" : "without");
     if (!on) return 0;
+    if (hers) return snprintf(out, cap, "%s", linkle_packs[child]), 1;
     snprintf(out, cap, "%s\\Pack\\Actor\\Player_%s.pack.zs", timeless_root, child ? "Child" : "Adult");
     return 1;
 }
@@ -463,6 +467,122 @@ static uint8_t *unzs_file(const char *path, size_t *n) {
     *n = d ? (size_t)size : 0;
     return d;
 }
+/* b as a zstd frame of raw blocks (host/prompts.c) in the file path: the file's size, 0 not written */
+static size_t zs_raw_write(const char *path, const uint8_t *b, size_t n) {
+    uint8_t *out = (uint8_t *)malloc(12 + 3 * (n / (128u << 10) + 1) + n);
+    if (!out || !n) return free(out), 0;
+    size_t o = 0, at = 0;
+    out[o++] = 0x28, out[o++] = 0xb5, out[o++] = 0x2f, out[o++] = 0xfd, out[o++] = 0xa0;
+    for (int k = 0; k < 4; k++) out[o++] = (uint8_t)(n >> (8 * k));
+    while (at < n) {
+        const size_t part = n - at > (128u << 10) ? (128u << 10) : n - at;
+        const uint32_t bh = (uint32_t)(at + part >= n) | (uint32_t)(part << 3);
+        out[o++] = (uint8_t)bh, out[o++] = (uint8_t)(bh >> 8), out[o++] = (uint8_t)(bh >> 16);
+        memcpy(out + o, b + at, part), o += part, at += part;
+    }
+    HANDLE f = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD put_n = 0;
+    const int ok = f != INVALID_HANDLE_VALUE && WriteFile(f, out, (DWORD)o, &put_n, NULL) && put_n == o;
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+    free(out);
+    return ok ? o : 0;
+}
+
+/* ((Triforce) Playable Linkle with Timeless Equipment: her mod brings Link's packs, so the ones with the lent animations and items
+   (timeless_romfs) are not given. Hers are made here from both at each start: her pack, its AnimationParam and what Link keeps ready
+   to draw and throws as timeless/ has them (the mod has the game's own), young Linkle's AnimationParam the one lend_anims.py made
+   for her. Each lent project of hers is fitted from young Link's skeleton, the file her mod has for its own */
+typedef struct { const uint8_t *b; size_t n; uint32_t data, files; const uint8_t *nodes, *names; } Sarc;
+static int sarc_open(Sarc *s, const uint8_t *b, size_t n) {
+    uint16_t head, files;
+    memset(s, 0, sizeof *s);
+    if (!b || n < 64 || memcmp(b, "SARC", 4)) return 0;
+    memcpy(&head, b + 4, 2), memcpy(&s->data, b + 12, 4);
+    if ((size_t)head + 12 > n || s->data > n) return 0;
+    memcpy(&files, b + head + 6, 2);
+    if ((size_t)head + 12 + 16ull * files + 8 > s->data) return 0;
+    s->b = b, s->n = n, s->files = files, s->nodes = b + head + 12, s->names = s->nodes + 16ull * files + 8;
+    return 1;
+}
+static const char *sarc_at(const Sarc *s, uint32_t i, const uint8_t **d, uint32_t *n) {   /* (a file's name; its bytes) */
+    uint32_t node[4];
+    memcpy(node, s->nodes + 16ull * i, 16);
+    const uint8_t *name = s->names + (node[1] & 0xffffff) * 4ull;
+    if (name >= s->b + s->data || !memchr(name, 0, (size_t)(s->b + s->data - name)) || node[2] > node[3] || node[3] > s->n - s->data) return NULL;
+    *d = s->b + s->data + node[2], *n = node[3] - node[2];
+    return (const char *)name;
+}
+static void linkle_packs_make(void) {
+    int hos_oot_cosmetics_linkle(void);   /* (oot_cosmetics.c: her mod is on) */
+    char game[MAX_PATH], path[MAX_PATH + 160];
+    hos_game_path_a(game, sizeof game);
+    char *slash = (char *)last_sep(game);
+    if (!slash || !timeless_root[0] || !hos_oot_cosmetics_linkle()) return;
+    slash[1] = 0;
+    for (int child = 0; child < 2; child++) {
+        static const char *const taken[2][3] = {{"Component/AnimationParam/Player.engine__component__AnimationParam.bgyml",
+                                                 "Component/ActorHolderParam/Player_Adult.game__component__ActorHolderParam.bgyml",
+                                                 "Component/ShooterParam/Player.game__component__ShooterParam.bgyml"},
+                                                {"Component/AnimationParam/Player_Linkle_Child.engine__component__AnimationParam.bgyml",
+                                                 "Component/ActorHolderParam/Player_Child.game__component__ActorHolderParam.bgyml",
+                                                 "Component/ShooterParam/Player_Child.game__component__ShooterParam.bgyml"}};
+        const char *const who = child ? "Child" : "Adult";
+        const Entry *e = find(child ? "pack/actor/player_child.pack.zs" : "pack/actor/player_adult.pack.zs");
+        if (!e || strstr(e->host, "add_anims")) continue;
+        size_t hn = 0, tn = 0, pn = 0;
+        uint8_t *hb = unzs_file(e->host, &hn), *tb, *pb = NULL;
+        snprintf(path, sizeof path, "%s\\Pack\\Actor\\Player_%s.pack.zs", timeless_root, who);
+        tb = unzs_file(path, &tn);
+        if (child) snprintf(path, sizeof path, "%s\\%s.zs", timeless_root, taken[1][0]), pb = unzs_file(path, &pn);
+        Sarc h, t;
+        const uint8_t *put_b[3] = {pb};
+        uint32_t put_n[3] = {(uint32_t)pn};
+        int got = pb != NULL, set = 0;
+        if (sarc_open(&h, hb, hn) && sarc_open(&t, tb, tn))
+            for (uint32_t i = 0; i < t.files; i++) {
+                const uint8_t *d;
+                uint32_t n;
+                const char *name = sarc_at(&t, i, &d, &n);
+                for (int k = child; name && k < 3; k++) if (!strcmp(name, taken[child][k])) put_b[k] = d, put_n[k] = n, got++;
+            }
+        uint8_t *out = got == 3 ? (uint8_t *)calloc(1, hn + put_n[0] + put_n[1] + put_n[2] + 16ull * h.files + 16) : NULL;
+        size_t o = h.data;
+        if (out) {
+            memcpy(out, hb, h.data);
+            for (uint32_t i = 0; i < h.files; i++) {   /* (each file again, 8 to 16 bytes apart as the game's packs have them) */
+                const uint8_t *d;
+                uint32_t n;
+                const char *name = sarc_at(&h, i, &d, &n);
+                if (!name) { set = -1; break; }
+                for (int k = 0; k < 3; k++) if (!strcmp(name, taken[child][k])) d = put_b[k], n = put_n[k], set++;
+                o = (o + 15) & ~(size_t)15;
+                const uint32_t span[2] = {(uint32_t)(o - h.data), (uint32_t)(o - h.data) + n};
+                memcpy(out + (h.nodes - hb) + 16ull * i + 8, span, 8), memcpy(out + o, d, n), o += n;
+            }
+            const uint32_t whole = (uint32_t)o;
+            memcpy(out + 8, &whole, 4);
+        }
+        if (set == 3) {
+            snprintf(path, sizeof path, "%smods_sizes", game), CreateDirectoryA(path, NULL);
+            snprintf(path, sizeof path, "%smods_sizes\\Linkle_%s.pack.zs", game, who);
+            if (zs_raw_write(path, out, o)) snprintf(linkle_packs[child], sizeof linkle_packs[child], "%.*s", (int)sizeof linkle_packs[child] - 1, path);
+        }
+        hos_log("mods: Linkle's pack (%s) %s the lent animations and items", child ? "child" : "adult", linkle_packs[child][0] ? "made with" : "is not one this knows: without");
+        free(out), free(pb), free(tb), free(hb);
+    }
+    const Entry *sk = find("model/linkl__child_01_animation.skeleton.bfres.zs");
+    if (!sk || !linkle_packs[1][0]) { linkle_packs[1][0] = 0; return; }
+    char host[MAX_PATH];
+    const uint64_t size = sk->size;
+    snprintf(host, sizeof host, "%s", sk->host);   /* (put may move the table) */
+    static const char *const parts[] = {"01", "02", "02_h", "03", "04", "cba"};
+    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
+        char key[80];
+        snprintf(key, sizeof key, "model/triforce_lent_adult_%s.skeleton.bfres.zs", parts[i]);
+        put(key, host, size, 0);
+    }
+}
+
 static void merge_size_tables(void) {
     char game[MAX_PATH];
     hos_game_path_a(game, sizeof game);
@@ -514,42 +634,24 @@ static void merge_size_tables(void) {
         qsort(rows, nrows, sizeof *rows, size_row_cmp);
         size_t kept = 0;
         for (size_t i = 0; i < nrows; i++) if (!kept || rows[kept - 1].crc != rows[i].crc) rows[kept++] = rows[i];
-        const size_t body = 22 + 8 * kept + (size_t)(strsz + 4) * nnames, blocks = (body + (128u << 10) - 1) / (128u << 10);
-        uint8_t *out = used ? (uint8_t *)malloc(9 + 3 * blocks + body) : NULL;
-        if (out) {   /* (a zstd frame of raw blocks: host/prompts.c) */
-            uint8_t *d = out + 9 + 3 * blocks;   /* (the table first, then moved into its blocks) */
-            uint32_t h[4] = {ver, strsz, (uint32_t)kept, (uint32_t)nnames};
+        const size_t body = 22 + 8 * kept + (size_t)(strsz + 4) * nnames;
+        uint8_t *d = used ? (uint8_t *)malloc(body) : NULL;
+        if (d) {
+            const uint32_t h[4] = {ver, strsz, (uint32_t)kept, (uint32_t)nnames};
             memcpy(d, "RESTBL", 6), memcpy(d + 6, h, sizeof h), memcpy(d + 22, rows, 8 * kept);
             if (nnames) memcpy(d + 22 + 8 * kept, names, (size_t)(strsz + 4) * nnames);
-            uint8_t *tmp = (uint8_t *)malloc(body);
-            if (tmp) {
-                memcpy(tmp, d, body);
-                size_t o = 0, at = 0;
-                out[o++] = 0x28, out[o++] = 0xb5, out[o++] = 0x2f, out[o++] = 0xfd, out[o++] = 0xa0;
-                for (int k = 0; k < 4; k++) out[o++] = (uint8_t)(body >> (8 * k));
-                while (at < body) {
-                    const size_t part = body - at > (128u << 10) ? (128u << 10) : body - at;
-                    const uint32_t bh = (uint32_t)(at + part >= body) | (uint32_t)(part << 3);
-                    out[o++] = (uint8_t)bh, out[o++] = (uint8_t)(bh >> 8), out[o++] = (uint8_t)(bh >> 16);
-                    memcpy(out + o, tmp + at, part), o += part, at += part;
-                }
-                free(tmp);
-                char dir[MAX_PATH], path[MAX_PATH];
-                snprintf(dir, sizeof dir, "%smods_sizes", game);
-                CreateDirectoryA(dir, NULL);
-                snprintf(path, sizeof path, "%s\\%s", dir, name);
-                HANDLE f = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-                DWORD put_n = 0;
-                const int ok = f != INVALID_HANDLE_VALUE && WriteFile(f, out, (DWORD)o, &put_n, NULL) && put_n == o;
-                if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
-                if (ok) {
-                    put(key, path, o, 0);
-                    hos_log("mods: %d mod(s) carry a size table: the one served is made from %d tables, every entry at its largest (%zu entries)",
+            char dir[MAX_PATH], path[MAX_PATH];
+            snprintf(dir, sizeof dir, "%smods_sizes", game);
+            CreateDirectoryA(dir, NULL);
+            snprintf(path, sizeof path, "%s\\%s", dir, name);
+            const size_t o = zs_raw_write(path, d, body);
+            if (o) {
+                put(key, path, o, 0);
+                hos_log("mods: %d mod(s) carry a size table: the one served is made from %d tables, every entry at its largest (%zu entries)",
                             from_mods, used, kept);
-                }
             }
         }
-        free(out), free(rows), free(names);
+        free(d), free(rows), free(names);
         return;
     }
 }
@@ -565,6 +667,7 @@ void hos_mods_init(const char *image_path) {
     mods_scan();
     vr_text_scan();   /* ((Triforce VR) after the mods: over theirs */
     merge_size_tables();
+    linkle_packs_make();
     code_patches_gone();
     hos_mod_cheats_ready();   /* (mod_cheats.c: every mod's cheat file is read) */
 }
