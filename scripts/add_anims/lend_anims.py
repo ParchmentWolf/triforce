@@ -28,6 +28,9 @@ PARTS = ("01", "02", "02_H", "03", "04", "Cba")   # (02_H the adult's alone: the
 # (not lent: riding, songs, scenes, doors and stairs sized to one Link, and idling: nothing he wears or uses asks for them)
 KEPT = re.compile(r"Horse|Ocarina|^Evt_|^Demo_|^Dm_|^Door|^Stair_|^Wait_Service|^Fishing_|^Voice_|_Facial|^Pose_Ruto"
                   r"|Bow|Sling")   # (nor the bow's and the slingshot's: each age draws his own for the other's, host/radial_menu_game.c)
+# young Link holds the long sword as the N64's did a grown man's: upside down, turned over between his two hands on its handle (the N64
+# menu's figure has it so too: gpu/vk/link_preview.cpp)
+UPENDED = {"Child": ("LSword", "Weapon_L", -0.1)}
 ROOT_STEP = {"Child": 0.83, "Adult": 1.2}   # (the borrower's own run over the lender's, a frame: Move_Run)
 
 
@@ -111,7 +114,7 @@ def lend(rom, romfs, lender, borrower):
         if not clips:
             continue
         project = "Triforce_Lent_%s_%s" % (lender, p)
-        files["Model/%s.anim.bfres.zs" % project] = a.build_bfres(project, clips, scale)
+        files["Model/%s.anim.bfres.zs" % project] = a.build_bfres(project, clips, scale, {c[0]: UPENDED[borrower][1:] for c in clips if borrower in UPENDED and UPENDED[borrower][0] in c[0]})
         files["AnimationEvent/Animation/%s.anim.baev.zs" % project] = rom.read(
             "AnimationEvent/Animation/Player_%s_%s_Animation.anim.baev.zs" % (lender, p))
         projects.append(project)

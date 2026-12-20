@@ -9,6 +9,7 @@ import argparse
 import bisect
 import glob
 import json
+import math
 import os
 import shutil
 import struct
@@ -114,9 +115,10 @@ def base_layout(flags):
     return out, at
 
 
-def build_bfres(name, clips, lengths=None):
+def build_bfres(name, clips, lengths=None, upended=None):
     """one BFRES 10.4 holding clips [(clip name, Bfres, FSKA offset, hold)] (the layout of the game's own small archives);
-    lengths: {bone: what its places are multiplied by} (lend_anims.py)"""
+    lengths: {bone: what its places are multiplied by}; upended: {clip: (bone, along)}, what the bone holds turned end for end about the
+    point that far up its length (both lend_anims.py)"""
     w = Writer()
     w.put(bytes(0xF0))
     w.b[0:16] = b"FRES    " + struct.pack("<IHBB", 0x000A0400, 0xFEFF, 3, 0)
@@ -157,6 +159,18 @@ def build_bfres(name, clips, lengths=None):
             if longer != 1.0 and "translate" in layout:
                 at3 = layout["translate"][0]
                 struct.pack_into("<3f", base, at3, *(v * longer for v in struct.unpack_from("<3f", base, at3)))
+            over, shift = upended is not None and upended.get(clip, ("",))[0] == bone, (0.0, 0.0, 0.0)
+            if over:   # (half a turn about its own x, the first of its turns; its place moved so the point stays)
+                if "rotate" not in layout or "translate" not in layout:
+                    fail("%s %s: no base turn and place to upend" % (clip, bone))
+                at_r, at_t = layout["rotate"][0], layout["translate"][0]
+                x, y, z = struct.unpack_from("<3f", base, at_r)
+                far = 2 * upended[clip][1]
+                shift = tuple(far * v for v in (math.cos(z) * math.sin(y) * math.cos(x) + math.sin(z) * math.sin(x),
+                                                math.sin(z) * math.sin(y) * math.cos(x) - math.cos(z) * math.sin(x), math.cos(y) * math.cos(x)))
+                struct.pack_into("<f", base, at_r, x + math.pi)
+                struct.pack_into("<3f", base, at_t, *(v + s for v, s in zip(struct.unpack_from("<3f", base, at_t), shift)))
+                bflags &= ~(ROTATE_ZERO | TRANSLATE_ZERO)
             pose = hold.get(bone)
             if pose is not None:
                 held.add(bone)
@@ -187,6 +201,10 @@ def build_bfres(name, clips, lengths=None):
                 if struct.unpack_from("<I", w.b, curves + 0x30 * c + 0x14)[0] in (0x10, 0x14, 0x18):
                     at3 = curves + 0x30 * c + 0x20
                     struct.pack_into("<3f", w.b, at3, *(v * longer for v in struct.unpack_from("<3f", w.b, at3)))
+            for c in range(ncurves if over else 0):
+                moves, = struct.unpack_from("<I", w.b, curves + 0x30 * c + 0x14)
+                more = shift[(moves - 0x10) // 4] if moves in (0x10, 0x14, 0x18) else math.pi if moves == 0x20 else 0.0
+                struct.pack_into("<f", w.b, curves + 0x30 * c + 0x28, struct.unpack_from("<f", w.b, curves + 0x30 * c + 0x28)[0] + more)   # (+0x24 its scale, +0x28 its offset)
             for c in range(ncurves):
                 for o in (0, 8):
                     a = src.q(sc + 0x30 * c + o)
