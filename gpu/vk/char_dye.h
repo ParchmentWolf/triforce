@@ -72,7 +72,7 @@ inline uint8_t to_srgb(float x) {   // (a table: a texture's every texel goes th
 }
 
 /// the host's bytes for a tint (host/netplay_chars.c tint_say): u8 parts, each r g b, u16 hues x 10, u8 saturation and values x 250,
-/// u8 areas, each four u16 x 10000; areas 0x80: none, a Rainbow's speed after it (u8); 0x40: none, the part stays as it is
+/// u8 areas, each four u16 x 10000; with 0x80 a Rainbow's speed (u8) before them; with 0x40 the part stays as it is
 inline bool parse(const std::string& b, Entry& e) {
     size_t k = 1;
     auto u8 = [&](float d) { return k < b.size() ? (uint8_t)b[k++] / d : 0.0f; };
@@ -85,7 +85,7 @@ inline bool parse(const std::string& b, Entry& e) {
         for (int c = 0; c < 3; c++) p.lin[c] = to_lin((uint8_t)b[k++]);
         p.hue_lo = u16(10), p.hue_hi = u16(10), p.min_sat = u8(250), p.min_val = u8(250), p.max_val = u8(250);
         const int areas = (int)u8(1);
-        p.nrects = areas & 0xc0 ? 0 : std::min(4, areas), p.keep = areas & 0x40;
+        p.nrects = std::min(4, areas & 0x3f), p.keep = areas & 0x40;
         if (areas & 0x80) {
             p.speed = std::clamp((int)u8(1), 1, 100);
             const uint8_t* const c = (const uint8_t*)b.data() + at;
@@ -157,6 +157,10 @@ inline uint32_t id_of_bc7(const uint8_t b[16]) {
 
 /// BC1 (kind 1), BC3 (3) or BC7 (7) blocks, tw x th of them in rows, decoded into w x h RGBA8 texels
 inline void decode_bc(int kind, const uint8_t* blocks, uint32_t tw, uint32_t th, uint8_t* out, uint32_t w, uint32_t h) {
+    if (kind == 8) {   // (plain texels)
+        for (uint32_t y = 0; y < h; y++) std::memcpy(out + (size_t)y * w * 4, blocks + (size_t)y * tw * 4, (size_t)w * 4);
+        return;
+    }
     if (kind == 7) {
         for (uint32_t by = 0; by < th; by++)
             for (uint32_t bx = 0; bx < tw; bx++)

@@ -396,12 +396,22 @@ void items_thread() {
         const char* const ending = ".bntx.zs";
         for (const std::string& file : folder_files(reader.romfs + "UI/Tex/Icon", ending)) {
             const std::string name = file.substr(0, file.size() - strlen(ending));
-            game_tex::Bntx b;
             game_tex::Skin::Entry e;
             e.name = name;
-            if (!reader.read_packed(("UI/Tex/Icon/" + file).c_str(), bytes) || !b.parse(std::move(bytes))) continue;
-            const game_tex::Bntx::Entry* t = b.find(name.c_str());
-            if (!t || !b.decode(*t, e.img)) continue;
+            bool got = false;
+            for (const bool mods : {true, false}) {   // ((Triforce) a mod's icon, where one has it and this reads it; else the game's own)
+                char theirs[1024];
+                const std::string path = "UI/Tex/Icon/" + file;
+                if (mods && !(host && host->mod_file && host->mod_file(path.c_str(), theirs, sizeof theirs))) continue;
+                game_tex::Bntx b;
+                if (!(mods ? reader.read_mod(theirs, bytes) : reader.read_packed(path.c_str(), bytes)) || !b.parse(std::move(bytes))) continue;
+                const game_tex::Bntx::Entry* t = b.find(name.c_str());
+                if (t && b.decode(*t, e.img)) {
+                    got = true;
+                    break;
+                }
+            }
+            if (!got) continue;
             if (e.img.w >= 256) e.img = half_size(e.img);
             item_images.push_back(std::move(e));
         }

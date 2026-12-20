@@ -96,6 +96,7 @@
 #include "vk_n64.h"         // ((Triforce, N64 Classic, step 4) its TV in the window filter's place)
 #include "evil_hd.h"         // ((Triforce, 11-23) the Evil HD row: what it puts over the rows below it)
 #include "link_preview.h"   // ((Triforce) the Cosmetics page's Link)
+#include "link_parts.h"       // ((Triforce) young Linkle's tunics' colours)
 #include "char_dye.h"      // ((Triforce) characters' own colours: the host's dyes, option_set)
 #include "rt_preset.h"       // ((Triforce, 12-08) the Ray tracing row: its presets over the Ray tracing settings page's rows
 #include "rt_offered.h"      // (...and whether this GPU is offered them: row_shown)
@@ -9573,7 +9574,15 @@ void wheel_decode() {
     std::string open_file;
     mkwvk::game_tex::Bntx archive, big_archive;
     std::string big;
-    bool archive_ok = false, open_slow = false;
+    bool archive_ok = false, open_slow = false, theirs = false;
+    const auto read = [&](const std::string& file, bool mods) {
+        size_t n = 0;
+        uint8_t* bntx = game_asset_load(file.c_str(), &n, mods);
+        archive = mkwvk::game_tex::Bntx();
+        archive_ok = bntx && archive.parse(std::vector<unsigned char>(bntx, bntx + n));
+        free(bntx);
+        return archive_ok;
+    };
     const auto ms = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     double t_last = ms();
     for (;;) {
@@ -9591,14 +9600,11 @@ void wheel_decode() {
         if (todo->file != open_file) {
             const double t0 = ms();
             if (big.empty() && archive_ok && open_slow) big = open_file, std::swap(big_archive, archive);   // (a slow one kept aside meanwhile)
-            open_file = todo->file;
+            open_file = todo->file, theirs = false;
             if (open_file == big) std::swap(big_archive, archive), big.clear(), archive_ok = open_slow = true;
             else {
-                size_t n = 0;
-                uint8_t* bntx = game_asset_load(todo->file.c_str(), &n);
-                archive = mkwvk::game_tex::Bntx();
-                archive_ok = bntx && archive.parse(std::vector<unsigned char>(bntx, bntx + n));
-                free(bntx);
+                theirs = !strncmp(open_file.c_str(), "UI/Tex/", 7) && read(open_file, true);   // ((Triforce) an item's icon: a mod's, where one has it)
+                if (!theirs) read(open_file, false);
                 open_slow = ms() - t0 > 300;
             }
         }
@@ -9606,6 +9612,10 @@ void wheel_decode() {
         const mkwvk::game_tex::Bntx::Entry* e = archive_ok ? archive.find(todo->tex.c_str()) : nullptr;
         mkwvk::game_tex::Image im;
         bool got = e && archive.decode(*e, im);
+        if (!got && theirs) {   // (a mod's in a form this does not read: the game's own)
+            theirs = false, read(open_file, false);
+            e = archive_ok ? archive.find(todo->tex.c_str()) : nullptr, got = e && archive.decode(*e, im);
+        }
         while (got && (size_t)im.w * im.h > (size_t)2560 * 2048) {   // ((Triforce) the world map's 4608 x 3360: halved (a 2x2 box) till it is no larger
             mkwvk::game_tex::Image half;
             half.w = im.w / 2, half.h = im.h / 2, half.mask = im.mask, half.srgb = im.srgb;
@@ -12336,7 +12346,7 @@ enum { COS_FACE, COS_TUNIC, COS_HANDS, COS_FEET, COS_SWORDS, COS_SHIELDS, COS_TA
 constexpr const char* cos_tabs[COS_TABS] = {"Face", "Tunic", "Gauntlets", "Boots", "Swords", "Shields"};
 constexpr const char* cos_things[COS_TABS][3] = {{"Link", nullptr, nullptr}, {"Kokiri Tunic", "Goron Tunic", "Zora Tunic"}, {"Gloves", "Silver Gauntlets", "Golden Gauntlets"}, {"Kokiri Boots", "Iron Boots", "Hover Boots"},
                                                  {"Kokiri Sword", "Master Sword", "Biggoron's Sword"}, {"Deku Shield", "Hylian Shield", "Mirror Shield"}};
-constexpr CosPart cos_parts[] = {
+constexpr CosPart cos_links[] = {
     {"hair", "Hair", 0, {1, 1}, 0xe0b84a},
     {"eyes", "Eyes", 0, {1, 1}, 0x2f5075},
     {"navi", "Navi", 0, {1, 1}, 0xdff3ff},
@@ -12393,7 +12403,54 @@ constexpr CosPart cos_parts[] = {
     {"mirror_face", "Mirror", 5, {4, 4}, 0xb8c0f0},
     {"mirror_back", "Leather", 5, {4, 4}, 0x5a4434},
 };
-constexpr int kCosParts = sizeof cos_parts / sizeof cos_parts[0];
+// (Playable Linkle's: hers by her mod's textures, link_parts.h; the gear both have as it is above)
+constexpr CosPart cos_hers[] = {
+    {"hair", "Hair", 0, {1, 1}, 0xe0b84a},
+    {"eyes", "Eyes", 0, {1, 1}, 0x0e4459},
+    {"navi", "Liri", 0, {1, 1}, 0xd8e070},
+    {"kokiri", "Outfit", 1, {1, 0}, 0x4f7d2f},   // (the child's own clothes in every tunic, coloured for it: link_parts.h)
+    {"goron", "Outfit", 1, {2, 0}, LINKLE_CHILD_GORON},
+    {"zora", "Outfit", 1, {4, 0}, LINKLE_CHILD_ZORA},
+    {"kokiri", "Tunic and hood", 1, {0, 1}, 0x3f8a2c},
+    {"goron", "Tunic and hood", 1, {0, 2}, 0xb3262c},
+    {"zora", "Tunic and hood", 1, {0, 4}, 0x2a4fb0},
+    {"skirt", "Skirt", 1, {0, 7}, 0xc8641e},
+    {"kokiri_shirt", "Shirt and sleeves", 1, {0, 7}, 0xd8d1bd},
+    {"kokiri_belt", "Belts and straps", 1, {7, 7}, 0x5b3f26},
+    {"gloves", "Leather", 2, {6, 7}, 0x5b3f26},
+    {"shoes", "Shoes", 3, {1, 0}, 0x8a7a3a},
+    {"boots", "Leather", 3, {0, 7}, 0x5b3f26},
+    {"kokiri_blade", "Blade", 4, {1, 1}, 0xc8ccd0},
+    {"kokiri_sword", "Leaves", 4, {1, 1}, 0x3a7a50},
+    {"kokiri_hilt", "Hilt", 4, {1, 1}, 0x5a4028},
+    {"deku_shield", "Comb", 5, {1, 1}, 0xa03a30},
+    {"deku_wood", "Wood", 5, {1, 1}, 0x7a6040},
+    {"hylian_shield", "Face", 5, {2, 2}, 0x1f6a3c},
+    {"hylian_gold", "Laurels", 5, {2, 2}, 0xc08a4a},
+    {"hylian_bird", "Comb", 5, {2, 2}, 0xa03020},
+    {"hylian_trim", "Metal", 5, {2, 2}, 0xb8b6b0},
+    {"hylian_strap", "Leather", 5, {2, 2}, 0x5a4430},
+    {"mirror_shield", "Frame", 5, {4, 4}, 0x7a1c28},
+    {"mirror_face", "Mirror", 5, {4, 4}, 0xd8d8e0},
+    {"mirror_back", "Leather", 5, {4, 4}, 0x5a4434},
+};
+constexpr int kCosMost = 96;
+const std::vector<CosPart>& cos_list() {
+    static const std::vector<CosPart> list = [] {
+        std::vector<CosPart> out;
+        if (!host || !host->cosmetics || !host->cosmetics(HOS_COSMETICS_HERO, 0, nullptr, nullptr)) out.assign(std::begin(cos_links), std::end(cos_links));
+        else {
+            out.assign(std::begin(cos_hers), std::end(cos_hers));
+            for (const CosPart& p : cos_links)
+                for (const char* gear : {"gauntlet_", "silver_", "golden_", "goron_bracelet", "bracelet_", "iron_", "hover_", "master_", "biggoron_"})
+                    if (!strncmp(p.id, gear, strlen(gear))) out.push_back(p);
+        }
+        out.resize(std::min(out.size(), (size_t)kCosMost));
+        return out;
+    }();
+    return list;
+}
+bool cos_linkle() { return host && host->cosmetics && host->cosmetics(HOS_COSMETICS_HERO, 0, nullptr, nullptr) == 1; }
 int cos_age = 1, cos_at = 0, cos_bar = 0;   // (the age shown, the part chosen (its place in the age's), the bar: 0 hue, 1 saturation, 2 brightness)
 bool cos_edit = false, cos_changed = false;
 float cos_yaw = 0.35f, cos_yaw_to = 0.35f;   // (how far he is turned, and where a step of it ends)
@@ -12401,34 +12458,35 @@ float cos_zoom = 1, cos_zoom_to = 1;   // (how near he is, and on the way to: hi
 constexpr float kCosFace = 3.6f;       // (the Face tab's own)
 int64_t cos_turned = 0;    // (when he last moved: drawn plainer while he does)
 int cos_tab = 0, cos_item[COS_TABS] = {};   // (the tab, and on each the thing chosen: cos_things)
+bool cos_several() { return cos_tab != COS_FACE; }
 int cos_tunic() { return cos_item[COS_TUNIC]; }
 int cos_boots() { return cos_item[COS_FEET]; }
 constexpr int kCosChip = 1000;      // (to the mouse, from here: 0 the age's prompt, 10 on the tabs, 20 the thing before, 21 the next)
-unsigned cos_rgbs[3][kCosParts];   // (each age's colours, by the part's place; kCosOwn the game's own)
+unsigned cos_rgbs[3][kCosMost];   // (each age's colours, by the part's place; kCosOwn the game's own)
 constexpr unsigned kCosOwn = 0xffffffffu;
 ImTextureData* cos_tex = nullptr;   // (his newest picture)
 float cos_pic[4];          // (where it is, for the mouse)
 float cos_hsv[3];
 float cos_bars[5][4];      // (the bars as drawn, for the mouse: the colour's three, Rainbow's switch, its speed)
-int cos_runs[3][kCosParts];   // (each age's Rainbow speeds, 1 to 100; 0 the colour stays)
+int cos_runs[3][kCosMost];   // (each age's Rainbow speeds, 1 to 100; 0 the colour stays)
 int cos_speed = 35;        // (the chosen part's, or the last one's)
 int cos_drag = -1;
 int cos_ages(const CosPart& p) { return (p.gear[0] ? 1 : 0) | (p.gear[1] ? 2 : 0); }
 int cos_shown(int* out) {   // (the parts of what is chosen on the tab)
     int n = 0;
-    for (int i = 0; i < kCosParts; i++)
-        if (cos_parts[i].tab == cos_tab && (cos_parts[i].gear[cos_age - 1] >> cos_item[cos_tab] & 1)) out[n++] = i;
+    for (int i = 0; i < (int)cos_list().size(); i++)
+        if (cos_list()[i].tab == cos_tab && (cos_list()[i].gear[cos_age - 1] >> (cos_tab == COS_TUNIC ? cos_tunic() : cos_item[cos_tab]) & 1)) out[n++] = i;
     return n;
 }
 const CosPart& cos_chosen() {
-    int at[kCosParts];
+    int at[kCosMost];
     const int n = cos_shown(at);
     cos_at = std::clamp(cos_at, 0, n - 1);
-    return cos_parts[at[cos_at]];
+    return cos_list()[at[cos_at]];
 }
 int cos_index(const CosPart& p) {   // (one on two tabs, young Link's belts and boots, has one colour)
     int i = 0;
-    while (strcmp(cos_parts[i].id, p.id)) i++;
+    while (strcmp(cos_list()[i].id, p.id)) i++;
     return i;
 }
 bool cos_get(const CosPart& p, unsigned* rgb) {
@@ -12477,22 +12535,22 @@ void cos_keep() {
     if (!cos_changed || !host || !host->cosmetics) return;
     cos_changed = false;
     for (int age = 1; age <= 2; age++)
-        for (int i = 0; i < kCosParts; i++)
-            if (cos_index(cos_parts[i]) == i) {
+        for (int i = 0; i < (int)cos_list().size(); i++)
+            if (cos_index(cos_list()[i]) == i) {
                 unsigned* const rgb = &cos_rgbs[age][i];
-                host->cosmetics(HOS_COSMETICS_SET, age, cos_parts[i].id, *rgb == kCosOwn ? nullptr : rgb);   // (one that age has none of: not taken)
+                host->cosmetics(HOS_COSMETICS_SET, age, cos_list()[i].id, *rgb == kCosOwn ? nullptr : rgb);   // (one that age has none of: not taken)
                 unsigned speed = (unsigned)cos_runs[age][i];
-                host->cosmetics(HOS_COSMETICS_SET_RAINBOW, age, cos_parts[i].id, &speed);
+                host->cosmetics(HOS_COSMETICS_SET_RAINBOW, age, cos_list()[i].id, &speed);
             }
     host->cosmetics(HOS_COSMETICS_KEEP, 0, nullptr, nullptr);
 }
 void cos_load() {   // (the colours as the host has them)
     for (int a = 1; a <= 2; a++)
-        for (int i = 0; i < kCosParts; i++) {
+        for (int i = 0; i < (int)cos_list().size(); i++) {
             unsigned v = 0;
-            cos_rgbs[a][i] = host && host->cosmetics && host->cosmetics(HOS_COSMETICS_GET, a, cos_parts[i].id, &v) == 1 ? v : kCosOwn;
+            cos_rgbs[a][i] = host && host->cosmetics && host->cosmetics(HOS_COSMETICS_GET, a, cos_list()[i].id, &v) == 1 ? v : kCosOwn;
             unsigned speed = 0;
-            cos_runs[a][i] = host && host->cosmetics && host->cosmetics(HOS_COSMETICS_GET_RAINBOW, a, cos_parts[i].id, &speed) == 1 ? (int)speed : 0;
+            cos_runs[a][i] = host && host->cosmetics && host->cosmetics(HOS_COSMETICS_GET_RAINBOW, a, cos_list()[i].id, &speed) == 1 ? (int)speed : 0;
         }
 }
 void cos_open() {
@@ -12526,8 +12584,8 @@ ImTextureData* link_image(const link_preview::Ask& ask) {
     return cos_tex && cos_tex->Width > 0 && link_preview::state(ask) != link_preview::kMissing ? cos_tex : nullptr;
 }
 void cos_colors(link_preview::Ask& ask, int age) {
-    for (int i = 0; i < kCosParts; i++)
-        if (cos_index(cos_parts[i]) == i && cos_rgbs[age][i] != kCosOwn) ask.colors.push_back({cos_parts[i].id, cos_now(i, age)});
+    for (int i = 0; i < (int)cos_list().size(); i++)
+        if (cos_index(cos_list()[i]) == i && cos_rgbs[age][i] != kCosOwn) ask.colors.push_back({cos_list()[i].id, cos_now(i, age)});
 }
 constexpr int cos_looks[2][3] = {{link_preview::kChild, link_preview::kChildGoron, link_preview::kChildZora}, {link_preview::kAdult, link_preview::kGoron, link_preview::kZora}};
 /// The N64 menu's Equipment page's: Link of the age he is, in what he wears and holds (radial_menu_n64_figure), w x h pixels
@@ -12559,7 +12617,7 @@ void cos_picture(ui::Ctx& c, ImVec2 a, ImVec2 b) {
     if (pic) {   // (the one before stays until the new one is drawn)
         const float k = std::min((b.x - a.x) / pic->Width, (b.y - a.y) / pic->Height), w = pic->Width * k * 0.5f, h = pic->Height * k * 0.5f;
         c.d->AddImage(pic->GetTexRef(), ImVec2(x - w, y - h), ImVec2(x + w, y + h));
-    } else ui::text_mid_centre(c, c.f.body, 17 * c.s, x, y, ui::kSoft, st == link_preview::kMissing ? "Link's model could not be read." : "Loading Link...");
+    } else ui::text_mid_centre(c, c.f.body, 17 * c.s, x, y, ui::kSoft, st == link_preview::kMissing ? "The model could not be read." : "Loading...");
 }
 /// The box around what is chosen: bright where the buttons go now, dim where they come back to
 void cos_box(ui::Ctx& c, ImVec2 a, ImVec2 b, bool now) {
@@ -12594,7 +12652,7 @@ float cos_head(ui::Ctx& c, float x0, float x1, float y) {
         hits.add(a.x, a.y, b.x, b.y, menu_hit::kListLine, kCosChip + 10 + i);
     }
     y += high + 10 * s;
-    if (!cos_things[cos_tab][1]) return y;
+    if (!cos_several()) return y;
     const float ty = y + 20 * s, mid = (x0 + x1) * 0.5f, reach = 170 * s;
     cos_key(c, mid - reach, ty, ui::kIconL, "L", "Q"), cos_key(c, mid + reach, ty, ui::kIconR, "R", "E");
     ui::text_mid_centre(c, c.f.heading, 25 * s, mid, ty, ui::kGoldHi, cos_tab == COS_HANDS && cos_age == 1 && !cos_item[COS_HANDS] ? "Goron's Bracelet" : cos_things[cos_tab][cos_item[cos_tab]]);
@@ -12606,17 +12664,20 @@ float cos_head(ui::Ctx& c, float x0, float x1, float y) {
 void draw_cosmetics(ui::Ctx& c) {
     const float s = c.s;
     dim_page(c, ui::rgba(8, 5, 2, 245));
-    const float hh = title_banner(c, "Cosmetics", nullptr);
     // (the colours in the screen's left half, he, his gear and the bars in its right one, each in its half's middle)
-    const float half = c.w * 0.5f, wide = std::min(half - 44 * s, 620 * s), left = half * 0.5f - wide * 0.5f, right = half * 1.5f + wide * 0.5f;
+    const float half = c.w * 0.5f, wide = std::min(half - 44 * s, 620 * s), right = half * 1.5f + wide * 0.5f;
+    // (behind the colours the options' own column, under the title; they are a little narrower for it, so both its edges show)
+    const float listed = std::min(half - 88 * s, 600 * s), left = half * 0.5f - listed * 0.5f;
+    ui::column_bg(c, left - 46 * s, left + listed + 46 * s);
+    const float hh = title_banner(c, "Cosmetics", nullptr);
     const float top = hh + 16 * s, bar = ui::prompt_bar_top(c), bottom = bar - 14 * s;
-    int at[kCosParts];
+    int at[kCosMost];
     const int n = cos_shown(at);
     cos_at = std::clamp(cos_at, 0, n - 1);
-    const float first = cos_head(c, left, left + wide, top), gap = 6 * s, pitch = std::min(66 * s, (bottom - first) / n), swatch = 110 * s;
+    const float first = cos_head(c, left, left + listed, top), gap = 6 * s, pitch = std::min(66 * s, (bottom - first) / n), swatch = 110 * s;
     for (int i = 0; i < n; i++) {
-        const CosPart& p = cos_parts[at[i]];
-        const ImVec2 a(left, first + i * pitch), b(left + wide, a.y + pitch - gap);
+        const CosPart& p = cos_list()[at[i]];
+        const ImVec2 a(left, first + i * pitch), b(left + listed, a.y + pitch - gap);
         const float y = (a.y + b.y) * 0.5f, h = (b.y - a.y) * 0.32f;
         ui::plate(c, a, b, i == cos_at);
         ui::text_mid(c, c.f.body, std::min(24 * s, (b.y - a.y) * 0.5f), a.x + 22 * s, y, ui::kInk, p.name);
@@ -12671,7 +12732,7 @@ void draw_cosmetics(ui::Ctx& c) {
         if (on) cos_box(c, ImVec2(px0 - 10 * s, y0), ImVec2(px1 + 8 * s, y1), true);
     }
     // (Y, or R on the keys: the other age)
-    const ui::Prompt list[] = {{ui::kUpDown, "Move"}, c.pad ? ui::Prompt{ui::kKey, "Turn and zoom", "Right stick"} : ui::Prompt{ui::kLeftRight, "Turn"}, {ui::kApply, cos_age == 1 ? "Adult Link" : "Child Link"},
+    const ui::Prompt list[] = {{ui::kUpDown, "Move"}, c.pad ? ui::Prompt{ui::kKey, "Turn and zoom", "Right stick"} : ui::Prompt{ui::kLeftRight, "Turn"}, {ui::kApply, cos_linkle() ? cos_age == 1 ? "Adult Linkle" : "Child Linkle" : cos_age == 1 ? "Adult Link" : "Child Link"},
                                {ui::kConfirm, "Change"}, {ui::kClear, "Default"}, {ui::kBack, "Back"}};
     const ui::Prompt bars[] = {{ui::kUpDown, "Bar"}, {ui::kLeftRight, "Change"}, {ui::kClear, "Default"}, {ui::kConfirm, "Done"}, {ui::kBack, "Done"}};
     const char *const clear = c.clear_icon, *const clear_name = c.clear_name, *const apply = c.apply_icon, *const apply_name = c.apply_name, *const apply_key_was = c.key_apply;
@@ -12686,7 +12747,7 @@ struct CosGo { bool age = false; int tab = 0, item = 0; };   // (the other age; 
 /// The page's input, each tick: press as menu_tick has it (1 up, 2 down, 3 left, 4 right, 5 back, 7 confirm); clear: its Clear;
 /// stick, rise: the right stick's left and right, its up and down, -1 to 1
 void cos_tick(bool* press, CosGo go, float stick, float rise, bool clear, bool mouse, const MkwVkPointer& ptr, int mx, int my) {
-    int at[kCosParts];
+    int at[kCosMost];
     int n = cos_shown(at);
     static int64_t last = 0;
     const int64_t now = prof_now();
@@ -12742,15 +12803,15 @@ void cos_tick(bool* press, CosGo go, float stick, float rise, bool clear, bool m
     if (clear) {
         unsigned rgb;
         cos_set(true), cos_get(cos_chosen(), &rgb), cos_from(rgb), cos_keep();
-    } else if (go.age || go.tab || (go.item && cos_things[cos_tab][1])) {   // (the part chosen stays, where what is shown now has it too)
-        const CosPart& was = cos_parts[at[std::clamp(cos_at, 0, n - 1)]];
+    } else if (go.age || go.tab || (go.item && cos_several())) {   // (the part chosen stays, where what is shown now has it too)
+        const CosPart& was = cos_list()[at[std::clamp(cos_at, 0, n - 1)]];
         const bool end_on = cos_age == 1 && cos_tab == COS_SWORDS, face = cos_tab == COS_FACE;
         cos_edit = false, cos_keep();
         if (go.tab) cos_tab = (cos_tab + go.tab + COS_TABS) % COS_TABS;
         else if (go.age) cos_age = 3 - cos_age;
         else cos_item[cos_tab] = (cos_item[cos_tab] + go.item + 3) % 3;
         n = cos_shown(at), cos_at = 0;
-        for (int i = 0; i < n; i++) if (!strcmp(cos_parts[at[i]].id, was.id)) cos_at = i;
+        for (int i = 0; i < n; i++) if (!strcmp(cos_list()[at[i]].id, was.id)) cos_at = i;
         if (face != (cos_tab == COS_FACE)) cos_zoom_to = face ? 1 : kCosFace;
         if (end_on != (cos_age == 1 && cos_tab == COS_SWORDS)) cos_yaw_to = cos_yaw + std::remainder((end_on ? 0.35f : -0.9f) - cos_yaw, 6.2831853f);   // (young Link's sword points ahead: seen from his side)
     } else if (cos_edit) {

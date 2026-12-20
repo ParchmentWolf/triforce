@@ -3764,8 +3764,9 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
         const VkFormat f = x.format;
         const int kind = f >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && f <= VK_FORMAT_BC1_RGBA_SRGB_BLOCK ? 1
                        : f == VK_FORMAT_BC3_UNORM_BLOCK || f == VK_FORMAT_BC3_SRGB_BLOCK ? 3
-                       : f == VK_FORMAT_BC7_UNORM_BLOCK || f == VK_FORMAT_BC7_SRGB_BLOCK ? 7 : 0;
-        const LevelGeo g = kind ? level_geo(x, x.levels - 1) : LevelGeo{};
+                       : f == VK_FORMAT_BC7_UNORM_BLOCK || f == VK_FORMAT_BC7_SRGB_BLOCK ? 7
+                       : (f == VK_FORMAT_R8G8B8A8_UNORM || f == VK_FORMAT_R8G8B8A8_SRGB) && x.levels > 2 && !as_target ? 8 : 0;   // (8: plain texels, marked in the level before the last)
+        const LevelGeo g = kind ? level_geo(x, x.levels - (kind == 8 ? 2 : 1)) : LevelGeo{};
         std::vector<uint8_t> scratch;
         if (kind && g.offset + 16 <= x.guest_size)
             if (const uint8_t* b = guest_bytes(x.gpu + g.offset, 16, scratch))
@@ -3773,7 +3774,7 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
         dye_part_rule(x, key);
         if (x.dye_id) {
             const bool srgb = f == VK_FORMAT_BC1_RGB_SRGB_BLOCK || f == VK_FORMAT_BC1_RGBA_SRGB_BLOCK || f == VK_FORMAT_BC3_SRGB_BLOCK ||
-                              f == VK_FORMAT_BC7_SRGB_BLOCK;
+                              f == VK_FORMAT_BC7_SRGB_BLOCK || f == VK_FORMAT_R8G8B8A8_SRGB;
             x.dec_bc = (uint8_t)kind, x.format = srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
             logf("vk: texture %#llx %ux%u BC%d: a dyed character's, decoded and tinted %u", (unsigned long long)x.gpu, x.width, x.height,
                  kind, x.dye_id);
