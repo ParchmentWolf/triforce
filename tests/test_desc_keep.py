@@ -19,6 +19,7 @@ and stamp it was resolved from is the same.
    recording moves the recording's stamp.
 python -I -B tests/test_desc_keep.py --headers <Vulkan include folder> [--cxx g++] [--source <vk_draw.cpp>]
 """
+import re
 import argparse
 import subprocess
 import tempfile
@@ -81,6 +82,9 @@ def main():
     source = a.source.read_text(encoding="utf-8")
     check_build(source)
     keep = source[source.index("// ---- (Triforce) Per-binding descriptor reuse (desc_keep.h)"):source.index("void build_descriptors(")]
+    # ((Triforce) the dye's helpers stand among them (char_dye.h): left out here, a draw of no dyed character's
+    keep = re.sub(r"thread_local int dye_cur_slot = -1;.*?(?=VkSampler kept_texture\()",
+               "void dye_swap(uint32_t, VkImageViewType, VkImageView*, Texture**) {}\n", keep, flags=re.S)
     # ((Triforce) a depth comparison's texture is guarded where it is looked up, before it is kept: compare is in the kept key)
     kept = block(source, "VkSampler kept_texture(")
     need("if (compare) guard_depth_comparison(*view, *tex, last_view_format, handle);" in kept and

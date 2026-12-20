@@ -394,10 +394,10 @@ enum { HOS_OPT_BENCH_FRAMES = 434, HOS_OPT_BENCH_PREP_US, HOS_OPT_BENCH_GPU_US, 
    that takes a restart is refused), or -1 when one was no row's key (nothing set). A renderer without them answers 0:
    nothing taken. No new function: MKWVK_API_VERSION stays */
 enum { HOS_OPT_BENCH_SET_TEXT = 439, HOS_OPT_BENCH_SET_APPLY, HOS_OPT_BENCH_SET_STATE };
-/* ((Triforce) NetPlay's puppets' colours, option_set only, gpu/vk/np_tint.h: HOS_OPT_NP_TINT_BYTE the next byte of a tint (r, g, b),
-   HOS_OPT_NP_TINT_SAID the bytes so far are the tint of that id (a texture whose last level's first block marks it). 900 on: the
+/* ((Triforce) Characters' own colours, option_set only, gpu/vk/char_dye.h: HOS_OPT_DYE_BYTE the next byte of a tint (r, g, b),
+   HOS_OPT_DYE_SAID the bytes so far are the tint of that id (a texture whose last level's first block marks it). 900 on: the
    game's own options count up from below) */
-enum { HOS_OPT_NP_TINT_BYTE = 4121, HOS_OPT_NP_TINT_SAID };
+enum { HOS_OPT_DYE_BYTE = 4121, HOS_OPT_DYE_SAID };
 /* (Triforce) More rows of how the game plays (gpu/vk/vk_menu.cpp; 200 to 239 are theirs), each an option: what the row is
    set to, the game's own at its default. HOS_OPT_FOV: the System tab's Field of view row, percent of the game's own vertical
    angle in play, 50 to 150, 100 the game's own (host/oot_fov.c). HOS_OPT_TEXT_SIZE: its Text size row, 0 the game's own
@@ -659,7 +659,16 @@ typedef struct MkwVkHost {
        HOS_MAP_DUNGEON_ITEMS a dungeon's (its name in text) items, bit 0 its Map, 1 its Compass, 2 its Boss Key, bits 8 on its small
        keys, -1 not one */
     int (*map_query)(int op, char *text, int capacity);
+    /* ((Triforce) Link's colours, host/oot_cosmetics.c; which: 1 the child, 2 the adult): HOS_COSMETICS_LINK the age Link was last, 0 none
+       yet; GET a part's colour into rgb, 1, or 0 the game's own; SET it, rgb NULL the game's own; KEEP writes them to their file and
+       has the game's Link dyed */
+    int (*cosmetics)(int op, int which, const char *part, unsigned *rgb);
+    /* ((Triforce) the pictures of Link the menus draw, host/mods.c) a mod's own file for a RomFS path, its place in out: 1, 0 none has it */
+    int (*mod_file)(const char *rel, char *out, size_t cap);
 } MkwVkHost;
+enum { HOS_COSMETICS_LINK, HOS_COSMETICS_GET, HOS_COSMETICS_SET, HOS_COSMETICS_KEEP,
+       HOS_COSMETICS_GET_RAINBOW, HOS_COSMETICS_SET_RAINBOW,   /* (rgb: how fast the part's colour runs through the hues, 1 to 100; 0 not) */
+       HOS_COSMETICS_STICK };   /* (the controllers' right stick, -32768 to 32767: which 0 left and right, the page's Link turns by it; 1 up and down, he is brought nearer) */
 enum { HOS_MAP_WHERE, HOS_MAP_VISITED, HOS_MAP_DUNGEON_ITEMS,
        HOS_MAP_KEY,     /* (a chest of the dungeon Link is in opened, live (its placement's decimal id in text): 1, 0 not, -1 not known) */
        HOS_MAP_LINK,    /* (Link's place and facing into text, "x y z fx fz": 1, 0 not known) */

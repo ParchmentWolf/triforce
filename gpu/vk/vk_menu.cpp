@@ -76,7 +76,8 @@
 #include "perf_stats.h"       // (Triforce: the performance overlay's frame times)
 #include "perf_machine.h"     // (Triforce: and the machine's numbers, sampled on a thread of their own)
 #include "vk_renodx.h"    // (renodx_built: the RenoDX rows only in a build with its shaders)
-#include "np_tint.h"      // ((Triforce) NetPlay's puppets' colours: the host's tints, option_set)
+#include "link_preview.h"   // ((Triforce) the Cosmetics page's Link)
+#include "char_dye.h"      // ((Triforce) characters' own colours: the host's dyes, option_set)
 #include "vk_reflex.h"
 #include "vk_antilag.h"
 #include "upscaler_rows.h"
@@ -256,6 +257,8 @@ constexpr char kMechRow[] = "Mechanics";
 constexpr char k1998Row[] = "1998 Features";
 constexpr char kFastQRow[] = "FasterQuest";
 constexpr char kCheatsRow[] = "Cheats";
+constexpr char kCosRow[] = "Cosmetics";   // ((Triforce) it opens kCosPage: cos_open)
+constexpr int kCosPage = 12;   // (page: see kModsPage)
 constexpr char kDifficultyRow[] = "Difficulty";
 constexpr char kDfEnemyRow[] = "Lesser Enemies";
 constexpr char kDfMiniRow[] = "Mini-Bosses";
@@ -1800,6 +1803,9 @@ MENU_HINTS(hn_item_overlay, 0, "The game's default inventory bar, in the style o
 MENU_HINTS(hn_menu_1998, 0, "Start opens the game's own menu.",
            "Start opens a recreation of the N64's Start menu in place of the game's own (Select Item and Equipment), over the "
            "frozen game. Its items' look is kept on the D-Pad, the C Buttons and the Radial Menu.")
+MENU_HINTS(hn_animated_link, 0, "Link stands in the N64's own poses. B flips to the game's System page at once.",
+           "The game's own animated Link. The game's menu has to scroll to its Equipment page first, so he shows a moment later, "
+           "and so does the System page on B.")
 MENU_HINTS(hn_aim_view, 0, "NX2 style over-the-shoulder aiming.", "N64 style first person aiming.")
 MENU_HINTS(hn_ess_turn, 0, "The left stick's smallest push is walking, as in the game.",
            "N64 style: the left stick's smallest push turns Link in place, in steps, toward its way.")
@@ -3348,6 +3354,8 @@ Row rows[] = {
      "N64 Restoration Settings."},
     {TAB_GAMEPLAY, kCheatsRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_CHEATS page: kSubPages)
      "Make the game as easy as you like."},
+    {TAB_GAMEPLAY, kCosRow, nullptr, 0, 0, 0, nullptr,   // (cos_open)
+     "Change the colors of Link's clothes, hair and gear."},
     MENU_HEADING(TAB_MECH, "General"),
     {TAB_MECH, "Item Menu Overlay", &opts.radial_menus, 0, 1, 1, tx_item_overlay,   // ((Triforce) radial_menu.cpp
      "The quick inventory menu on L and R.", hn_item_overlay, false, true, -1, false, "item_menu_overlay"},
@@ -3433,6 +3441,8 @@ Row rows[] = {
     MENU_HEADING(TAB_1998, "1998 Features"),
     {TAB_1998, "N64 Menu", &opts.menu_1998, 0, 1, 1, tx_onoff,   // ((Triforce) radial_menu.cpp: the N64 menu on Start
      "Replaces the in-game menu with a recreation of the N64 Start menu.", hn_menu_1998, false, true, -1, false, "menu_1998"},
+    {TAB_1998, "Animated Link in Pause Menu", &opts.animated_link, 0, 1, 1, tx_onoff,   // ((Triforce) shown with the N64 Menu alone: row_shown)
+     "Which Link stands on the N64 Menu's Equipment page.", hn_animated_link, false, true, -1, false, "animated_link"},
     MENU_HEADING(TAB_1998, "Mechanics"),
     {TAB_1998, "Auto Ledge Jump", &opts.ledge_jump, 0, 1, 1, tx_onoff,   // ((Triforce) host/oot_ledge_jump.c)
      "Whether running off a ledge jumps.", hn_ledge_jump, false, true, -1, false, "ledge_jump"},
@@ -3822,6 +3832,7 @@ bool mods_in_cat(const mods::Mod& m, int cat) {
     }
 }
 float mods_desc_px = 0, mods_desc_x0 = 1e9f;
+float menu_hand_stick[2] = {};   // (a hand controller's right stick, left and right, up and down: for the Cosmetics page's Link)
 uint32_t menu_pad_raw = 0;   // (the pads' bits at this tick, host/nn_hid.c hos_pad_raw: the sticks' menu bits too)
 bool mods_follow = true;                   // (the cards follow the choice; the wheel lets go of it until the choice moves)
 int mods_btn = 0;                          // (a dialog's button chosen: 0 the upper one)
@@ -4615,6 +4626,7 @@ bool row_shown(int i) {
            ((rows[i].value != &opts.hdr_white && rows[i].value != &opts.hdr_peak) || opts.hdr != 0) &&
            ((rows[i].value != &opts.wide_hud && rows[i].value != &opts.wide_menus) || (output_picture_of(opts.output_res, opts.ultrawide).w > output_picture_of(opts.output_res, opts.ultrawide).h * (16.0 / 9.0) * 1.01)) &&
            (rows[i].value != &opts.sprint_mode || opts.sprint_button != 0) && (rows[i].value != &opts.shield_crouch || opts.shield_button != 0) &&
+           (rows[i].value != &opts.animated_link || opts.menu_1998 != 0) &&   // ((Triforce) with the N64 Menu on
            (rows[i].tab != TAB_NETPLAY || net_row_shown(rows[i])) &&   // ((Triforce) the Server Type's rows alone
            (rows[i].value != &opts.vr_server || opts.vr_start != 0) &&   // ((Triforce VR) with Start in VR on
            (rows[i].value != &opts.vr_cutscenes || (opts.vr_view && !opts.vr_camera)) &&   // ((Triforce VR) Full Dive's alone
@@ -9567,6 +9579,10 @@ void draw_net_respawn(ui::Ctx& c, int state_bits, int bleed_ms) {
     }
 }
 
+}   // namespace
+void draw_cosmetics(ui::Ctx& c);    // ((Triforce) Link's colours, below: not of the unnamed namespace there)
+ImTextureData* n64_link(int w, int h);   // ((Triforce) Link as he is dressed now, for the N64 menu: with the Cosmetics page's, below)
+namespace {
 void draw_ask(ui::Ctx& c) {
     const float s = c.s;
     // ((Triforce, 11-26) Apply's question (ask_kind) is this one's, as the owner asked ("Same prompt as the Restart pop up"):
@@ -9790,6 +9806,7 @@ void draw_menu(ui::Ctx& c, bool perf_under) {
     else if (page == 4) draw_inventory(k);
     else if (page == 6) draw_names(k);   // ((Triforce) Game flags, Cutscenes, Scan amiibo)
     else if (page == kModsPage) draw_mods(k);
+    else if (page == kCosPage) draw_cosmetics(k);   // ((Triforce) Link's colours)
     else if (page == kAchPage) draw_achievements(k);   // ((Triforce) the System tab's Achievements)
     else if (page == kFilesPage) draw_files(k);        // ((Triforce) the title's file select, and the System tab's Save files)
     else if (tuning) draw_tune_bar(k);
@@ -10894,8 +10911,8 @@ static void draw_n64_gear(ui::Ctx& c, const N64Geom& g, int picked) {
     n64_tab_hover = picked == 98 ? 0 : picked == 99 ? 1 : -1;
     n64_frame(c, g, 0, "EQUIPMENT", ui::rgba(150, 200, 150, 255));
     if (n64_bare) return;
-    {   // ((Triforce) the figure: the game's own Equipment page's, as it drew it under ours (vk_draw.cpp pause_grab_view), in the
-        // black field left of the gear
+    if (menu_n64_animated()) {   // ((Triforce) the figure: the game's own Equipment page's, as it drew it under ours (vk_draw.cpp pause_grab_view), in
+                                 // the black field left of the gear
         VkImageView v;
         uint32_t gw, gh;
         const VkFormat df = ui::draw_format();
@@ -10908,6 +10925,9 @@ static void draw_n64_gear(ui::Ctx& c, const N64Geom& g, int picked) {
             grid_image(c.d, ImTextureRef((ImTextureID)ui::view_texture(v)), ImVec2(cx - w * 0.5f, cy - hh * 0.5f),
                        ImVec2(cx + w * 0.5f, cy + hh * 0.5f), ImVec2(u0, v0), ImVec2(u1, v1), 10, 10, true);
         }
+    } else {   // ((Triforce) or Link as he is dressed now: drawn by us (link_preview.h), in his colours)
+        const ImVec2 a = g.I0, b(g.I1.x - 3 * g.gw, g.I1.y);
+        if (ImTextureData* t = n64_link((int)(b.x - a.x), (int)(b.y - a.y))) grid_image(d, t->GetTexRef(), a, b, ImVec2(0, 0), ImVec2(1, 1), 10, 10);
     }
     RadialMenuTex up;
     const float uicon = 67.5f * u;
@@ -11915,7 +11935,7 @@ static void n64_warm(ui::Ctx& c) {
 }
 /// ((Triforce) the N64 menu: its four pages on the box's walls, Select Item in front, Equipment on its left, Quest Status behind,
 /// the Map on its right; ZL and ZR turn the box a quarter (0.35 s, eased). The page in front and those either side of it show,
-/// in front alone flat; the pages turned away have no cursor, no tabs and no figure. picked: the page times 100 and its cursor
+/// in front alone flat; the pages turned away have no cursor and no tabs. picked: the page times 100 and its cursor
 static float n64_show = 1.0f;   // ((Triforce) its fade in or out, eased: the side pages off the screen at 0 (draw_n64_menu)
 static void draw_n64_box(ui::Ctx& c, int picked) {
     const int page = std::clamp(picked / 100, 0, 3), local = picked % 100;
@@ -13172,6 +13192,454 @@ constexpr int kSoundPageSub = 32;
 static_assert(kSoundPageSimTurf != kModsPage && kSoundPageSimTurf != kModsRowPage && kSoundPageSimTurf != kSoundPageMotion &&
               kSoundPageSimTurf != kSoundPageN64, "the Simulated turf page's page, to the ear, is a number of its own");
 /// What the options show now, as far as their sounds go (menu_sound::State): menu_tick takes it before and after its input
+// ---- ((Triforce) Enhancements' Cosmetics page: Link's colours beside Link himself, drawn by us from the player's game files
+// (link_preview.h), young or adult, in the tunic and boots chosen, the sword or the shield in hand on its tab: the list has the parts of the thing chosen. A colour being picked shows on him alone; done, it goes to
+// host/oot_cosmetics.c, which keeps it and has the game's Link dyed (char_dye.h). The parts are the launcher's Character page's ----
+struct CosPart { const char *id, *name; int tab; unsigned gear[2], own; };   // (tab: COS_FACE and on; gear: the tab's things that have it, the child's and the adult's, a bit each; own: about the game's colour)
+enum { COS_FACE, COS_TUNIC, COS_HANDS, COS_FEET, COS_SWORDS, COS_SHIELDS, COS_TABS };
+constexpr const char* cos_tabs[COS_TABS] = {"Face", "Tunic", "Gauntlets", "Boots", "Swords", "Shields"};
+constexpr const char* cos_things[COS_TABS][3] = {{"Link", nullptr, nullptr}, {"Kokiri Tunic", "Goron Tunic", "Zora Tunic"}, {"Gloves", "Silver Gauntlets", "Golden Gauntlets"}, {"Kokiri Boots", "Iron Boots", "Hover Boots"},
+                                                 {"Kokiri Sword", "Master Sword", "Biggoron's Sword"}, {"Deku Shield", "Hylian Shield", "Mirror Shield"}};
+constexpr CosPart cos_parts[] = {
+    {"hair", "Hair", 0, {1, 1}, 0xe0b84a},
+    {"eyes", "Eyes", 0, {1, 1}, 0x2f5075},
+    {"navi", "Navi", 0, {1, 1}, 0xdff3ff},
+    {"kokiri", "Tunic and cap", 1, {1, 1}, 0x2f8f3a},
+    {"kokiri_pants", "Leggings", 1, {1, 0}, 0x3d7a33},
+    {"kokiri_shirt", "Undershirt and leggings", 1, {0, 1}, 0xd8d1bd},
+    {"kokiri_belt", "Belts and straps", 1, {1, 1}, 0x6b4a2b},
+    {"leather_trim", "Leather trim", 1, {1, 1}, 0x9c2f25},
+    {"goron", "Tunic", 1, {2, 2}, 0xb3262c},
+    {"goron_trim", "Trim", 1, {2, 2}, 0xd4a634},
+    {"goron_belt", "Belt", 1, {2, 2}, 0x6b4a2b},
+    {"goron_beads", "Beads", 1, {2, 2}, 0xc9b07a},
+    {"zora", "Tunic", 1, {4, 4}, 0x2a4fb0},
+    {"zora_shirt", "Undershirt", 1, {4, 4}, 0xd4d8de},
+    {"zora_belt", "Belt", 1, {4, 4}, 0x8a3c8e},
+    {"zora_scales", "Scales", 1, {4, 4}, 0x3d8fb8},
+    {"feathers", "Cap feather", 1, {5, 7}, 0xe6dfcf},
+    {"gloves", "Leather", 2, {6, 7}, 0x7a5534},
+    {"leather_trim", "Straps", 2, {0, 1}, 0x9c2f25},
+    {"gauntlet_straps", "Straps", 2, {6, 6}, 0x8e2020},
+    {"silver_gauntlets", "Silver", 2, {6, 6}, 0xb8b6b0},
+    {"golden_gauntlets", "Gold", 2, {4, 4}, 0xd8a838},
+    {"gauntlet_metal", "Buckles", 2, {6, 6}, 0xa8a8a8},
+    {"goron_bracelet", "Gold", 2, {1, 0}, 0xdbb24a},
+    {"bracelet_gem", "Gem", 2, {1, 0}, 0xe05070},
+    {"kokiri_belt", "Boots and belts", 3, {1, 0}, 0x6b4a2b},
+    {"boots", "Leather", 3, {0, 1}, 0x5b3f26},
+    {"iron_boots", "Leather", 3, {2, 2}, 0x6b4028},
+    {"iron_cloth", "Cloth", 3, {2, 2}, 0x6a4c50},
+    {"iron_metal", "Metal", 3, {2, 2}, 0xb5b1aa},
+    {"hover_boots", "Gold", 3, {4, 4}, 0xd9c36a},
+    {"hover_leather", "Leather", 3, {4, 4}, 0x6a4c38},
+    {"hover_cloth", "Cloth", 3, {4, 4}, 0x6d5672},
+    {"kokiri_blade", "Blade", 4, {1, 1}, 0xb0aca2},
+    {"kokiri_hilt", "Hilt", 4, {1, 1}, 0x5a4028},
+    {"kokiri_sword", "Gem", 4, {1, 1}, 0xb03040},
+    {"master_blade", "Blade", 4, {2, 2}, 0xcfe3ea},
+    {"master_grip", "Grip", 4, {2, 2}, 0x35502a},
+    {"master_gem", "Gem", 4, {2, 2}, 0xffc860},
+    {"biggoron_blade", "Blade", 4, {4, 4}, 0xd0d2d6},
+    {"biggoron_sword", "Hilt", 4, {4, 4}, 0x2d4fb0},
+    {"biggoron_gold", "Gold", 4, {4, 4}, 0xd4a634},
+    {"biggoron_grip", "Grip", 4, {4, 4}, 0x8a7458},
+    {"deku_shield", "Emblem", 5, {1, 1}, 0xa03a30},
+    {"deku_wood", "Wood", 5, {1, 1}, 0x7a6040},
+    {"hylian_shield", "Face", 5, {2, 2}, 0x2d3a88},
+    {"hylian_bird", "Bird", 5, {2, 2}, 0xa03020},
+    {"hylian_gold", "Triforce", 5, {2, 2}, 0xe8c050},
+    {"hylian_trim", "Metal", 5, {2, 2}, 0xb8b6b0},
+    {"hylian_strap", "Leather", 5, {2, 2}, 0x5a4430},
+    {"mirror_shield", "Frame", 5, {4, 4}, 0x9c2018},
+    {"mirror_face", "Mirror", 5, {4, 4}, 0xb8c0f0},
+    {"mirror_back", "Leather", 5, {4, 4}, 0x5a4434},
+};
+constexpr int kCosParts = sizeof cos_parts / sizeof cos_parts[0];
+int cos_age = 1, cos_at = 0, cos_bar = 0;   // (the age shown, the part chosen (its place in the age's), the bar: 0 hue, 1 saturation, 2 brightness)
+bool cos_edit = false, cos_changed = false;
+float cos_yaw = 0.35f, cos_yaw_to = 0.35f;   // (how far he is turned, and where a step of it ends)
+float cos_zoom = 1, cos_zoom_to = 1;   // (how near he is, and on the way to: his face comes to the middle)
+constexpr float kCosFace = 3.6f;       // (the Face tab's own)
+int64_t cos_turned = 0;    // (when he last moved: drawn plainer while he does)
+int cos_tab = 0, cos_item[COS_TABS] = {};   // (the tab, and on each the thing chosen: cos_things)
+int cos_tunic() { return cos_item[COS_TUNIC]; }
+int cos_boots() { return cos_item[COS_FEET]; }
+constexpr int kCosChip = 1000;      // (to the mouse, from here: 0 the age's prompt, 10 on the tabs, 20 the thing before, 21 the next)
+unsigned cos_rgbs[3][kCosParts];   // (each age's colours, by the part's place; kCosOwn the game's own)
+constexpr unsigned kCosOwn = 0xffffffffu;
+ImTextureData* cos_tex = nullptr;   // (his newest picture)
+float cos_pic[4];          // (where it is, for the mouse)
+float cos_hsv[3];
+float cos_bars[5][4];      // (the bars as drawn, for the mouse: the colour's three, Rainbow's switch, its speed)
+int cos_runs[3][kCosParts];   // (each age's Rainbow speeds, 1 to 100; 0 the colour stays)
+int cos_speed = 35;        // (the chosen part's, or the last one's)
+int cos_drag = -1;
+int cos_ages(const CosPart& p) { return (p.gear[0] ? 1 : 0) | (p.gear[1] ? 2 : 0); }
+int cos_shown(int* out) {   // (the parts of what is chosen on the tab)
+    int n = 0;
+    for (int i = 0; i < kCosParts; i++)
+        if (cos_parts[i].tab == cos_tab && (cos_parts[i].gear[cos_age - 1] >> cos_item[cos_tab] & 1)) out[n++] = i;
+    return n;
+}
+const CosPart& cos_chosen() {
+    int at[kCosParts];
+    const int n = cos_shown(at);
+    cos_at = std::clamp(cos_at, 0, n - 1);
+    return cos_parts[at[cos_at]];
+}
+int cos_index(const CosPart& p) {   // (one on two tabs, young Link's belts and boots, has one colour)
+    int i = 0;
+    while (strcmp(cos_parts[i].id, p.id)) i++;
+    return i;
+}
+bool cos_get(const CosPart& p, unsigned* rgb) {
+    const unsigned v = cos_rgbs[cos_age][cos_index(p)];
+    *rgb = v == kCosOwn ? p.own : v;
+    return v != kCosOwn;
+}
+void cos_from(unsigned rgb) {
+    ImGui::ColorConvertRGBtoHSV((rgb >> 16 & 255) / 255.0f, (rgb >> 8 & 255) / 255.0f, (rgb & 255) / 255.0f, cos_hsv[0], cos_hsv[1], cos_hsv[2]);
+}
+unsigned cos_rgb(float h, float s, float v) {
+    float r, g, b;
+    ImGui::ColorConvertHSVtoRGB(h, s, v, r, g, b);
+    return (unsigned)(r * 255 + 0.5f) << 16 | (unsigned)(g * 255 + 0.5f) << 8 | (unsigned)(b * 255 + 0.5f);
+}
+ImU32 cos_col(unsigned rgb) { return ui::rgba(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255); }
+/// A part's colour now: a Rainbow's as far round the hues as the game's is (char_dye.h turn_of)
+unsigned cos_now(int i, int age) {
+    const unsigned rgb = cos_rgbs[age][i];
+    if (rgb == kCosOwn || !cos_runs[age][i]) return rgb;
+    float h, s, v;
+    ImGui::ColorConvertRGBtoHSV((rgb >> 16 & 255) / 255.0f, (rgb >> 8 & 255) / 255.0f, (rgb & 255) / 255.0f, h, s, v);
+    return cos_rgb(char_dye::turn_of(cos_runs[age][i]), s, v);
+}
+void cos_set(bool own) {   // (on the page: cos_keep gives it to the game)
+    const CosPart& p = cos_chosen();
+    const unsigned v = own ? kCosOwn : cos_rgb(cos_hsv[0], cos_hsv[1], cos_hsv[2]);
+    const bool both = !strcmp(p.id, "eyes") || !strcmp(p.id, "navi");   // (one iris, one fairy: both ages')
+    for (int age = 1; age <= 2; age++)
+        if (both || age == cos_age) {
+            cos_rgbs[age][cos_index(p)] = v;
+            if (own) cos_runs[age][cos_index(p)] = 0;
+        }
+    cos_changed = true;
+}
+void cos_run(int speed) {   // (Rainbow: 0 off. A gray has no hues to run through: given some colour)
+    const CosPart& p = cos_chosen();
+    const bool both = !strcmp(p.id, "eyes") || !strcmp(p.id, "navi");
+    if (speed && cos_hsv[1] < 0.2f) cos_hsv[1] = 0.85f;
+    if (speed && cos_hsv[2] < 0.2f) cos_hsv[2] = 0.8f;
+    cos_set(false);
+    for (int age = 1; age <= 2; age++)
+        if (both || age == cos_age) cos_runs[age][cos_index(p)] = speed;
+}
+void cos_keep() {
+    if (!cos_changed || !host || !host->cosmetics) return;
+    cos_changed = false;
+    for (int age = 1; age <= 2; age++)
+        for (int i = 0; i < kCosParts; i++)
+            if (cos_index(cos_parts[i]) == i) {
+                unsigned* const rgb = &cos_rgbs[age][i];
+                host->cosmetics(HOS_COSMETICS_SET, age, cos_parts[i].id, *rgb == kCosOwn ? nullptr : rgb);   // (one that age has none of: not taken)
+                unsigned speed = (unsigned)cos_runs[age][i];
+                host->cosmetics(HOS_COSMETICS_SET_RAINBOW, age, cos_parts[i].id, &speed);
+            }
+    host->cosmetics(HOS_COSMETICS_KEEP, 0, nullptr, nullptr);
+}
+void cos_load() {   // (the colours as the host has them)
+    for (int a = 1; a <= 2; a++)
+        for (int i = 0; i < kCosParts; i++) {
+            unsigned v = 0;
+            cos_rgbs[a][i] = host && host->cosmetics && host->cosmetics(HOS_COSMETICS_GET, a, cos_parts[i].id, &v) == 1 ? v : kCosOwn;
+            unsigned speed = 0;
+            cos_runs[a][i] = host && host->cosmetics && host->cosmetics(HOS_COSMETICS_GET_RAINBOW, a, cos_parts[i].id, &speed) == 1 ? (int)speed : 0;
+        }
+}
+void cos_open() {
+    const int age = host && host->cosmetics ? host->cosmetics(HOS_COSMETICS_LINK, 0, nullptr, nullptr) : 0;
+    cos_load();
+    cos_age = age == 2 ? 2 : 1, page = kCosPage, cos_edit = false, cos_changed = false, cos_drag = -1, cos_zoom = 1, cos_zoom_to = cos_tab == COS_FACE ? kCosFace : 1, cos_at = 0;
+}
+/// His newest picture, the one asked for now on its way: null before the first, or when his model cannot be read
+ImTextureData* link_image(const link_preview::Ask& ask) {
+    link_preview::want(ask);
+    if (!cos_tex || cos_tex->Status == ImTextureStatus_OK) {
+        static std::vector<uint8_t> px;
+        int w = 0, h = 0;
+        if (link_preview::take(&px, &w, &h)) {
+            if (cos_tex && (cos_tex->Width != w || cos_tex->Height != h)) texture_retire(cos_tex), cos_tex = nullptr;
+            if (!cos_tex) {
+                cos_tex = IM_NEW(ImTextureData)();
+                cos_tex->Create(ImTextureFormat_RGBA32, w, h);
+                cos_tex->UseColors = true;
+                memcpy(cos_tex->GetPixels(), px.data(), px.size());
+                ImGui::RegisterUserTexture(cos_tex);
+            } else {
+                memcpy(cos_tex->GetPixels(), px.data(), px.size());
+                const ImTextureRect r{0, 0, (unsigned short)w, (unsigned short)h};
+                cos_tex->Updates.resize(0), cos_tex->Updates.push_back(r);
+                cos_tex->UpdateRect = r;
+                cos_tex->SetStatus(ImTextureStatus_WantUpdates);
+            }
+        }
+    }
+    return cos_tex && cos_tex->Width > 0 && link_preview::state(ask) != link_preview::kMissing ? cos_tex : nullptr;
+}
+void cos_colors(link_preview::Ask& ask, int age) {
+    for (int i = 0; i < kCosParts; i++)
+        if (cos_index(cos_parts[i]) == i && cos_rgbs[age][i] != kCosOwn) ask.colors.push_back({cos_parts[i].id, cos_now(i, age)});
+}
+constexpr int cos_looks[2][3] = {{link_preview::kChild, link_preview::kChildGoron, link_preview::kChildZora}, {link_preview::kAdult, link_preview::kGoron, link_preview::kZora}};
+/// The N64 menu's Equipment page's: Link of the age he is, in what he wears and holds (radial_menu_n64_figure), w x h pixels
+ImTextureData* n64_link(int w, int h) {
+    static int64_t read_at = 0;   // (his colours read again now and then: the file's, or ones just picked)
+    const int64_t now = prof_now();
+    if (page != kCosPage && !cos_changed && now - read_at > 300000000LL) cos_load(), read_at = now;
+    const int age = radial_menu_child() ? 1 : 2;
+    int worn[5];
+    radial_menu_n64_figure(worn);
+    link_preview::Ask ask;
+    ask.look = cos_looks[age - 1][worn[2]], ask.boots = worn[3], ask.hands = worn[4], ask.sword = worn[0], ask.shield = worn[1];
+    ask.w = std::clamp(w, 64, 1200), ask.h = std::clamp(h, 64, 900), ask.n64 = true;   // (in the N64 menu's own stances)
+    cos_colors(ask, age);
+    return link_image(ask);
+}
+/// He in the colours as they are now, in a box: asked of his thread, its newest picture shown
+void cos_picture(ui::Ctx& c, ImVec2 a, ImVec2 b) {
+    link_preview::Ask ask;
+    ask.look = cos_looks[cos_age - 1][cos_tunic()], ask.boots = cos_boots(), ask.sword = cos_tab == COS_SWORDS ? 1 + cos_item[COS_SWORDS] : 0, ask.shield = cos_tab == COS_SHIELDS ? 1 + cos_item[COS_SHIELDS] : 0,
+    ask.hands = cos_item[COS_HANDS] ? cos_item[COS_HANDS] : cos_age == 1 && cos_tab == COS_HANDS ? 3 : 0,   // (young Link has no gloves: his bracelet, on its tab)
+    ask.plain = prof_now() - cos_turned < 150000000LL;
+    ask.h = std::clamp((int)(b.y - a.y), 64, 900), ask.w = std::clamp((int)(b.x - a.x), 64, 1200), ask.yaw = cos_yaw, ask.zoom = cos_zoom, ask.focus = cos_age == 1 ? 0.77f : 0.84f;   // (his face)
+    cos_colors(ask, cos_age);
+    ImTextureData* const pic = link_image(ask);
+    const float x = (a.x + b.x) * 0.5f, y = (a.y + b.y) * 0.5f;
+    cos_pic[0] = a.x, cos_pic[1] = a.y, cos_pic[2] = b.x, cos_pic[3] = b.y;
+    const link_preview::State st = link_preview::state(ask);
+    if (pic) {   // (the one before stays until the new one is drawn)
+        const float k = std::min((b.x - a.x) / pic->Width, (b.y - a.y) / pic->Height), w = pic->Width * k * 0.5f, h = pic->Height * k * 0.5f;
+        c.d->AddImage(pic->GetTexRef(), ImVec2(x - w, y - h), ImVec2(x + w, y + h));
+    } else ui::text_mid_centre(c, c.f.body, 17 * c.s, x, y, ui::kSoft, st == link_preview::kMissing ? "Link's model could not be read." : "Loading Link...");
+}
+/// The box around what is chosen: bright where the buttons go now, dim where they come back to
+void cos_box(ui::Ctx& c, ImVec2 a, ImVec2 b, bool now) {
+    const float s = c.s;
+    if (now) c.d->AddRect(ImVec2(a.x - 3 * s, a.y - 3 * s), ImVec2(b.x + 3 * s, b.y + 3 * s), ui::alpha(ui::kGoldHi, 0.35f), 8 * s, 0, 4 * s);
+    c.d->AddRect(a, b, now ? ui::kGoldHi : ui::alpha(ui::kGoldHi, 0.45f), 6 * s, 0, now ? 3 * s : 2 * s);
+}
+/// A button's icon, or the key's cap, its middle at x: how wide it is
+float cos_key(ui::Ctx& c, float x, float y, const char* icon, const char* pad_name, const char* key) {
+    const float s = c.s;
+    if (c.pad && c.f.glyph) {
+        ui::text_mid_centre(c, c.f.glyph, 32 * s, x, y, ui::kInk, icon);
+        return 32 * s;
+    }
+    const char* const name = c.pad ? pad_name : key;
+    const float w = ui::size_of(c.f.strong, 15 * s, name).x + 12 * s;
+    c.d->AddRectFilled(ImVec2(x - w * 0.5f, y - 12 * s), ImVec2(x + w * 0.5f, y + 12 * s), ui::kInk, 5 * s);
+    ui::text_mid_centre(c, c.f.strong, 15 * s, x, y, ui::rgba(40, 30, 20), name);
+    return w;
+}
+/// The tabs over the colours, and under them the thing chosen on the one shown; where the colours begin
+float cos_head(ui::Ctx& c, float x0, float x1, float y) {
+    const float s = c.s, high = 42 * s, side = 46 * s, w = (x1 - x0 - 2 * side) / COS_TABS, my = y + high * 0.5f;
+    cos_key(c, x0 + side * 0.45f, my, ui::kIconZL, "ZL", "Shift+Tab"), cos_key(c, x1 - side * 0.45f, my, ui::kIconZR, "ZR", "Tab");
+    for (int i = 0; i < COS_TABS; i++) {
+        const ImVec2 a(x0 + side + i * w + 2 * s, y), b(x0 + side + (i + 1) * w - 2 * s, y + high);
+        const bool on = i == cos_tab;
+        ui::plate(c, a, b, on);
+        const float full = ui::size_of(c.f.strong, 19 * s, cos_tabs[i]).x, room = b.x - a.x - 10 * s;
+        ui::text_mid_centre(c, on ? c.f.strong : c.f.body, full > room ? 19 * s * room / full : 19 * s, (a.x + b.x) * 0.5f, my, on ? ui::kGoldHi : ui::kSoft, cos_tabs[i]);
+        if (on) c.d->AddRectFilled(ImVec2(a.x + 6 * s, b.y - 4 * s), ImVec2(b.x - 6 * s, b.y - 1 * s), ui::kGoldHi, 2 * s);
+        hits.add(a.x, a.y, b.x, b.y, menu_hit::kListLine, kCosChip + 10 + i);
+    }
+    y += high + 10 * s;
+    if (!cos_things[cos_tab][1]) return y;
+    const float ty = y + 20 * s, mid = (x0 + x1) * 0.5f, reach = 170 * s;
+    cos_key(c, mid - reach, ty, ui::kIconL, "L", "Q"), cos_key(c, mid + reach, ty, ui::kIconR, "R", "E");
+    ui::text_mid_centre(c, c.f.heading, 25 * s, mid, ty, ui::kGoldHi, cos_tab == COS_HANDS && cos_age == 1 && !cos_item[COS_HANDS] ? "Goron's Bracelet" : cos_things[cos_tab][cos_item[cos_tab]]);
+    for (int i = 0; i < 3; i++)
+        c.d->AddCircleFilled(ImVec2(mid + (i - 1) * 14 * s, ty + 21 * s), (i == cos_item[cos_tab] ? 4.0f : 2.5f) * s, i == cos_item[cos_tab] ? ui::kGoldHi : ui::alpha(ui::kSoft, 0.7f));
+    hits.add(mid - reach - 30 * s, y, mid, y + 40 * s, menu_hit::kListLine, kCosChip + 20), hits.add(mid, y, mid + reach + 30 * s, y + 40 * s, menu_hit::kListLine, kCosChip + 21);
+    return y + 54 * s;
+}
+void draw_cosmetics(ui::Ctx& c) {
+    const float s = c.s;
+    dim_page(c, ui::rgba(8, 5, 2, 245));
+    const float hh = title_banner(c, "Cosmetics", nullptr);
+    // (the colours in the screen's left half, he, his gear and the bars in its right one, each in its half's middle)
+    const float half = c.w * 0.5f, wide = std::min(half - 44 * s, 620 * s), left = half * 0.5f - wide * 0.5f, right = half * 1.5f + wide * 0.5f;
+    const float top = hh + 16 * s, bar = ui::prompt_bar_top(c), bottom = bar - 14 * s;
+    int at[kCosParts];
+    const int n = cos_shown(at);
+    cos_at = std::clamp(cos_at, 0, n - 1);
+    const float first = cos_head(c, left, left + wide, top), gap = 6 * s, pitch = std::min(66 * s, (bottom - first) / n), swatch = 110 * s;
+    for (int i = 0; i < n; i++) {
+        const CosPart& p = cos_parts[at[i]];
+        const ImVec2 a(left, first + i * pitch), b(left + wide, a.y + pitch - gap);
+        const float y = (a.y + b.y) * 0.5f, h = (b.y - a.y) * 0.32f;
+        ui::plate(c, a, b, i == cos_at);
+        ui::text_mid(c, c.f.body, std::min(24 * s, (b.y - a.y) * 0.5f), a.x + 22 * s, y, ui::kInk, p.name);
+        unsigned rgb;
+        const bool set = cos_get(p, &rgb);
+        if (set) rgb = cos_now(cos_index(p), cos_age);
+        c.d->AddRectFilled(ImVec2(b.x - 18 * s - swatch, y - h), ImVec2(b.x - 18 * s, y + h), cos_col(rgb), 4 * s);
+        c.d->AddRect(ImVec2(b.x - 18 * s - swatch, y - h), ImVec2(b.x - 18 * s, y + h), set ? ui::kAccent : ui::alpha(ui::kSoft, 0.5f), 4 * s, 0, set ? 2 * s : s);
+        if (!set || cos_runs[cos_age][cos_index(p)]) ui::text_mid_right(c, c.f.body, std::min(19 * s, (b.y - a.y) * 0.42f), b.x - 34 * s - swatch, y, ui::kSoft, set ? "Rainbow" : "Default");
+        if (i == cos_at) cos_box(c, a, b, !cos_edit);
+        hits.add(a.x, a.y, b.x, b.y, menu_hit::kListLine, i);
+    }
+    const float edit = 5 * 34 * s;   // (the bars' strip under him)
+    const float px0 = right - wide, px1 = right, py0 = top, py1 = bottom - edit - 10 * s;
+    cos_picture(c, ImVec2(px0, py0), ImVec2(px1, py1));
+    if (!cos_edit) {
+        unsigned rgb;
+        cos_get(cos_chosen(), &rgb), cos_from(rgb);
+    }
+    const int runs = cos_runs[cos_age][cos_index(cos_chosen())];
+    if (runs) cos_speed = runs;
+    static const char* const names[5] = {"Hue", "Saturation", "Brightness", "Rainbow", "Cycle Speed"};
+    for (int k = 0; k < 5; k++) {
+        const float y0 = bottom - edit + k * 34 * s, y1 = y0 + 31 * s, x0 = px0 + 130 * s, x1 = px1 - 70 * s;
+        const bool on = cos_edit && k == cos_bar;
+        ui::text_mid(c, c.f.body, 16 * s, px0, (y0 + y1) * 0.5f, on ? ui::kInkBright : cos_edit ? ui::kInk : ui::kSoft, names[k]);
+        const float by0 = y0 + 7 * s, by1 = y1 - 7 * s;
+        cos_bars[k][0] = x0, cos_bars[k][1] = y0, cos_bars[k][2] = x1, cos_bars[k][3] = y1;
+        if (k == 3) {   // (a switch: its two halves)
+            const float mid = (x0 + x1) * 0.5f;
+            for (int i = 0; i < 2; i++) {
+                const bool lit = i == (runs > 0);
+                const ImVec2 a(i ? mid + 2 * s : x0, y0 + 3 * s), b(i ? x1 : mid - 2 * s, y1 - 3 * s);
+                c.d->AddRectFilled(a, b, lit ? ui::alpha(ui::kGoldHi, 0.30f) : ui::alpha(ui::kSoft, 0.10f), 4 * s);
+                c.d->AddRect(a, b, lit ? ui::kGoldHi : ui::alpha(ui::kSoft, 0.4f), 4 * s, 0, s);
+                ui::text_mid_centre(c, c.f.body, 15 * s, (a.x + b.x) * 0.5f, (y0 + y1) * 0.5f, lit ? ui::kInkBright : ui::kSoft, i ? "On" : "Off");
+            }
+            if (on) cos_box(c, ImVec2(px0 - 10 * s, y0), ImVec2(px1 + 8 * s, y1), true);
+            continue;
+        }
+        for (int i = 0; i < 24; i++) {
+            auto col = [&](float f) { return k == 4 ? ui::alpha(ui::kSoft, runs ? 0.25f + 0.6f * f : 0.15f) : cos_col(k == 0 ? cos_rgb(f, 1, 1) : k == 1 ? cos_rgb(cos_hsv[0], f, std::max(cos_hsv[2], 0.35f)) : cos_rgb(cos_hsv[0], cos_hsv[1], f)); };
+            const ImU32 l = col(i / 24.0f), r = col((i + 1) / 24.0f);
+            c.d->AddRectFilledMultiColor(ImVec2(x0 + (x1 - x0) * i / 24.0f, by0), ImVec2(x0 + (x1 - x0) * (i + 1) / 24.0f, by1), l, r, r, l);
+        }
+        c.d->AddRect(ImVec2(x0, by0), ImVec2(x1, by1), on ? ui::kAccent : ui::alpha(ui::kSoft, 0.5f), 0, 0, on ? 2 * s : s);
+        const float at_now = k == 4 ? cos_speed / 100.0f : k == 0 && runs ? char_dye::turn_of(runs) : cos_hsv[k], mx = x0 + (x1 - x0) * at_now;
+        c.d->AddRectFilled(ImVec2(mx - 3 * s, y0 + 4 * s), ImVec2(mx + 3 * s, y1 - 4 * s), ui::kInkBright, 2 * s);
+        char text[16];
+        snprintf(text, sizeof text, k ? "%d%%" : "%d", (int)(at_now * (k ? 100 : 360) + 0.5f));
+        ui::text_mid_right(c, c.f.body, 15 * s, px1, (y0 + y1) * 0.5f, ui::kSoft, text);
+        if (on) cos_box(c, ImVec2(px0 - 10 * s, y0), ImVec2(px1 + 8 * s, y1), true);
+    }
+    // (Y, or R on the keys: the other age)
+    const ui::Prompt list[] = {{ui::kUpDown, "Move"}, c.pad ? ui::Prompt{ui::kKey, "Turn and zoom", "Right stick"} : ui::Prompt{ui::kLeftRight, "Turn"}, {ui::kApply, cos_age == 1 ? "Adult Link" : "Child Link"},
+                               {ui::kConfirm, "Change"}, {ui::kClear, "Default"}, {ui::kBack, "Back"}};
+    const ui::Prompt bars[] = {{ui::kUpDown, "Bar"}, {ui::kLeftRight, "Change"}, {ui::kClear, "Default"}, {ui::kConfirm, "Done"}, {ui::kBack, "Done"}};
+    const char *const clear = c.clear_icon, *const clear_name = c.clear_name, *const apply = c.apply_icon, *const apply_name = c.apply_name, *const apply_key_was = c.key_apply;
+    c.clear_icon = ui::kIconX, c.clear_name = "X", c.apply_icon = ui::kIconY, c.apply_name = "Y", c.key_apply = "R";
+    float spans[12] = {};
+    ui::prompt_bar(c, cos_edit ? bars : list, cos_edit ? 5 : 6, spans);
+    const float foot = ui::at(c, 0, -1018).y;
+    if (!cos_edit) hits.add(spans[4], foot - 20 * s, spans[5], foot + 20 * s, menu_hit::kListLine, kCosChip);
+    c.clear_icon = clear, c.clear_name = clear_name, c.apply_icon = apply, c.apply_name = apply_name, c.key_apply = apply_key_was;
+}
+struct CosGo { bool age = false; int tab = 0, item = 0; };   // (the other age; the tab, the thing on it: -1 the one before, 1 the next)
+/// The page's input, each tick: press as menu_tick has it (1 up, 2 down, 3 left, 4 right, 5 back, 7 confirm); clear: its Clear;
+/// stick, rise: the right stick's left and right, its up and down, -1 to 1
+void cos_tick(bool* press, CosGo go, float stick, float rise, bool clear, bool mouse, const MkwVkPointer& ptr, int mx, int my) {
+    int at[kCosParts];
+    int n = cos_shown(at);
+    static int64_t last = 0;
+    const int64_t now = prof_now();
+    const float dt = std::clamp((float)(now - last) * 1e-9f, 0.0f, 0.1f), yaw = cos_yaw, zoom = cos_zoom;
+    last = now;
+    if (std::fabs(rise) > std::fabs(stick)) stick = 0;   // (one at a time: the way it is pushed the most)
+    else rise = 0;
+    if (std::fabs(rise) > 0.18f) {
+        const float push = (std::fabs(rise) - 0.18f) / 0.82f;
+        const float by = std::exp((rise > 0 ? 1 : -1) * push * push * 2.2f * dt);
+        cos_zoom *= by, cos_zoom_to *= by;
+    }
+    if (mouse && ptr.wheel) cos_zoom_to *= std::pow(1.15f, (float)ptr.wheel);
+    cos_zoom_to = std::clamp(cos_zoom_to, 1.0f, 5.0f);
+    cos_zoom = std::clamp(cos_zoom + (cos_zoom_to - cos_zoom) * (1 - std::exp(-8 * dt)), 1.0f, 5.0f);
+    if (std::fabs(cos_zoom_to - cos_zoom) < 0.004f) cos_zoom = cos_zoom_to;
+    if (std::fabs(stick) > 0.18f) {   // (the farther the stick, the faster he turns)
+        const float push = (std::fabs(stick) - 0.18f) / 0.82f, by = (stick > 0 ? 1 : -1) * push * push * 4.5f * dt;
+        cos_yaw += by, cos_yaw_to += by;
+    }
+    if (mouse) {
+        static int last_x = 0;
+        if (!(ptr.held & HOS_MOUSE_LEFT)) {
+            if (cos_drag >= 0 && cos_drag < 5) cos_keep();   // (the bar let go)
+            cos_drag = -1;
+        }
+        if (ptr.pressed & HOS_MOUSE_LEFT) {
+            const menu_hit::Hit hit = hits.at((float)mx, (float)my);
+            for (int k = 0; k < 5; k++)
+                if (mx >= cos_bars[k][0] - 8 && mx <= cos_bars[k][2] + 8 && my >= cos_bars[k][1] && my <= cos_bars[k][3]) cos_drag = k, cos_edit = true, cos_bar = k;
+            if (cos_drag == 3) cos_run(mx > (cos_bars[3][0] + cos_bars[3][2]) * 0.5f ? cos_speed : 0);
+            if (cos_drag < 0 && hit.index < kCosChip && mx >= cos_pic[0] && mx <= cos_pic[2] && my >= cos_pic[1] && my <= cos_pic[3]) cos_drag = 9;   // (he is turned)
+            if (cos_drag < 0 && hit.part == menu_hit::kListLine && hit.index >= 0 && hit.index < n) cos_at = hit.index, cos_edit = false, cos_keep();
+            if (cos_drag < 0 && hit.part == menu_hit::kListLine && hit.index >= kCosChip) {
+                const int which = hit.index - kCosChip;
+                if (!which) go.age = true;
+                else if (which >= 20) go.item = which == 20 ? -1 : 1;
+                else if (which >= 10) go.tab = which - 10 - cos_tab;
+            }
+        }
+        if (cos_drag == 9) cos_yaw += (mx - last_x) * 0.01f, cos_yaw_to += (mx - last_x) * 0.01f;
+        last_x = mx;
+        if (cos_drag >= 0 && cos_drag < 3 && cos_bars[cos_drag][2] > cos_bars[cos_drag][0]) {
+            const float f = std::clamp((mx - cos_bars[cos_drag][0]) / (cos_bars[cos_drag][2] - cos_bars[cos_drag][0]), 0.0f, cos_drag ? 1.0f : 0.999f);
+            if (f != cos_hsv[cos_drag]) cos_hsv[cos_drag] = f, cos_set(false);
+        }
+        if (cos_drag == 4 && cos_bars[4][2] > cos_bars[4][0]) {
+            const int to = std::clamp((int)((mx - cos_bars[4][0]) / (cos_bars[4][2] - cos_bars[4][0]) * 100 + 0.5f), 1, 100);
+            if (to != cos_speed) cos_speed = to, cos_run(to);
+        }
+        if (ptr.pressed & HOS_MOUSE_RIGHT) press[5] = true;
+    }
+    if (clear) {
+        unsigned rgb;
+        cos_set(true), cos_get(cos_chosen(), &rgb), cos_from(rgb), cos_keep();
+    } else if (go.age || go.tab || (go.item && cos_things[cos_tab][1])) {   // (the part chosen stays, where what is shown now has it too)
+        const CosPart& was = cos_parts[at[std::clamp(cos_at, 0, n - 1)]];
+        const bool end_on = cos_age == 1 && cos_tab == COS_SWORDS, face = cos_tab == COS_FACE;
+        cos_edit = false, cos_keep();
+        if (go.tab) cos_tab = (cos_tab + go.tab + COS_TABS) % COS_TABS;
+        else if (go.age) cos_age = 3 - cos_age;
+        else cos_item[cos_tab] = (cos_item[cos_tab] + go.item + 3) % 3;
+        n = cos_shown(at), cos_at = 0;
+        for (int i = 0; i < n; i++) if (!strcmp(cos_parts[at[i]].id, was.id)) cos_at = i;
+        if (face != (cos_tab == COS_FACE)) cos_zoom_to = face ? 1 : kCosFace;
+        if (end_on != (cos_age == 1 && cos_tab == COS_SWORDS)) cos_yaw_to = cos_yaw + std::remainder((end_on ? 0.35f : -0.9f) - cos_yaw, 6.2831853f);   // (young Link's sword points ahead: seen from his side)
+    } else if (cos_edit) {
+        if (press[5] || press[7]) cos_edit = false, cos_keep();
+        else if (press[1] || press[2]) cos_bar = (cos_bar + (press[2] ? 1 : 4)) % 5;
+        else if ((press[3] || press[4]) && cos_bar == 3) cos_run(cos_runs[cos_age][cos_index(cos_chosen())] ? 0 : cos_speed);
+        else if ((press[3] || press[4]) && cos_bar == 4) cos_speed = std::clamp(cos_speed + (press[4] ? 2 : -2), 1, 100), cos_run(cos_speed);   // (a speed asked for is a Rainbow's)
+        else if (press[3] || press[4]) {
+            const float step = (press[4] ? 1 : -1) * (cos_bar ? 0.02f : 1 / 90.0f), to = cos_hsv[cos_bar] + step;
+            cos_hsv[cos_bar] = cos_bar ? std::clamp(to, 0.0f, 1.0f) : to - std::floor(to);
+            cos_set(false);
+        }
+    } else if (press[5]) cos_keep(), page = 0;
+    else if (press[7]) cos_edit = true, cos_bar = 0;
+    else if (press[3] || press[4]) {   // (the arrows and the D-pad: the left stick moves the list alone)
+        if (!(menu_pad_raw & (1u << HOS_PAD_LS_LEFT | 1u << HOS_PAD_LS_RIGHT))) cos_yaw_to += press[4] ? 0.5f : -0.5f;
+    }
+    else if (press[1] || press[2]) cos_at = (cos_at + (press[2] ? 1 : n - 1)) % n;
+    cos_yaw += (cos_yaw_to - cos_yaw) * (1 - std::exp(-10 * dt));
+    if (std::fabs(cos_yaw_to - cos_yaw) < 0.002f) cos_yaw = cos_yaw_to;
+    if (std::fabs(cos_yaw - yaw) > 1e-5f || cos_zoom != zoom) cos_turned = now;
+    if (std::fabs(cos_yaw) > 6.2831853f && std::fabs(cos_yaw_to) > 6.2831853f) {
+        const float whole = cos_yaw > 0 ? 6.2831853f : -6.2831853f;
+        cos_yaw -= whole, cos_yaw_to -= whole;
+    }
+}
+
 static menu_sound::State sound_state() {
     menu_sound::State s;
     s.open = open_now.load();
@@ -13223,6 +13691,9 @@ static menu_sound::State sound_state() {
     } else if (page == 6) {
         s.cursor = names_page[names_kind].choice, s.group = names_page[names_kind].group;
         s.mode = names_edit ? menu_sound::kModeEdit : menu_sound::kModeNone;
+    } else if (page == kCosPage) {
+        s.cursor = cos_at, s.group = cos_age + cos_tab * 4 + cos_item[cos_tab] * 32, s.mode = cos_edit ? menu_sound::kModeEdit : menu_sound::kModeNone;
+        s.value = (int)(cos_hsv[0] * 90) + (int)(cos_hsv[1] * 50) * 100 + (int)(cos_hsv[2] * 50) * 10000 + cos_speed * 1000000 + (cos_runs[cos_age][cos_index(cos_chosen())] > 0) * 200000000;
     } else if (page == kAchPage) {
         s.cursor = ach_view.choice, s.group = ach_view.page;
     } else if (page == kFilesPage) {
@@ -13739,7 +14210,7 @@ void menu_option_set(int id, int value) {
     }
     // (Triforce: the achievements, named by the host once this renderer answers, and each one earned as it is:
     // host/achievements.c, one call at a time)
-    if (id == HOS_OPT_NP_TINT_BYTE || id == HOS_OPT_NP_TINT_SAID) return np_tint::option(id, value, HOS_OPT_NP_TINT_BYTE, HOS_OPT_NP_TINT_SAID);
+    if (id == HOS_OPT_DYE_BYTE || id == HOS_OPT_DYE_SAID) return char_dye::option(id, value, HOS_OPT_DYE_BYTE, HOS_OPT_DYE_SAID);
     if (id == HOS_OPT_ACH_TEXT) return ach_list.text(value);
     if (id == HOS_OPT_ACH_ADD) return ach_list.add(value);
     if (id == HOS_OPT_ACH_COUNT) {
@@ -14597,7 +15068,9 @@ void menu_tick() {
         // left stick as the menus' stick bits, the right's up and down too)
         uint64_t sw = 0;
         float st[2][2];
+        menu_hand_stick[0] = menu_hand_stick[1] = 0;
         if (vk_xr_menu_buttons(&sw, st)) {
+            menu_hand_stick[0] = st[1][0], menu_hand_stick[1] = st[1][1];
             for (int b = 0; b < HOS_SW_N && host && host->binding; b++)
                 if (sw >> b & 1) {
                     const int p = host->binding(HOS_BIND_PAD, b, 0);
@@ -15409,6 +15882,24 @@ void menu_tick() {
             if (save_files.choose(files_choice)) leave(true);   // (the file this run plays: on with it)
             else files_wait = files_choice, changed = true;
         } else changed |= save_file_rows::move(files_choice, press[2] - press[1], press[15], press[16], n);
+    } else if (open_now.load() && page == kCosPage) {   // ((Triforce) Link's colours: drawn each tick, he moves)
+        const auto sw = [&](int b) {   // (by what each does in the game: the icons the page shows)
+            const int p = host && host->binding ? host->binding(HOS_BIND_PAD, b, 0) : -1;
+            return p >= 0 && p < 32 && pad(p);
+        };
+        static bool r_held = false;
+        const bool r_down = mine && (GetAsyncKeyState('R') & 0x8000) != 0, r_new = r_down && !r_held;   // (here alone)
+        r_held = r_down;
+        if (r_new) pad_last = false;
+        const bool back = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+        CosGo go;
+        go.age = r_new || sw(HOS_SW_Y);
+        go.tab = sw(HOS_SW_ZL) || (press[12] && back) ? -1 : sw(HOS_SW_ZR) || press[12] ? 1 : 0;
+        go.item = press[10] || sw(HOS_SW_L) ? -1 : press[11] || sw(HOS_SW_R) ? 1 : 0;
+        float way[2];
+        for (int i = 0; i < 2; i++)
+            way[i] = !pads_ok ? 0.0f : menu_hand_stick[i] != 0 ? menu_hand_stick[i] : host && host->cosmetics ? host->cosmetics(HOS_COSMETICS_STICK, i, nullptr, nullptr) / 32767.0f : 0.0f;
+        cos_tick(press, go, way[0], way[1], press[8] || press[9] || sw(HOS_SW_X), mouse, ptr, mx, my), changed = true;
     } else if (open_now.load() && page == kAchPage) {   // (Triforce) the Achievements page: nothing to set, the choice moves
         const int n = ach_list.shown();
         if (mouse) {   // (a card chosen by a click, the page arrows, the wheel a page; a right click goes back)
@@ -15691,6 +16182,7 @@ void menu_tick() {
         // rows that act by their name or open a page: a cheat's name is the file's)
         else if (mod_cheat_slot(r.name) >= 0) changed |= mod_cheats.press(mod_cheat_slot(r.name), press[3], press[4], press[7]);
         else if (press[7] && share_row(r)) share_press(share_row(r)), press[7] = false, changed = true;   // (Triforce: the host does it)
+        else if (press[7] && r.name == kCosRow) cos_open(), press[7] = false, changed = true;
         else if (press[7] && is_ach_row(r)) page = kAchPage, ach_view.reveal(ach_capacity), press[7] = false, changed = true;
         else if (press[7] && r.name == kUseWindowSize) {
             use_window_size(dev.swap_extent.width, dev.swap_extent.height);
@@ -15970,7 +16462,6 @@ struct Showing {
     bool found = false;   // ((Triforce) draw_found
     int net_down = 0;   // ((Triforce) draw_net_respawn: 1 down, 2 a fairy
     int net_fairies = 0;   // ((Triforce) the others' fairies shown (net_fairy_at)
-    bool grab = false;   // ((Triforce) the game's Equipment page's figure, grabbed (pause_grab_view): shown beside it
     bool backdrop = false;   // ((Triforce) the N64 menu's backdrop over the game's pause menu (radial_menu_n64_backdrop)
 };
 MkwVkBench overlay_bench;   // ((Triforce) benchmark mode: its panel over everything else)
@@ -15999,11 +16490,6 @@ Showing showing_now() {
     s.found = !s.start && found_now();
     s.net_down = !s.start && !s.open && net_usable() ? host->netplay(HOS_NETPLAY_DOWN, 0, nullptr, 0) : 0;
     s.net_fairies = !s.start && !s.open ? net_fairies(net_fairy_at) : 0;
-    {
-        VkImageView v;
-        uint32_t gw, gh;
-        s.grab = !s.open && !s.start && pause_grab_view(&v, &gw, &gh);
-    }
     s.backdrop = !s.open && !s.start && radial_menu_n64_backdrop();
     if (!s.start && menu_n64_menu())   // ((Triforce) the N64 menu's art read ahead: never its drawn stand-in at an open
         for (int i = 0; i < kN64Arts; i++) n64_art(i);
@@ -16167,7 +16653,7 @@ void menu_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) {
     tv_asked = false;
     if (!s.start) bugshot_record(cmd, index, w, h);   // (Triforce: a bug capture's picture of this frame, before anything is drawn over it)
     if (!s.start && index < dev.swap_images.size() && !dev.offscreen) pause_back_record(cmd, dev.swap_images[index], dev.swap_format, w, h);   // ((Triforce) the N64 menu's backdrop
-    if (!s.start && !s.fps && !s.open && !s.note && !s.game_tab && !s.mods_row && !s.bench_on && !s.earned && !s.vr_tip && !s.net_note && !s.navi && !s.found && !s.net_down && !s.net_fairies && !s.wheel && !s.dpad && !s.cbtn && s.pause_page <= 0 && !s.grab && !s.backdrop) {   // (nothing shows: no ImGui frame, no render pass)
+    if (!s.start && !s.fps && !s.open && !s.note && !s.game_tab && !s.mods_row && !s.bench_on && !s.earned && !s.vr_tip && !s.net_note && !s.navi && !s.found && !s.net_down && !s.net_fairies && !s.wheel && !s.dpad && !s.cbtn && s.pause_page <= 0 && !s.backdrop) {   // (nothing shows: no ImGui frame, no render pass)
         // (but a new window size or Menu size since the last bake: one frame with nothing drawn that bakes the menu's glyphs
         // and measures its page for the new size, so the next open has no hitch whatever was resized while nothing showed)
         if ((prebake_needed(w, h) || n64_warm_due()) && ui::begin(w, h)) {
@@ -16345,6 +16831,7 @@ int menu_perf_rect(int r[4]) { return menu_rect_of(mkwvk::perf_rect, r); }
 int menu_radial_menus() { return mkwvk::opts.radial_menus == 1; }   // (the Item menu overlay row's Radial Menu)
 int menu_item_overlay() { return std::clamp(mkwvk::opts.radial_menus, 0, 1); }   // (the row: 1 Radial Menu)
 int menu_n64_menu() { return mkwvk::opts.menu_1998 != 0; }   // ((Triforce) the Menu 1998 row
+int menu_n64_animated() { return mkwvk::opts.menu_1998 != 0 && mkwvk::opts.animated_link != 0; }
 // (Triforce) the Controls tab's Dpad row (radial_menu.h: 1 three slots and Navi, 2 four slots; the row's 2 Assignable, 3
 // Assignable+Navi; 0 Default and 1 Off none of ours): its own, with or without the radial menus; with R Stick Mode C
 // Buttons either Assignable is four slots (Navi is above the C buttons); in a headset too (X and the right stick its D-pad)

@@ -46,6 +46,8 @@ std::vector<std::string> folder_files(const std::string& dir, const char* ending
 /// thread of the caller's: it has its own reader. false: there is no romfs folder, or it is not the game's
 bool game_files(const char* folder, const char* ending,
                 const std::function<void(const std::string& name, const std::vector<unsigned char>& bytes)>& each);
+/// (Triforce) One file of the game's romfs, by its path ("Tex/X.bntx.zs"), unpacked; as game_files otherwise
+bool game_file(const char* path, std::vector<unsigned char>& bytes, bool mods = true);
 
 /// A new ImGui frame for a w x h window image (the context made and the fonts loaded on the first call); false when ImGui
 /// cannot draw here (no views of the window's images: the surface does not allow drawing into them)

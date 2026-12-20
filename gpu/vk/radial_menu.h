@@ -64,6 +64,7 @@ int radial_menu_hands(void);                  // ((Triforce VR) the last pad rea
 int menu_radial_menus(void);                  // the Item menu overlay row is Radial Menu (vk_menu.cpp)
 int menu_item_overlay(void);                  // the Item menu overlay row: 0 the game's item bar, 1 Radial Menu (vk_menu.cpp)
 int menu_n64_menu(void);                      // ((Triforce) the Menu 1998 row: the N64 menu on Start (vk_menu.cpp)
+int menu_n64_animated(void);                  // ((Triforce) with it, Animated Link in Pause Menu: the game's own figure, its page kept on Equipment (vk_menu.cpp)
 int radial_menu_n64_cell(int cell, RadialMenuSlot *out);   // the N64 item menu's cell: 1 when it holds something owned, and what it shows
 int radial_menu_n64_can_swap(int cell);                    // 1 when its swap would step the cell to another owned variant
 int radial_menu_n64_swap_button(void);                     // the shoulders that swap while it is open: 3, L and R both; 0 shut
@@ -125,7 +126,8 @@ void radial_menu_hud_moves_now(float out[4]);
 void radial_menu_menu_page(int page);
 int radial_menu_menu_page_now(void);
 int radial_menu_menu_page_raw(void);
-int radial_menu_n64_over_pause(void);
+int radial_menu_n64_over_pause(void);   // (1 its front, the game's page under it not to be touched; 2 flipped to its back; 0 not)
+void radial_menu_n64_figure(int out[5]);   // ((Triforce) what Link wears: the sword, the shield (0 none, 1 to 3), the tunic, the boots (0 to 2), the hands (0 his own, 1 and 2 the gauntlets, 3 the bracelet)
 int radial_menu_n64_backdrop(void);   // ((Triforce) open over the pause menu, or shut and the pause menu still closing: the backdrop drawn
 enum { RADIAL_MENU_N64_FADE_MS = 600 };   // ((Triforce) the N64 menu's fade and its side pages' slide, in and out
 enum { RADIAL_MENU_N64_FLIP_MS = 450, RADIAL_MENU_N64_SETTLE_MS = 200 };   // (B's flip, its two halves; System's tabs settling between)

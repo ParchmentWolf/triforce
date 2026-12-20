@@ -17,7 +17,7 @@
 #include "hos.h"
 #include "hos_paths.h"
 #include "netplay_proto.h"
-#include "../gpu/vk/vk_api.h"   /* (HOS_OPT_NP_TINT_*) */
+#include "../gpu/vk/vk_api.h"   /* (HOS_OPT_DYE_*) */
 #include "../third_party/zstd/lib/zstd.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -480,9 +480,9 @@ static int pack_model(const uint8_t *pack, size_t n, const char *age, char *fmdb
 }
 
 /* (the models being made, and the texture names they share) */
-/* ---- colours: a character's part texture is marked for the renderer (gpu/vk/np_tint.h) in its last level's first block ('NP' 'TI'
+/* ---- colours: a character's part texture is marked for the renderer (gpu/vk/char_dye.h) in its last level's first block ('NP' 'TI'
    <id>: an ASTC void-extent block, a BC1/BC3 colour block, a BC7 block of the reserved mode); the renderer dyes each puppet's copy
-   by the tint the host named for its slot and that id (HOS_OPT_NP_TINT_*) */
+   by the tint the host named for its slot and that id (HOS_OPT_DYE_*) */
 static int tint_mark(uint8_t *bntx, size_t n, const char *name, unsigned id) {
     uint8_t *brti = NULL;
     for (size_t i = 0; !brti && i + 4 <= n && i < 0x10000; i++) if (!memcmp(bntx + i, "BRTI", 4)) brti = bntx + i;   /* (no memmem on Windows) */
@@ -508,12 +508,12 @@ static int tint_mark(uint8_t *bntx, size_t n, const char *name, unsigned id) {
     return 1;
 }
 void rx_option_set(int id, int value);   /* (host/rx_backend.c: the renderer's options) */
-#define NP_TINT_BYTES 512   /* (gpu/vk/np_tint.h kBytes) */
+#define NP_TINT_BYTES 512   /* (gpu/vk/char_dye.h kBytes) */
 /* (a tint to the renderer: u8 its parts, then each part's colour (r, g, b), its band (u16 hues x 10, u8 saturation and the values'
-   least and most x 250) and u8 its areas, each four u16 x 10000: gpu/vk/np_tint.h option) */
+   least and most x 250) and u8 its areas, each four u16 x 10000: gpu/vk/char_dye.h option) */
 static void tint_say(unsigned id, const uint8_t *say, int n, int parts) {
-    for (int i = 0; i < n; i++) rx_option_set(HOS_OPT_NP_TINT_BYTE, say[i]);
-    rx_option_set(HOS_OPT_NP_TINT_SAID, (int)id);
+    void hos_dye_say(unsigned id, const uint8_t *say, int n);   /* (host/oot_cosmetics.c: one at a time) */
+    hos_dye_say(id, say, n);
     hos_log("netplay: tint %u: %d part(s), the first #%02x%02x%02x", id, parts, say[1], say[2], say[3]);
 }
 
@@ -1055,7 +1055,7 @@ int hos_netplay_room_other_age(int child) {
    folder's netplay_parts.tsv, written as the launcher starts the game): each part's textures and its colour band on each (Linkle's;
    Link's are whole textures). Each texture a slot's colours touch is copied for the slot under a name of the slot's own (the same
    length), marked with a tint of the slot's and the texture's (100 + 32 x the slot's actor + the texture's place) and named to the
-   renderer with each of its parts' band and colour (gpu/vk/np_tint.h dyes it as the launcher does); the slot's own copy of the
+   renderer with each of its parts' band and colour (gpu/vk/char_dye.h dyes it as the launcher does); the slot's own copy of the
    model names them */
 typedef struct { char hero[12], age[8], part[NP_LOOK_PART_MAX], tex[96]; float hue_lo, hue_hi, min_sat, min_val, max_val, rects[4][4];
                  int nrects; } PartRow;
@@ -1106,7 +1106,7 @@ static void say16(uint8_t *o, int *k, unsigned v) { o[(*k)++] = (uint8_t)v, o[(*
 static uint8_t unit8(float v) { return (uint8_t)(v <= 0 ? 0 : v * 250 >= 255 ? 255 : (int)(v * 250 + 0.5f)); }
 
 /* ---- ((Triforce) the renderer's dye: no copy of a character's model or textures a puppet; its part textures
-   marked once, in place (each its own id, NP_PART_MIN up: gpu/vk/np_tint.h kPartMin), as its model names them, and each puppet's
+   marked once, in place (each its own id, NP_PART_MIN up: gpu/vk/char_dye.h kPartMin), as its model names them, and each puppet's
    colours named to the renderer as dyes of those ids for its slot (hos_netplay_char_tints); the renderer gives that puppet's draws
    (by its skinning palette: host/netplay_puppet.c) dyed copies. A puppet costs the game no memory of its colours */
 #define NP_PART_MIN 1000
@@ -1211,8 +1211,10 @@ int hos_netplay_char_tints(int slot, const char *hero, int child, const NpColor 
 }
 /* host/netplay_puppet.c: a puppet's skinning palette's place to the renderer (0: its puppet gone) */
 void hos_netplay_palette_say(int slot, uint64_t at) {
-    for (int i = 0; i < 8; i++) rx_option_set(HOS_OPT_NP_TINT_BYTE, (int)(at >> (8 * i) & 0xff));
-    rx_option_set(HOS_OPT_NP_TINT_SAID, (int)(0x40000000u | (unsigned)slot));
+    uint8_t say[8];
+    for (int i = 0; i < 8; i++) say[i] = (uint8_t)(at >> (8 * i));
+    void hos_dye_say(unsigned id, const uint8_t *say, int n);
+    hos_dye_say(0x40000000u | (unsigned)slot, say, 8);
 }
 
 /* host/netplay_skel.c: a character's model of an age, unpacked, for its skeleton's bones (a player's pose on a puppet of another

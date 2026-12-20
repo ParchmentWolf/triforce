@@ -143,6 +143,15 @@ struct Reader {
         std::vector<unsigned char> packed;
         return dict && read_file(romfs + path, packed) && unzstd(packed, dict, out);
     }
+    /// ((Triforce) a mod's, by its own place: packed with the game's dictionary, without one, or not at all)
+    bool read_mod(const char* file, std::vector<unsigned char>& out) const {
+        std::vector<unsigned char> packed;
+        if (!read_file(file, packed) || packed.size() < 8) return false;
+        static const unsigned char zs[4] = {0x28, 0xb5, 0x2f, 0xfd};
+        if (memcmp(packed.data(), zs, 4)) return out.swap(packed), true;
+        const bool own = ZSTD_getDictID_fromFrame(packed.data(), packed.size()) != 0;
+        return unzstd(packed, own ? dict : nullptr, out) || unzstd(packed, own ? nullptr : dict, out);
+    }
 };
 
 } // namespace mkwvk::game_font
