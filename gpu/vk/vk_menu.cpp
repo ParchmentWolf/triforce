@@ -13234,6 +13234,8 @@ constexpr CosPart cos_parts[] = {
     {"hover_boots", "Gold", 3, {4, 4}, 0xd9c36a},
     {"hover_leather", "Leather", 3, {4, 4}, 0x6a4c38},
     {"hover_cloth", "Cloth", 3, {4, 4}, 0x6d5672},
+    {"hover_shell", "Toe and heel", 3, {4, 4}, 0xc8b478},
+    {"hover_wings", "Wings", 3, {4, 4}, 0xb4b4ba},
     {"kokiri_blade", "Blade", 4, {1, 1}, 0xb0aca2},
     {"kokiri_hilt", "Hilt", 4, {1, 1}, 0x5a4028},
     {"kokiri_sword", "Gem", 4, {1, 1}, 0xb03040},

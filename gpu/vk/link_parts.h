@@ -54,6 +54,8 @@ static const LinkPiece link_pieces[] = {
     {"adult", "hover_boots", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 38, 70, 0.2f},
     {"adult", "hover_leather", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 8, 38, 0.1f},
     {"adult", "hover_cloth", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 250, 340, 0.08f},
+    {"adult", "hover_wings", "Mt_Boots_Armor_Adult_HoverBoot_Alb", 0, 0, 0},   /* (the rest of it) */
+    {"adult", "hover_shell", "Mt_Boots_TransParent_Armor_Adult_HoverBoot_Alb", 0, 0, 0},   /* (the clear toe and heel over them) */
     {"adult", "kokiri_sword", "Mt_Weapon_Sword_Kokiri_Alb", 330, 368, 0.3f},   /* (the swords and shields, whoever has them: a part without hues is what the ones before it leave) */
     {"adult", "kokiri_hilt", "Mt_Weapon_Sword_Kokiri_Alb", 8, 60, 0.16f},
     {"adult", "kokiri_blade", "Mt_Weapon_Sword_Kokiri_Alb", 0, 0, 0},
