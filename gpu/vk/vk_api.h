@@ -335,6 +335,9 @@ enum { HOS_OPT_FPS_CAP_ROW = 342 };
    again, is taken off (host/radial_menu_game.c gear_put_on, and the pause menu's Equipment page). HOS_OPT_ALLOW_UNEQUIP, option:
    1 an item put on the D-pad or a C button that already holds it empties it (gpu/vk/radial_menu.cpp dpad_put) */
 enum { HOS_OPT_EQUIP_TOGGLE = 360, HOS_OPT_ALLOW_UNEQUIP = 361 };
+/* ((Triforce) Mechanics > Items' Bow/Slingshot, HOS_OPT_CROSS_RANGED, option: 1 with Cheats' Timeless Equipment on, young Link
+   wields the Bow and the adult the Slingshot as their own (host/radial_menu_game.c timeless_ranged swaps them otherwise) */
+enum { HOS_OPT_CROSS_RANGED = 362 };
 enum { HOS_OPT_HUD_PLACEMENT = 343, HOS_OPT_HUD_HEALTH, HOS_OPT_HUD_BUTTONS, HOS_OPT_HUD_MINIMAP };
 enum { HOS_HUD_DEFAULT_PLACEMENT = 16 | (16 << 6) | (100 << 12) };
 /* ((Triforce) 380 to 389: Threaded rendering's. HOS_OPT_RENDER_THREAD, option: 1 when the replay runs on a thread of its own
