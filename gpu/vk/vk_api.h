@@ -304,6 +304,12 @@ enum { HOS_FILE_MODE_SHIFT = 4 };
 /* ((Triforce) the Randomizer page's settings (gpu/vk/rando_rows.h, OOTRR's by their index), option: from HOS_OPT_RANDO_BASE on.
    Theirs from 16384, past NetPlay's (4096 on, its named targets' at 8192 and 9216; 10240 to 16383 left for NetPlay to grow) */
 enum { HOS_OPT_RANDO_BASE = 16384 };
+/* ((Triforce) a Randomizer seed made (host/rando_seed.c). HOS_OPT_RANDO_ASK, option: 1 once the Game Mode screen's Generate was
+   chosen (its settings written: randomizer_seed.json beside triforce_options.ini), else 0. HOS_OPT_RANDO_SAID, option_set: what
+   became of it, a HOS_RANDO_* (MAKING while OOTRR runs; DONE: its file made and kept as the next start's, the menu restarts) */
+enum { HOS_OPT_RANDO_ASK = 20480, HOS_OPT_RANDO_SAID = 20481 };
+enum { HOS_RANDO_IDLE, HOS_RANDO_MAKING, HOS_RANDO_DONE, HOS_RANDO_NO_TOOL, HOS_RANDO_NO_SETTINGS, HOS_RANDO_GENERATE_FAILED,
+       HOS_RANDO_BUILD_FAILED, HOS_RANDO_FOLDER_FAILED };
 /* ((Triforce) 11-24: the Graphics and Display tabs' feature rows, 240 to 279 theirs. HOS_OPT_SHADOW_RES, option: the
    Graphics tab's Shadow resolution row, the size the sun's shadow cascades are drawn at: 0 the game's own (1600), 1 2200,
    2 3072 (host/oot_shadow.c, read each frame; host/oot_shadow_fit.c keeps the nearest cascade steady at 3072) */

@@ -332,6 +332,26 @@ const char *hos_save_files_dir(int *first) {
     *first = entry_now == 0;
     return user_dir;
 }
+/* ((Triforce) game modes) this run's file's mode: host/mods.c serves a randomizer seed's own files with it. Vanilla while off */
+int hos_save_files_mode(void) { return started ? entries[entry_now].mode : SAVE_MODE_VANILLA; }
+/* host/rando_seed.c: the folder a mode's files are in, beside Vanilla's ("...\\randomizer"). 1 when it fits */
+int hos_save_files_mode_root(int mode, char *out, size_t cap) {
+    char one[FILES_PATH];
+    if (!started || !save_files_mode_folder(base_dir, mode, "user-x", one, sizeof one)) return 0;
+    return snprintf(out, cap, "%.*s", (int)strlen(one) - 7, one) < (int)cap;
+}
+/* host/rando_seed.c: a mode's file just made, kept as the next start's (the menu then restarts the game, as for a file chosen
+   at the file select); this run plays the file it started on. 1 when kept */
+int hos_save_files_pick(int mode, const char *folder) {
+    if (!started || mode <= SAVE_MODE_VANILLA || mode >= SAVE_MODES || !save_files_folder_name_ok(folder, strlen(folder))) return 0;
+    const SaveFiles was = files;
+    files.mode = mode, files.chosen = (int64_t)time(NULL);
+    snprintf(files.folder, sizeof files.folder, "%s", folder);
+    const int kept = files_save();
+    hos_log("save files: %s file %s made: %s", save_mode_dirs[mode], folder, kept ? "the game starts again on it" : "it could not be kept");
+    files = was;
+    return kept;
+}
 static void name_files(void) {
     for (int i = 0; i < entry_n; i++) {
         char when[32], picture[FILES_PATH + 96], shown[SAVE_CARD_PLACE + 96], made[32] = "", name[SAVE_FILE_NAME + 24];

@@ -246,4 +246,7 @@ int hos_save_files_on(void);
 const char *hos_save_files_dir(int *first);
 const char *hos_save_files_start(const char *game_dir, const char *base_user);
 void hos_save_files_frame(void);
+int hos_save_files_mode(void);
+int hos_save_files_mode_root(int mode, char *out, size_t cap);
+int hos_save_files_pick(int mode, const char *folder);
 #endif
