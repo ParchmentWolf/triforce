@@ -2913,6 +2913,8 @@ NV(nvnQueuePresentTexture) {
     hos_mod_cheats_frame();
     void hos_save_files_frame(void);
     hos_save_files_frame();   /* ((Triforce) host/save_files.c: the title's file select; nothing while it is off) */
+    void hos_rando_frame(void);
+    hos_rando_frame();   /* ((Triforce) host/rando_seed.c: Game Mode's Generate, a Randomizer seed made */
     void hos_achievements_frame(void);
     hos_achievements_frame();   /* ((Triforce) host/achievements.c: its lists read and named to the menu; nothing while it is off) */
 }
