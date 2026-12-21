@@ -21,11 +21,41 @@
 
 enum { SAVE_FILES = 3, SAVE_FILE_NAME = 24, SAVE_FILES_CHOSEN_S = 180 /* (a restart is a few seconds; a start long after it asks again) */ };
 
+/* ((Triforce) Game modes: each its own saves. Vanilla is the three files above, where they always were; another mode's files
+   are folders in a folder of its own beside them (beside "user": the game folder on Windows, the saves' folder on Linux),
+   one folder a file, named "user-" and what tells it apart (a randomizer seed's: its seed, settings and version, hashed).
+   The file select shows a tab for each mode, the files of the one chosen (SAVE_ENTRIES in all, the three first) */
+enum { SAVE_MODE_VANILLA, SAVE_MODE_RANDO, SAVE_MODES, SAVE_FOLDER_NAME = 40, SAVE_ENTRIES = 32 };
+static const char *const save_mode_dirs[SAVE_MODES] = {"", "randomizer"};   /* (a mode's folder; Vanilla's files are none's) */
+
 typedef struct SaveFiles {
-    int current;                                   /* 0 to SAVE_FILES - 1 */
+    int current;                                   /* 0 to SAVE_FILES - 1: Vanilla's */
     int64_t chosen;                                /* unix time of the choice a restart follows, 0 none */
     char names[SAVE_FILES][SAVE_FILE_NAME + 1];
+    int mode;                                      /* the mode the next start plays: SAVE_MODE_VANILLA, its file `current` */
+    char folder[SAVE_FOLDER_NAME + 1];             /* another mode's: its file's folder ("user-3f9a2c71"), "" none */
 } SaveFiles;
+
+/* A mode's file folder's name as one may be: "user-", then letters, digits, '-' and '_' alone (nothing that leaves the
+   mode's folder), SAVE_FOLDER_NAME at most */
+static inline int save_files_folder_name_ok(const char *name, size_t n) {
+    if (n <= 5 || n > SAVE_FOLDER_NAME || memcmp(name, "user-", 5)) return 0;
+    for (size_t i = 5; i < n; i++) {
+        const char ch = name[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')) return 0;
+    }
+    return 1;
+}
+/* A mode's file's folder: beside base (the folder the game always had), in the mode's own folder. 1 when it fits */
+static inline int save_files_mode_folder(const char *base, int mode, const char *folder, char *out, size_t cap) {
+    if (mode <= SAVE_MODE_VANILLA || mode >= SAVE_MODES || !save_files_folder_name_ok(folder, strlen(folder))) return 0;
+    size_t n = strlen(base);
+    while (n > 1 && (base[n - 1] == '/' || base[n - 1] == '\\')) n--;
+    while (n && base[n - 1] != '/' && base[n - 1] != '\\') n--;   /* (its parent, with the separator) */
+    const char sep = strchr(base, '\\') ? '\\' : '/';
+    const int len = snprintf(out, cap, "%.*s%s%c%s", (int)n, base, save_mode_dirs[mode], sep, folder);
+    return len > 0 && (size_t)len < cap;
+}
 
 static inline void save_files_defaults(SaveFiles *f) {
     memset(f, 0, sizeof *f);
@@ -47,6 +77,11 @@ static inline void save_files_parse(SaveFiles *f, const char *text) {
         } else if (n > 7 && !memcmp(line, "chosen=", 7)) {
             const long long v = strtoll(line + 7, NULL, 10);
             f->chosen = v > 0 ? v : 0;
+        } else if (n > 5 && !memcmp(line, "mode=", 5)) {
+            for (int m = SAVE_MODE_VANILLA + 1; m < SAVE_MODES; m++)
+                if (n - 5 == strlen(save_mode_dirs[m]) && !memcmp(line + 5, save_mode_dirs[m], n - 5)) f->mode = m;
+        } else if (n > 7 && !memcmp(line, "folder=", 7)) {
+            if (save_files_folder_name_ok(line + 7, n - 7)) memcpy(f->folder, line + 7, n - 7), f->folder[n - 7] = 0;
         } else if (n > 2 && line[0] >= '1' && line[0] < '1' + SAVE_FILES && line[1] == '=') {
             size_t len = n - 2;
             if (len > SAVE_FILE_NAME) {
@@ -59,6 +94,7 @@ static inline void save_files_parse(SaveFiles *f, const char *text) {
         }
         line = *end ? end + 1 : end;
     }
+    if (!f->folder[0]) f->mode = SAVE_MODE_VANILLA;   /* (a mode with no file of it: Vanilla's) */
 }
 
 /* triforce_files.txt's text written into out: its length, 0 when cap is too small for it */
@@ -68,6 +104,11 @@ static inline size_t save_files_write(const SaveFiles *f, char *out, size_t cap)
     size_t at = (size_t)n;
     if (f->chosen > 0) {
         n = snprintf(out + at, cap - at, "chosen=%lld\n", (long long)f->chosen);
+        if (n < 0 || (size_t)n >= cap - at) return 0;
+        at += (size_t)n;
+    }
+    if (f->mode > SAVE_MODE_VANILLA && f->mode < SAVE_MODES && f->folder[0]) {   /* (another mode's file: the start plays it, current is Vanilla's) */
+        n = snprintf(out + at, cap - at, "mode=%s\nfolder=%s\n", save_mode_dirs[f->mode], f->folder);
         if (n < 0 || (size_t)n >= cap - at) return 0;
         at += (size_t)n;
     }
