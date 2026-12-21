@@ -117,54 +117,78 @@ static const Item kItems[] = {
 typedef struct {
     const char *alt[ALTS];
 } Var;
-// A slot: its variants for each era (up to 4; a tap steps through the owned ones; each slot keeps the one chosen last),
-// arrows: the variants drawn as a row of small icons under the first's, and other_age: with none of this age's owned, the
-// other age's shown gray (as the Items page shows them), not usable
+// A slot: its variants (up to 4; a tap steps through the owned ones Link can use now; each slot keeps the one chosen last),
+// the same at either age: one owned but not usable at Link's age is shown gray, and a tap steps past it. arrows: the variants
+// drawn as a row of small icons under the first's
 typedef struct {
-    Var child[4], adult[4];
-    int arrows, other_age;
+    Var v[4];
+    int arrows;
 } SlotDef;
-#define ONE(v) {{{v}}}
-#define ONE2(a, b) {{{a, b}}}
+#define ONE(...) {{{{__VA_ARGS__}}}, 0}
 #define MASKS "Armor_Child_Mask_Truth", "Armor_Child_Mask_Gerudo", "Armor_Child_Mask_Zora", "Armor_Child_Mask_Goron", \
               "Armor_Child_Mask_Bunny", "Armor_Child_Mask_Spooky", "Armor_Child_Mask_Skull", "Armor_Child_Mask_Keaton", \
               "Armor_Child_Mask_Amiibo0", "Armor_Child_Mask_Amiibo1"
-static const SlotDef kSlots[RADIAL_MENU_ITEM_SLOTS] = {
-    {ONE2("Item_Ocarina_Time", "Item_Ocarina_Fairy"), ONE2("Item_Ocarina_Time", "Item_Ocarina_Fairy"), 0},
-    {{{{MASKS}}, {{"Armor_GlassTruth"}}}, {{{MASKS}}, {{"Armor_GlassTruth"}}}, 0},   // (the mask: the latest owned)
-    {{{{"DekuNut"}}, {{"ScrubBusinessSeed"}}}, {{{"DekuNut"}}, {{"ScrubBusinessSeed"}}}, 0},
-    {{{{"DekuStick"}}, {{"Boomerang"}}}, {{{"Hammer"}}, {{"Longshot", "Hookshot"}}}, 0},
-    {ONE("SlingShot"), {{{"Bow"}}, {{"FireArrow"}}, {{"IceArrow"}}, {{"LightArrow"}}}, 1},
-    {{{{"Bomb"}}, {{"Bombchu"}}}, {{{"Bomb"}}, {{"Bombchu"}}}, 0},
-    {ONE("BottleE"), ONE("BottleE"), 0},
-    {ONE("BottleD"), ONE("BottleD"), 0},
-    {ONE("BottleC"), ONE("BottleC"), 0},
-    {ONE("BottleB"), ONE("BottleB"), 0},
-    {ONE("BottleA"), ONE("BottleA"), 0},
-    {ONE("NayruLove"), ONE("NayruLove"), 0},
-    {ONE("FaroreWind"), ONE("FaroreWind"), 0},
-    {ONE("DinFire"), ONE("DinFire"), 0},
-    {{{{"ZeldaLetter", "AlarmCucco", "WeirdEgg"}}},
-     {{{"ClaimCheck", "EyeDrop", "EyeballFrog", "Prescription", "BrokenSword", "PoacherSaw", "OddPowder", "OddMushroom",
-         "CojiroCucco", "PocketCucco", "PocketEgg"}}},
-     0, 1},
-    {ONE("MagicBean"), {{{"Armor_Adult_HeavyBoot"}}, {{"Armor_Adult_HoverBoot"}}}, 0},   // (the beans a child's alone)
+#define CHILD_QUEST "ZeldaLetter", "AlarmCucco", "WeirdEgg"
+#define ADULT_QUEST "ClaimCheck", "EyeDrop", "EyeballFrog", "Prescription", "BrokenSword", "PoacherSaw", "OddPowder", "OddMushroom", \
+                    "CojiroCucco", "PocketCucco", "PocketEgg"
+// (the item radial menu's eight, then the bottles' ten, then the gear radial menu's items (kGearSlots' item): kSlots' index,
+// slot_index)
+enum { kBottleBase = RADIAL_MENU_ITEM_SLOTS, kGearItemBase = kBottleBase + RADIAL_MENU_BOTTLE_SLOTS, kAllSlots = kGearItemBase + 3 };
+static const SlotDef kSlots[kAllSlots] = {
+    // (R, from the top: the slingshot, the boomerang, the bombs, the hookshot, the bow, the hammer, the nuts, the sticks)
+    ONE("SlingShot"),
+    ONE("Boomerang"),
+    {{{{"Bomb"}}, {{"Bombchu"}}}, 0},
+    ONE("Longshot", "Hookshot"),
+    {{{{"Bow"}}, {{"FireArrow"}}, {{"IceArrow"}}, {{"LightArrow"}}}, 1},
+    ONE("Hammer"),
+    {{{{"DekuNut"}}, {{"ScrubBusinessSeed"}}, {{"MagicBean"}}}, 0},
+    ONE("DekuStick"),
+    // (L, from the top: Farore's Wind, Nayru's Love, the ocarina, the bottles right round to the left (the fifth to the first),
+    // the quest item, Din's Fire)
+    ONE("FaroreWind"), ONE("NayruLove"), ONE("Item_Ocarina_Time", "Item_Ocarina_Fairy"),
+    ONE("BottleE"), ONE("BottleD"), ONE("BottleC"), ONE("BottleB"), ONE("BottleA"),
+    {{{{CHILD_QUEST}}, {{ADULT_QUEST}}}, 0},
+    ONE("DinFire"),
+    // (the gear radial menu's: the Hover Boots, the mask (the latest owned) or the Lens of Truth, the Iron Boots)
+    ONE("Armor_Adult_HoverBoot"),
+    {{{{MASKS}}, {{"Armor_GlassTruth"}}}, 0},
+    ONE("Armor_Adult_HeavyBoot"),
 };
+#undef ONE
 namespace mkwvk { int menu_timeless_equipment(); int menu_allow_unequip(); }   // (vk_menu.cpp)
-// ((Triforce) with Cheats' Timeless Equipment on, the slots whose items are one age's alone hold both ages'
-#define BOTH(...) {{__VA_ARGS__}, {__VA_ARGS__}, 0, 0}
-static const struct { int slot; SlotDef def; } kTimelessSlots[] = {
-    {3, BOTH({{"DekuStick"}}, {{"Boomerang"}}, {{"Hammer"}}, {{"Longshot", "Hookshot"}})},
-    {15, BOTH({{"MagicBean"}}, {{"Armor_Adult_HeavyBoot"}}, {{"Armor_Adult_HoverBoot"}})},
-};
-#undef BOTH
-static const SlotDef &slot_def(int slot) {
-    if (mkwvk::menu_timeless_equipment())
-        for (const auto &t : kTimelessSlots)
-            if (t.slot == slot) return t.def;
-    return kSlots[slot];
+// The value usable at Link's age now: one age's alone (the other's gray), either with Cheats' Timeless Equipment on but the
+// quest items, each age's own still
+static bool usable_value(const char *value) {
+    static const char *const kChild[] = {"DekuStick", "Boomerang", "SlingShot", "MagicBean"}, *const kChildQuest[] = {CHILD_QUEST};
+    static const char *const kAdult[] = {"Hammer", "Hookshot", "Longshot", "Bow", "FireArrow", "IceArrow", "LightArrow",
+                                         "Armor_Adult_HeavyBoot", "Armor_Adult_HoverBoot"},
+                             *const kAdultQuest[] = {ADULT_QUEST};
+    const auto in = [&](const char *const *list, size_t n) {
+        for (size_t i = 0; i < n; i++)
+            if (!strcmp(list[i], value)) return true;
+        return false;
+    };
+#define IN(l) in(l, sizeof l / sizeof *l)
+    const bool child = radial_menu_child() != 0, timeless = mkwvk::menu_timeless_equipment() != 0;
+    if (IN(kChildQuest)) return child;
+    if (IN(kAdultQuest)) return !child;
+    if (IN(kChild)) return child || timeless;
+    if (IN(kAdult)) return !child || timeless;
+#undef IN
+    return true;
 }
-static std::atomic<int> g_mem[RADIAL_MENU_ITEM_SLOTS];   // each slot's variant chosen last (its index in its list)
+#undef CHILD_QUEST
+#undef ADULT_QUEST
+static std::atomic<int> g_mem[kAllSlots];   // each slot's variant chosen last (its index in its list)
+static int gear_slot_item(int slot);   // (below)
+// (a radial menu's slot's index in kSlots: the item radial menu's own, the bottles' after them; -1 neither's)
+static int slot_index(int kind, int slot) {
+    if (kind == RADIAL_MENU_ITEMS && slot >= 0 && slot < RADIAL_MENU_ITEM_SLOTS) return slot;
+    if (kind == RADIAL_MENU_BOTTLES && slot >= 0 && slot < RADIAL_MENU_BOTTLE_SLOTS) return kBottleBase + slot;
+    if (kind == RADIAL_MENU_GEAR && slot >= 0 && slot < RADIAL_MENU_GEAR_SLOTS) return gear_slot_item(slot);
+    return -1;
+}
 
 // A bottle's contents (its BottleItem enum's values), their icons and names
 static const char *const kBottle[][3] = {
@@ -290,46 +314,60 @@ static int count_of(const char *value, int *max) {
     return n;
 }
 
-// The item slot now: its variants owned (their indices in the list, *n of them) and the one in use (an index of those)
-static const Var *slot_vars(int slot, int *count) {
-    const Var *vars = radial_menu_child() ? slot_def(slot).child : slot_def(slot).adult;
-    *count = 0;
-    while (*count < 4 && vars[*count].alt[0]) (*count)++;
-    return vars;
-}
-static int slot_current(int slot, const Var *vars, int count, int owned_idx[4], int *n_owned) {
+// The item slot now (its kSlots index): its variants owned and those of them usable (their indices in its list), and the one
+// shown: the one chosen last if usable, else the first usable; none usable, the one chosen last or the first owned, gray
+struct SlotNow {
+    int owned[4], n_owned = 0, usable[4], n_usable = 0, cur = -1;
+    bool gray = false;
+};
+static SlotNow slot_now(int idx) {
+    SlotNow n;
+    const Var *vars = kSlots[idx].v;
     const char *icon, *label;
-    *n_owned = 0;
-    for (int i = 0; i < count; i++)
-        if (variant(&vars[i], &icon, &label)) owned_idx[(*n_owned)++] = i;
-    if (!*n_owned) return -1;
-    const int want = g_mem[slot].load();
-    for (int k = 0; k < *n_owned; k++)
-        if (owned_idx[k] == want) return k;
-    return 0;
+    for (int i = 0; i < 4 && vars[i].alt[0]; i++)
+        if (const char *value = variant(&vars[i], &icon, &label)) {
+            n.owned[n.n_owned++] = i;
+            if (usable_value(value)) n.usable[n.n_usable++] = i;
+        }
+    const int want = g_mem[idx].load();
+    const int *list = n.n_usable ? n.usable : n.owned, count = n.n_usable ? n.n_usable : n.n_owned;
+    n.gray = !n.n_usable && n.n_owned;
+    for (int k = 0; k < count && n.cur < 0; k++)
+        if (list[k] == want) n.cur = want;
+    if (n.cur < 0 && count) n.cur = list[0];
+    return n;
 }
 
 // ((Triforce) a gear made for these ages worn now: by Link's age, or any with Cheats' Timeless Equipment on (vk_menu.cpp))
 static bool wearable_now(bool child, bool adult) { return mkwvk::menu_timeless_equipment() || (radial_menu_child() ? child : adult); }
 
-int radial_menu_slots(int kind) { return kind == RADIAL_MENU_GEAR ? RADIAL_MENU_GEAR_SLOTS : RADIAL_MENU_ITEM_SLOTS; }
+int radial_menu_slots(int kind) {
+    return kind == RADIAL_MENU_GEAR ? RADIAL_MENU_GEAR_SLOTS : kind == RADIAL_MENU_BOTTLES ? RADIAL_MENU_BOTTLE_SLOTS : RADIAL_MENU_ITEM_SLOTS;
+}
 
-// The gear radial menu, clockwise from the top: the swords, the tunics, the shields (three thirds, a third's edge at the top).
-// A slot shows the first of its gear owned (none: empty), gray when Link's age cannot wear it
+// The gear radial menu, clockwise from the top in four groups of three: the Goron and Zora Tunics, the swords down the right,
+// the Hover Boots, the mask and the Iron Boots along the bottom, the shields up the left, the Kokiri Tunic (the top's first).
+// A gear's slot shows the first of its gear owned (none: empty), gray when Link's age cannot wear it; item: the slot an
+// item's instead (kSlots' index), as the item radial menu's
 static const struct {
     const char *alt[3], *label;
     bool child, adult;
+    int item;
 } kGearSlots[RADIAL_MENU_GEAR_SLOTS] = {
-    {{"Weapon_Sword_Kokiri"}, "Kokiri Sword", true, false},
-    {{"Weapon_Sword_Master"}, "Master Sword", false, true},
-    {{"Weapon_Sword_Biggoron", "Weapon_Sword_Giant", "Weapon_Sword_BrokenGiant"}, "Biggoron's Sword", false, true},
-    {{"Armor_Adult_Zora"}, "Zora Tunic", false, true},
-    {{"Armor_Adult_Goron"}, "Goron Tunic", false, true},
-    {{"Armor_Adult_Normal"}, "Kokiri Tunic", false, true},
-    {{"Weapon_Shield_Mirror"}, "Mirror Shield", false, true},
-    {{"Weapon_Shield_Hylian"}, "Hylian Shield", true, true},
-    {{"Weapon_Shield_Deku"}, "Deku Shield", true, false},
+    {{"Armor_Adult_Goron"}, "Goron Tunic", false, true, -1},
+    {{"Armor_Adult_Zora"}, "Zora Tunic", false, true, -1},
+    {{"Weapon_Sword_Kokiri"}, "Kokiri Sword", true, false, -1},
+    {{"Weapon_Sword_Master"}, "Master Sword", false, true, -1},
+    {{"Weapon_Sword_Biggoron", "Weapon_Sword_Giant", "Weapon_Sword_BrokenGiant"}, "Biggoron's Sword", false, true, -1},
+    {{nullptr}, nullptr, false, false, kGearItemBase},
+    {{nullptr}, nullptr, false, false, kGearItemBase + 1},
+    {{nullptr}, nullptr, false, false, kGearItemBase + 2},
+    {{"Weapon_Shield_Mirror"}, "Mirror Shield", false, true, -1},
+    {{"Weapon_Shield_Hylian"}, "Hylian Shield", true, true, -1},
+    {{"Weapon_Shield_Deku"}, "Deku Shield", true, false, -1},
+    {{"Armor_Adult_Normal"}, "Kokiri Tunic", false, true, -1},
 };
+static int gear_slot_item(int slot) { return kGearSlots[slot].item; }
 // the gear of the slot owned (NULL none), *wearable at Link's age
 static const char *gear_slot_owned(int slot, int *wearable) {
     if (slot < 0 || slot >= RADIAL_MENU_GEAR_SLOTS) return NULL;
@@ -358,44 +396,35 @@ int radial_menu_slot(int kind, int slot, RadialMenuSlot *out) {
     memset(out, 0, sizeof *out);
     out->mini_selected = -1, out->count = out->max = -1;
     for (int i = 0; i < 4; i++) out->mini_count[i] = out->mini_max[i] = -1;
-    if (kind == RADIAL_MENU_GEAR) return gear_slot(slot, out);
-    if (slot < 0 || slot >= RADIAL_MENU_ITEM_SLOTS) return 0;
-    int count, owned_idx[4], n_owned;
-    const Var *vars = slot_vars(slot, &count);
-    const int cur = slot_current(slot, vars, count, owned_idx, &n_owned);
+    const int idx = slot_index(kind, slot);
+    if (kind == RADIAL_MENU_GEAR && idx < 0) return gear_slot(slot, out);
+    if (idx < 0) return 0;
+    const SlotNow n = slot_now(idx);
+    if (n.cur < 0) return 0;
+    const Var *vars = kSlots[idx].v;
+    const bool arrows = kSlots[idx].arrows;
     const char *icon, *label;
-    if (cur < 0) {
-        if (!kSlots[slot].other_age) return 0;
-        const Var *other = radial_menu_child() ? kSlots[slot].adult : kSlots[slot].child;
-        for (int i = 0; i < 4 && other[i].alt[0]; i++)
-            if (variant(&other[i], &icon, &label)) {
-                out->label = item_name_text(icon, label);
-                icon_file(&out->main, icon), icon_file(&out->now, icon);
-                out->main.gray = out->now.gray = 1;
-                return 1;
-            }
-        return 0;
-    }
-    const char *value = variant(&vars[owned_idx[cur]], &icon, &label);
+    const char *value = variant(&vars[n.cur], &icon, &label);
     out->label = item_name_text(icon, label);   // (an item's icon is named as the item is)
     out->count = count_of(value, &out->max);   // (the arrows share one count, the bow's)
-    icon_file(&out->now, owned_idx[cur] == 0 || !slot_def(slot).arrows ? icon : kArrowIcon[owned_idx[cur] & 3]);
-    if (slot_def(slot).arrows && !radial_menu_child()) {   // the bow, its arrows under it, the one in use framed
-        icon_file(&out->main, "Weapon_Range_Bow");
-        for (int k = 0; k < n_owned; k++) {
-            icon_file(&out->mini[out->minis], kArrowIcon[owned_idx[k] & 3]);
-            if (k == cur) out->mini_selected = out->minis;
-            out->minis++;
-        }
-        return 1;
-    }
-    icon_file(&out->main, icon);
-    for (int k = 0; k < n_owned && out->minis < 3; k++) {   // the others a tap swaps to
-        const char *other = k != cur ? variant(&vars[owned_idx[k]], &icon, &label) : NULL;
-        if (other) {
+    icon_file(&out->now, n.cur == 0 || !arrows ? icon : kArrowIcon[n.cur & 3]);
+    icon_file(&out->main, arrows ? "Weapon_Range_Bow" : icon);
+    out->main.gray = out->now.gray = n.gray;
+    // (the bow: its arrows under it, the one in use framed; else the others a tap swaps to beside it. Each gray that Link
+    // cannot use now)
+    for (int k = 0; k < n.n_owned && out->minis < (arrows ? 4 : 3); k++) {
+        const int i = n.owned[k];
+        if (!arrows && i == n.cur) continue;
+        const char *other = variant(&vars[i], &icon, &label);
+        if (!other) continue;
+        if (arrows) {
+            icon_file(&out->mini[out->minis], kArrowIcon[i & 3]);
+            if (i == n.cur) out->mini_selected = out->minis;
+        } else {
             out->mini_count[out->minis] = count_of(other, &out->mini_max[out->minis]);
-            icon_file(&out->mini[out->minis++], icon);
+            icon_file(&out->mini[out->minis], icon);
         }
+        out->mini[out->minis++].gray = !usable_value(other);
     }
     return 1;
 }
@@ -406,20 +435,19 @@ int radial_menu_usable(int kind, int slot) {
 }
 
 int radial_menu_can_swap(int kind, int slot) {
-    if (kind != RADIAL_MENU_ITEMS || slot < 0 || slot >= RADIAL_MENU_ITEM_SLOTS) return 0;
-    int count, owned_idx[4], n_owned;
-    const Var *vars = slot_vars(slot, &count);
-    return slot_current(slot, vars, count, owned_idx, &n_owned) >= 0 && n_owned >= 2;
+    const int idx = slot_index(kind, slot);
+    return idx >= 0 && slot_now(idx).n_usable >= 2;
 }
 
 int radial_menu_tap(int kind, int slot, int dir) {
-    if (kind != RADIAL_MENU_ITEMS || slot < 0 || slot >= RADIAL_MENU_ITEM_SLOTS) return 0;
-    int count, owned_idx[4], n_owned;
-    const Var *vars = slot_vars(slot, &count);
-    const int cur = slot_current(slot, vars, count, owned_idx, &n_owned);
-    if (cur < 0 || n_owned < 2) return 0;
-    const int next = (cur + (dir < 0 ? n_owned - 1 : 1)) % n_owned;
-    g_mem[slot].store(owned_idx[next]);
+    const int idx = slot_index(kind, slot);
+    if (idx < 0) return 0;
+    const SlotNow n = slot_now(idx);
+    if (n.n_usable < 2) return 0;
+    int cur = 0;
+    while (cur < n.n_usable && n.usable[cur] != n.cur) cur++;
+    const int next = (cur + (dir < 0 ? n.n_usable - 1 : 1)) % n.n_usable;
+    g_mem[idx].store(n.usable[next]);
     return next > cur ? 1 : 2;
 }
 
@@ -428,12 +456,10 @@ static const char *n64_gear_equip(int cell);
 const char *radial_menu_equip(int slot) {
     if (slot >= 200) return n64_gear_equip(slot - 200);   // ((Triforce) the N64 item menu's Equipment page's cells, 200 on)
     if (slot >= 100) return n64_equip(slot - 100);   // ((Triforce) the N64 item menu's cells, 100 on)
-    if (slot < 0 || slot >= RADIAL_MENU_ITEM_SLOTS) return NULL;
-    int count, owned_idx[4], n_owned;
-    const Var *vars = slot_vars(slot, &count);
-    const int cur = slot_current(slot, vars, count, owned_idx, &n_owned);
+    if (slot < 0 || slot >= kAllSlots) return NULL;   // (the item radial menu's slots, then the bottles' (slot_index))
+    const SlotNow n = slot_now(slot);
     const char *icon, *label;
-    return cur < 0 ? NULL : variant(&vars[owned_idx[cur]], &icon, &label);
+    return n.cur < 0 || n.gray ? NULL : variant(&kSlots[slot].v[n.cur], &icon, &label);
 }
 
 void radial_menu_nav_sound(int sound);
@@ -441,21 +467,23 @@ void radial_menu_swapped(int kind, int slot, int cw);
 
 RadialMenuCtl::Out RadialMenuCtl::step(int held, bool allowed, const float sticks[2][2], uint64_t, int swap) {
     Out o;
-    if (open && !(held & (1 << (open - 1)))) {   // its button let go: the slot held toward used
+    // (its button let go (L the bottles', R the items', the gear's both): the slot held toward used
+    if (open && !(held & (open == RADIAL_MENU_GEAR ? 3 : open == RADIAL_MENU_BOTTLES ? 1 : 2))) {
         if (slot >= 0 && radial_menu_usable(open, slot)) o.used_kind = open, o.used_slot = slot;
         o.closed = true, open = 0;
     }
-    if (!open && held && allowed) open = held & 1 ? RADIAL_MENU_GEAR : RADIAL_MENU_ITEMS;
+    if (open && open != RADIAL_MENU_GEAR && held == 3) open = RADIAL_MENU_GEAR, slot = -1;   // (the other shoulder too: the gear's)
+    if (!open && held && allowed) open = held == 3 ? RADIAL_MENU_GEAR : held & 1 ? RADIAL_MENU_BOTTLES : RADIAL_MENU_ITEMS;
     const int was = slot;
     slot = -1;
     if (!open) return o;
     const int n = radial_menu_slots(open);
-    const float sx = sticks[open - 1][0], sy = sticks[open - 1][1];
+    const int stick = open == RADIAL_MENU_BOTTLES ? 0 : 1;
+    const float sx = sticks[stick][0], sy = sticks[stick][1];
     if (sx * sx + sy * sy > 0.25f) {
         float a = std::atan2(sx, sy);   // 0 up, clockwise
         if (a < 0) a += 2.0f * 3.14159265f;
-        // (the item radial menu's first slot centred at the top; the gear's first starts there: a third's edge at the top)
-        slot = (int)std::floor(a / (2.0f * 3.14159265f / n) + (open == RADIAL_MENU_GEAR ? 0.0f : 0.5f)) % n;
+        slot = (int)std::floor(a / (2.0f * 3.14159265f / n) + 0.5f) % n;   // (each's first slot centred at the top)
     }
     if (const int step = swap && slot >= 0 ? radial_menu_tap(open, slot, swap) : 0) radial_menu_nav_sound(4), radial_menu_swapped(open, slot, step == 1);
     else if (slot >= 0 && slot != was) radial_menu_nav_sound(3);
@@ -506,31 +534,19 @@ int gear_index(const char *name) {
         if (!strcmp(kGear[i].name, name)) return i;
     return -1;
 }
-// (a variant of either age that has the value: its key)
+// (a slot's variant that has the value: its key)
 const char *var_key(const char *value) {
-    for (int age = 0; age < 2; age++)
-        for (int slot = 0; slot < RADIAL_MENU_ITEM_SLOTS; slot++) {
-            const Var *vars = age == 0 ? kSlots[slot].child : kSlots[slot].adult;
-            for (int v = 0; v < 4 && vars[v].alt[0]; v++)
-                for (int k = 0; k < ALTS && vars[v].alt[k]; k++)
-                    if (!strcmp(vars[v].alt[k], value)) return vars[v].alt[0];
-        }
-    return nullptr;
-}
-// (a variant of Link's age now has the value)
-bool in_age(const char *value) {
-    if (mkwvk::menu_timeless_equipment())   // ((Triforce) the other age's bow or slingshot draws his own: host/radial_menu_game.c)
-        for (const char *v : {"SlingShot", "Bow", "FireArrow", "IceArrow", "LightArrow"})
-            if (!strcmp(v, value)) return true;
-    const bool child = radial_menu_child() != 0;
-    for (int slot = 0; slot < RADIAL_MENU_ITEM_SLOTS; slot++) {
-        const Var *vars = child ? slot_def(slot).child : slot_def(slot).adult;
+    for (int slot = 0; slot < kAllSlots; slot++) {
+        const Var *vars = kSlots[slot].v;
         for (int v = 0; v < 4 && vars[v].alt[0]; v++)
             for (int k = 0; k < ALTS && vars[v].alt[k]; k++)
-                if (!strcmp(vars[v].alt[k], value)) return true;
+                if (!strcmp(vars[v].alt[k], value)) return vars[v].alt[0];
     }
-    return false;
+    return nullptr;
 }
+// (the value usable at Link's age now: ((Triforce) with Timeless Equipment the other age's bow or slingshot draws his own,
+// host/radial_menu_game.c)
+bool in_age(const char *value) { return usable_value(value); }
 const char *key_of(const char *value) {
     if (!value || !*value) return nullptr;
     if (const char *k = var_key(value)) return k;
@@ -669,19 +685,17 @@ int dpad_item(int dir, const char **value, const char **icon, const char **label
 int dpad_item_of(const std::string &k, const char **value, const char **icon, const char **label) {
     *value = nullptr;
     if (k.empty()) return 0;
-    const bool child = radial_menu_child() != 0;
     const Item *any = nullptr;
-    for (int pass = 0; pass < 2; pass++)
-        for (int slot = 0; slot < RADIAL_MENU_ITEM_SLOTS; slot++) {
-            const Var *vars = (pass == 0) == child ? kSlots[slot].child : kSlots[slot].adult;
-            for (int v = 0; v < 4 && vars[v].alt[0]; v++) {
-                if (k != vars[v].alt[0]) continue;
-                if (const char *owned_value = variant(&vars[v], icon, label)) return *value = owned_value, pass == 0 || in_age(owned_value) ? 1 : 2;
-                if (pass == 0 && bag_held(k))
-                    if (const Item *it = item_of(vars[v].alt[0])) return *value = it->value, *icon = it->name, *label = it->label, 1;
-                if (!any) any = item_of(vars[v].alt[0]);
-            }
+    for (int slot = 0; slot < kAllSlots; slot++) {
+        const Var *vars = kSlots[slot].v;
+        for (int v = 0; v < 4 && vars[v].alt[0]; v++) {
+            if (k != vars[v].alt[0]) continue;
+            if (const char *owned_value = variant(&vars[v], icon, label)) return *value = owned_value, usable_value(owned_value) ? 1 : 2;
+            if (bag_held(k) && usable_value(vars[v].alt[0]))
+                if (const Item *it = item_of(vars[v].alt[0])) return *value = it->value, *icon = it->name, *label = it->label, 1;
+            if (!any) any = item_of(vars[v].alt[0]);
         }
+    }
     if (!any) return 0;
     *icon = any->own == OWN_BOTTLE ? kBottle[0][1] : any->name, *label = any->label, *value = any->value;
     return 2;
@@ -1507,7 +1521,8 @@ int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int wa
 radial:
     if (overlay != 1) return 0;
     w.n64_open = 0, w.n64_pending = 0;
-    const int held = want == RADIAL_MENU_GEAR ? 1 : want == RADIAL_MENU_ITEMS ? 2 : 0;
+    const bool both = (*buttons >> kL & 1) && (*buttons >> kR & 1);   // (L and R held together: the gear's)
+    const int held = !want ? 0 : both ? 3 : want == 1 ? 1 : want == 2 ? 2 : 0;   // (the host's want: 1 L, 2 R; radial_menu.h RadialMenuCtl's bits)
     // (the left stick picks for both, as the N64 item menu's cursor: the right stick stays free for the R Stick Mode's C buttons,
     // whose flick puts what it points at on C-left, C-right or C-down, below)
     const float lx = left[0] / 32767.0f, ly = left[1] / 32767.0f, sticks[2][2] = {{lx, ly}, {lx, ly}};
@@ -1529,7 +1544,7 @@ radial:
         if (flick >= 4 && flick != w.radial_flick && slot >= 0) {
             const char *member, *value = nullptr;
             if (radial_menu_usable(open, slot))
-                value = open == RADIAL_MENU_GEAR ? radial_menu_gear_equip(slot, &member) : radial_menu_equip(slot);
+                value = slot_index(open, slot) < 0 ? radial_menu_gear_equip(slot, &member) : radial_menu_equip(slot_index(open, slot));
             if (!key_of(value)) put_refused(open, slot);
             else if (const int put = dpad_put(flick, key_of(value))) fly_start(flick, open, slot, false, 0, 0, put == 2, key_of(value));
         }
@@ -1544,7 +1559,7 @@ radial:
             const int open = w.pad.open, slot = w.pad.slot;
             const char *member, *value = nullptr;
             if (slot >= 0 && radial_menu_usable(open, slot))
-                value = open == RADIAL_MENU_GEAR ? radial_menu_gear_equip(slot, &member) : radial_menu_equip(slot);
+                value = slot_index(open, slot) < 0 ? radial_menu_gear_equip(slot, &member) : radial_menu_equip(slot_index(open, slot));
             if (slot < 0) continue;   // (the stick at no slot: nothing; a direction is never emptied, as the N64's C buttons)
             if (!key_of(value)) put_refused(open, slot);
             else if (const int put = dpad_put(d, key_of(value))) fly_start(d, open, slot, false, 0, 0, put == 2, key_of(value));
@@ -1563,6 +1578,7 @@ int radial_menu_used(int *kind, int *slot) {
     std::lock_guard<std::mutex> lk(w.mu);
     if (!w.used_kind) return 0;
     *kind = w.used_kind, *slot = w.used_slot, w.used_kind = 0;
+    if (const int idx = slot_index(*kind, *slot); idx >= 0) *kind = RADIAL_MENU_ITEMS, *slot = idx;   // (radial_menu_equip's slots; the gear's own kept)
     return 1;
 }
 
