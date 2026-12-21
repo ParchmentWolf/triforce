@@ -9329,9 +9329,9 @@ void draw_radial_menu(ui::Ctx& c, int kind, int picked) {
     if (n <= 0) return;
     const ImVec2 mid(c.w * 0.5f, c.h * 0.5f);
     const float R = 0.36f * std::min(c.w, c.h), r = 0.34f * R, pi = 3.14159265f, step = 2 * pi / n;
-    // ((Triforce) the item radial menu's first slot centred at the top; the gear's a half slot on: a third's edge at the top,
-    // its swords, tunics and shields three thirds)
-    const float turn = kind == RADIAL_MENU_GEAR ? 0.5f : 0.0f;
+    // ((Triforce) each radial menu's first slot centred at the top; the gear's in four groups of three (the tunics at the top,
+    // the swords, the boots and the mask, the shields), a heavier line between them)
+    const float turn = 0.0f;
     c.d->AddCircleFilled(mid, R, ui::rgba(24, 18, 12, 235), 96);
     const auto at = [&](float a, float rad) { return ImVec2(mid.x + std::sin(a) * rad, mid.y - std::cos(a) * rad); };
     // (each slot's icon as large as fits between its lines and the rings)
@@ -9348,7 +9348,7 @@ void draw_radial_menu(ui::Ctx& c, int kind, int picked) {
             for (int k = 12; k >= 0; k--) c.d->PathLineTo(at(a0 + (a1 - a0) * k / 12, r));
             c.d->PathFillConcave(ui::rgba(150, 112, 50, 235));
         }
-        c.d->AddLine(at(a0, r), at(a0, R), ui::kGold, kind == RADIAL_MENU_GEAR && i % 3 == 0 ? 4.0f : 2.0f);
+        c.d->AddLine(at(a0, r), at(a0, R), ui::kGold, kind == RADIAL_MENU_GEAR && i % 3 == 2 ? 4.0f : 2.0f);
         // (its count between the icon and the inner ring, its swaps by the outer one; none while it flies to the D-pad: pulled)
         if (i != fly_slot && radial_menu_slot(kind, i, &s)) {
             ImVec2 spot = at(ai, ring);
@@ -9710,6 +9710,7 @@ static N64Look n64_look(const char* tx) {
     static const struct { const char* tex; bool mirror; float deg, sx, sy, ox, oy; } kTurn[] = {
         {"Weapon_Range_Bow", true, 0, 1, 1, 0.1f, -0.1f},     {"Weapon_Range_SlingShot", true, 40, 0.9f, 0.9f, 0, 0},
         {"Item_Hammer", true, 80, 1, 1, -0.1f, 0},                {"Item_Arrow_Fire", false, -90, 1.25f, 1.25f, 0, 0},
+        {"Item_Arrow_Normal", false, -90, 1.25f, 1.25f, 0, 0},
         {"Item_Arrow_Ice", false, -90, 1.25f, 1.25f, 0, 0},       {"Item_Arrow_Light", false, -90, 1.25f, 1.25f, 0, 0},
         {"Item_DekuNut", true, -10, 0.9f, 0.9f, 0, 0},                  {"Item_Bomb", false, 40, 1, 1, 0, 0.05f},
         {"Item_Boomerang", false, -45, 1, 1, 0, 0},               {"Item_Ocarina_Time", true, -15, 1.1f, 1.1f, 0, 0},
@@ -10945,7 +10946,7 @@ static ImVec2 radial_slot_at(const ui::Ctx& c, int kind, int slot, float* icon) 
     }
     const int n = std::max(1, radial_menu_slots(kind));
     const float R = 0.36f * std::min(c.w, c.h), r = 0.34f * R, step = 2 * 3.14159265f / n, ring = 0.5f * (R + r);
-    const float a = (slot + (kind == RADIAL_MENU_GEAR ? 0.5f : 0.0f)) * step;
+    const float a = slot * step;
     *icon = 0.92f * std::min(2 * ring * std::sin(step * 0.5f), R - r);
     return ImVec2(c.w * 0.5f + std::sin(a) * ring, c.h * 0.5f - std::cos(a) * ring);
 }
