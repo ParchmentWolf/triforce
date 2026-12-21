@@ -69,6 +69,15 @@ int main() {
     CHECK(modes.count_in(0) == 4 && modes.count_in(1) == 2 && modes.nth(1, 0) == 3 && modes.nth(1, 1) == 4 && modes.nth(1, 2) == -1
           && modes.place_in_mode(4) == 1 && modes.place_in_mode(5) == 3 && modes.mode_of(3) == 1 && modes.mode_of(40) == 0
           && modes.saved(4) && !modes.saved(3) && modes.current() == 1 && !modes.choose(4) && modes.take_ask() == 5);
+    // ((Triforce) a seed's hash after the card's time: five ids, more left out, none kept where the card has none
+    static sf::List hashed;
+    say(hashed, "Seed x\n\n\nKokiri Forest|1|3|-1||Item_Bottle,Weapon_Range_Bow,Item_Bomb,Item_Hookshot,Item_DinFire,Item_Extra");
+    hashed.add(1 << sf::kModeShift);
+    say(hashed, "File 1\n\n\n|0|0|-1||");
+    hashed.add(0);
+    hashed.done(2);
+    CHECK(!strcmp(hashed.hash[0][0], "Item_Bottle") && !strcmp(hashed.hash[0][4], "Item_DinFire") && !strcmp(hashed.places[0], "Kokiri Forest")
+          && hashed.hearts[0] == 3 && !hashed.hash[1][0][0]);
     // a name longer than its room: cut, never inside a letter
     static sf::List wide;
     for (int i = 0; i < 23; i++) wide.text('n');

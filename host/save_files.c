@@ -74,10 +74,11 @@ static void entries_list(void) {
         qsort(entries + first, (size_t)(entry_n - first), sizeof *entries, entry_order);
     }
 }
-/* A file's name as the file select shows it: Vanilla's from triforce_files.txt; another mode's from its folder ("Seed 3f9a2c71") */
+/* A file's name as the file select shows it: Vanilla's from triforce_files.txt; another mode's its folder's id alone ("3f9a2c71de":
+   the card's tag holds about ten letters, and "Playing" sits left of it) */
 static void entry_name(const FileEntry *e, char *out, size_t cap) {
     if (e->mode == SAVE_MODE_VANILLA) snprintf(out, cap, "%s", files.names[e->file]);
-    else snprintf(out, cap, "%s %.16s", e->mode == SAVE_MODE_RANDO ? "Seed" : "File", e->folder + 5);
+    else snprintf(out, cap, "%.16s", e->folder + 5);
 }
 
 /* On unless HOS_SAVE_FILES=0 ((Triforce) 11-23, the owner's word: on by default; File 1 is the folder the game always had, so
@@ -352,15 +353,34 @@ int hos_save_files_pick(int mode, const char *folder) {
     files = was;
     return kept;
 }
+/* ((Triforce) game modes) a randomizer seed's hash (its folder's hash.txt, host/rando_seed.c: OOTRR's five icons, the game's ids,
+   comma-separated): "" none. Only letters, digits, '_' and ',' are kept */
+static void hash_of(const FileEntry *e, char *out, size_t cap) {
+    char path[FILES_PATH + 16];
+    out[0] = 0;
+    if (e->mode != SAVE_MODE_RANDO || snprintf(path, sizeof path, "%s%chash.txt", e->dir, strchr(e->dir, '\\') ? '\\' : '/') >= (int)sizeof path) return;
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    char text[256];
+    const size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    size_t k = 0;
+    for (size_t i = 0; i < n && k + 1 < cap; i++) {
+        const char ch = text[i];
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == ',') out[k++] = ch;
+    }
+    out[k] = 0;
+}
 static void name_files(void) {
     for (int i = 0; i < entry_n; i++) {
-        char when[32], picture[FILES_PATH + 96], shown[SAVE_CARD_PLACE + 96], made[32] = "", name[SAVE_FILE_NAME + 24];
+        char when[32], picture[FILES_PATH + 96], shown[SAVE_CARD_PLACE + 360], made[32] = "", name[SAVE_FILE_NAME + 24], hash[200];
         SaveCard card;
         const int saved = last_saved(entries[i].dir, when, sizeof when, picture, sizeof picture);
         card_of(i, &card);
         game_time((time_t)card.saved, made, sizeof made);
         /* (its place, its items, its hearts; then the slot saved in last, -1 not known, and when, as the game writes a time) */
-        snprintf(shown, sizeof shown, "%s|%x|%d|%d|%s", card.place, (unsigned)card.items, card.hearts, card.slot1 - 1, card.slot1 ? made : "");
+        hash_of(&entries[i], hash, sizeof hash);   /* ((Triforce) and a seed's five icons, after the time: host/rando_seed.c */
+        snprintf(shown, sizeof shown, "%s|%x|%d|%d|%s|%s", card.place, (unsigned)card.items, card.hearts, card.slot1 - 1, card.slot1 ? made : "", hash);
         entry_name(&entries[i], name, sizeof name);
         to_menu(name), to_menu("\n"), to_menu(when), to_menu("\n"), to_menu(picture), to_menu("\n"), to_menu(shown);
         rx_option_set(HOS_OPT_FILES_ADD, (saved ? HOS_FILE_SAVED : 0) | (i == entry_now ? HOS_FILE_CURRENT : 0) | entries[i].mode << HOS_FILE_MODE_SHIFT);

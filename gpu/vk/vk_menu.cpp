@@ -8809,6 +8809,8 @@ void files_heart(ui::Ctx& c, float mx, float hy, float slot_w) {
         c.d->AddCircle(ImVec2(mx + fw * 0.24f, fy - fw * 0.13f), fw * 0.29f, ui::rgba(140, 34, 22), 20, std::max(1.0f, fw * 0.06f));
     }
 }
+ImTextureData* wheel_icon(const RadialMenuTex& ic);   // ((Triforce) below: the game's item icons, a seed's hash on its card
+int wheel_icon_state(const RadialMenuTex& ic, float box[4]);
 void draw_files(ui::Ctx& c) {
     const int cur = save_files.current(), n = save_files.count_in(files_tab);   // ((Triforce) the chosen game mode's files
     if (save_files.mode_of(files_choice) != files_tab || files_choice < 0 || files_choice >= save_files.shown()) files_choice = save_files.nth(files_tab, 0);
@@ -8886,7 +8888,8 @@ void draw_files(ui::Ctx& c) {
         const bool carded = saved && (save_files.places[i][0] || save_files.items[i] || save_files.hearts[i]);
         const int items = carded ? save_files.items[i] : 0;
         const float plate_x = 1337, text_x = 482;
-        const float text_right = (items ? plate_x - 108 : 1440) * tx + o.x;
+        const bool hashed = save_files.hash[i][0][0] != 0;   // ((Triforce) a randomizer seed's five icons, under its tag
+        const float text_right = std::min(items ? plate_x - 108 : 1440.0f, hashed ? 990.0f : 1440.0f) * tx + o.x;
         const ImVec2 ta = P(1016, 32), tb = P(1212, 88);   // (the tag, where the game's "Autosave" is)
         if (tag) ui::image(c, tag, ta, tb);
         else c.d->AddRectFilled(ta, tb, i == cur ? ui::kAccent : ui::alpha(ui::kAccent, 0.45f), ui::lu(c, 6));
@@ -8908,6 +8911,19 @@ void draw_files(ui::Ctx& c) {
             files_heart(c, P(x, 0).x, P(0, y).y, 41 * tx);
         }
         files_plate(c, items, P(plate_x, 141), tx);
+        if (hashed) {   // ((Triforce) OOTRR's seed hash: the game's own item icons (UI/Tex/Icon), five in a row under the tag
+            const float side = 44, gap = 6, x0 = 1114 - (5 * side + 4 * gap) * 0.5f, y0 = 100;
+            for (int k = 0; k < save_file_rows::List::kHash && save_files.hash[i][k][0]; k++) {
+                RadialMenuTex ic{};
+                snprintf(ic.file, sizeof ic.file, "UI/Tex/Icon/%s.bntx.zs", save_files.hash[i][k]);
+                snprintf(ic.tex, sizeof ic.tex, "%s", save_files.hash[i][k]);
+                const ImVec2 a0 = P(x0 + k * (side + gap), y0), b0 = P(x0 + k * (side + gap) + side, y0 + side);
+                c.d->AddRectFilled(a0, b0, ui::rgba(10, 8, 6, 150), ui::lu(c, 6));
+                float box[4] = {0, 0, 1, 1};
+                if (ImTextureData* t = wheel_icon(ic); t && wheel_icon_state(ic, box) == 1)
+                    c.d->AddImage(t->GetTexRef(), a0, b0, ImVec2(box[0], box[1]), ImVec2(box[2], box[3]));
+            }
+        }
         // (the game's cursor round the card: its white line on the card's edge, its glow outside. ((Triforce, 11-26) As the
         // game's settings move theirs: the card let go fades its cursor out while the new one fades its in (focus_anim.h,
         // PaCommonBtnThin_00's UnSelect and Select); none slides. Settled at once as the page opens, which fades in whole)
