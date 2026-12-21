@@ -15,6 +15,7 @@ Without it the game is built all the same, and the Game Mode screen says the ran
 import hashlib
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -82,6 +83,27 @@ def fetch(src, say):
         say("OOTRR: %s applied" % p.name)
 
 
+def place_logo(src, dest):
+    """OOTRR's logo (its app icon's largest picture, a PNG: packaging/windows/ootrr.ico) as <dest>/logo.png, for the Game Mode
+    screen's Randomizer card (gpu/vk/vk_menu.cpp). True when it is there"""
+    ico, out = Path(src) / "packaging" / "windows" / "ootrr.ico", Path(dest) / "logo.png"
+    if out.is_file():
+        return True
+    if not ico.is_file():
+        return False
+    b = ico.read_bytes()
+    best = None
+    for i in range(struct.unpack_from("<H", b, 4)[0]):
+        w, _, _, _, _, _, size, at = struct.unpack_from("<BBBBHHII", b, 6 + 16 * i)
+        w = w or 256
+        if b[at:at + 8] == b"\x89PNG\r\n\x1a\n" and (not best or w > best[0]):
+            best = (w, at, size)
+    if not best:
+        return False
+    out.write_bytes(b[best[1]:best[1] + best[2]])
+    return True
+
+
 def build(work, game, say=print):
     """The program into <game>/randomizer-tool: True when it is there for this release and these patches"""
     work, game = Path(work), Path(game)
@@ -89,6 +111,7 @@ def build(work, game, say=print):
     mark = dest / "built_from.txt"
     want = stamp()
     if (dest / program_name()).is_file() and mark.is_file() and mark.read_text(encoding="utf-8").strip() == want:
+        place_logo(work / "ootrr-src", dest)   # (a folder built before the logo was placed: its logo now)
         say("OOTRR %s: the randomizer is the one built before (the same release and patches)" % pinned()[0])
         return True
     tool = cargo()
@@ -114,6 +137,10 @@ def build(work, game, say=print):
     for name in ("LICENSE", "NOTICE"):   # (GPL: its license and the notices of the work it builds on, beside it)
         if (src / name).is_file():
             shutil.copy2(src / name, dest / name)
+    with_logo = dest / "logo.png"
+    if with_logo.is_file():
+        with_logo.unlink()   # (another release's: this one's)
+    place_logo(src, dest)
     mark.write_text(want + "\n", encoding="utf-8")
     say("OOTRR %s: the randomizer is in %s" % (pinned()[0], dest))
     return True

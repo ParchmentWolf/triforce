@@ -46,6 +46,23 @@ def main():
             check([p.name for p in ootrr_tool.patches()] == ["01-a.patch"], "the patches are not the folder's .patch files")
         finally:
             ootrr_tool.HERE = saved
+    # (OOTRR's logo: its icon's largest PNG picture, as logo.png; an icon with no PNG in it: none)
+    import struct
+    with tempfile.TemporaryDirectory() as tmp:
+        src_dir, dest = Path(tmp) / "src", Path(tmp) / "dest"
+        (src_dir / "packaging" / "windows").mkdir(parents=True), dest.mkdir()
+        small, big = b"\x89PNG\r\n\x1a\nsmall", b"\x89PNG\r\n\x1a\nbig one"
+        head = struct.pack("<HHH", 0, 1, 3)
+        at = 6 + 16 * 3
+        entries, data = b"", b""
+        for w, blob in ((32, small), (0, big), (64, b"BMP-ish!")):
+            entries += struct.pack("<BBBBHHII", w, w, 0, 0, 1, 32, len(blob), at + len(data))
+            data += blob
+        (src_dir / "packaging" / "windows" / "ootrr.ico").write_bytes(head + entries + data)
+        check(ootrr_tool.place_logo(src_dir, dest) and (dest / "logo.png").read_bytes() == big, "OOTRR's logo is not its icon's largest PNG")
+        (dest / "logo.png").unlink()
+        (src_dir / "packaging" / "windows" / "ootrr.ico").write_bytes(head + entries.replace(b"\x89PNG", b"XXXX") + data.replace(b"\x89PNG", b"XXXX"))
+        check(not ootrr_tool.place_logo(src_dir, dest) and not (dest / "logo.png").exists(), "a logo was made of an icon with no PNG in it")
     src = (ROOT / "scripts" / "rando" / "ootrr_tool.py").read_text(encoding="utf-8")
     fetch = src[src.index("def fetch("):src.index("def build(")]
     check('"checkout", "-q", "--force", "--detach", commit' in fetch and '"fetch", "-q", "--depth", "1", "origin", commit' in fetch
