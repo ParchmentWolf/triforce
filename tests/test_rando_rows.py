@@ -44,7 +44,7 @@ def main():
     check("enum { HOS_OPT_RANDO_BASE = 16384 };" in api and 16384 + n < 32768, "the Randomizer's ids are not 16384 on")
     check("{TAB_RANDO, TAB_GAMEPLAY, kRandoRow, kRandoRow}," in menu and 'MENU_HEADING(TAB_GAMEPLAY, "Game Modes"),' in menu
           and "rando_rows::kCount == 0) return false;" in menu, "the Randomizer page is not Gameplay's Game Modes row's, shown once it has rows")
-    check("if (ini_row(r) && !rando_row(r)) put(ini_key(r), std::to_string(*r.value));" in menu
+    check(re.search(r"if \(ini_row\(r\)(?: && !np_row\(r\))? && !rando_row\(r\)\) put\(ini_key\(r\), std::to_string\(\*r\.value\)\);", menu)
           and "if (ini_row(r) && rando_row(r)) rando +=" in menu and '"randomizer_options.ini"' in menu,
           "the Randomizer page's rows are not kept in their own file")
     replay = (ROOT / "gpu" / "vk" / "vk_replay.cpp").read_text(encoding="utf-8")
