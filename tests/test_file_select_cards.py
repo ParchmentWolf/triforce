@@ -125,7 +125,8 @@ def main():
           "the plates of the stones and medallions are not taken (by the archive's own spelling)")
 
     draw = function(menu, "void draw_menu(ui::Ctx& c, bool perf_under) {")
-    check("if (page == kFilesPage) files_columns(k, &cx0, &cx1);" in draw, "the file select's column is not its own")
+    # ((Triforce) game modes: the Game Mode page's cards are the file select's, in the same column
+    check("if (page == kFilesPage || page == kGameModePage) files_columns(k, &cx0, &cx1);" in draw, "the file select's column is not its own")
     cols = function(menu, "void files_columns(")
     check("-kFilesColumnHalf" in cols and "kFilesColumnHalf, 0).x" in cols, "the file select's column is not in the middle")
     page = function(menu, "void draw_files(ui::Ctx& c) {")
@@ -136,8 +137,8 @@ def main():
     check("files_focus[i].step(now, i == files_choice, settle);" in page and "ui::alpha(ui::kCursor, k)" in page and
           "ui::glow_layers(c, cursor_glow, a - m, b + m, 150, 120, ui::kCursorGlow, ui::kCursorGlowBase, ui::kCursorGlowHdr, k);" in page,
           "a card's cursor does not fade in and out as the game's settings' buttons'")
-    check("files_screen.step(prof_now(), open_now.load() && page == kFilesPage);" in menu and
-          "files_blur.store(open_now.load() && page == kFilesPage && files_at_title, std::memory_order_relaxed);" in menu and
+    check("files_screen.step(prof_now(), open_now.load() && (page == kFilesPage || page == kGameModePage));" in menu and
+          "files_blur.store(open_now.load() && (page == kFilesPage || page == kGameModePage) && files_at_title, std::memory_order_relaxed);" in menu and
           "bool menu_backdrop_blurred() { return files_blur.load(std::memory_order_relaxed); }" in menu,
           "Save Select's In is not stepped, or the picture behind it over the title not asked out of focus")
     framegen = (VK / "vk_framegen.cpp").read_text(encoding="utf-8")

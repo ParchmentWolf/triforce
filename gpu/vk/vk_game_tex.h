@@ -396,7 +396,10 @@ inline bool make_skin(std::vector<unsigned char>&& bntx_bytes, Skin& skin) {
         "OcarinaMelodyIcon_00", "MapIconCollectSkullSign_00", "RupeeIconNew_00",
         // ((Triforce, 11-25) the plates the stones and the medallions sit in on the game's Load list: the three stones' alone
         // (_00), the six medallions round the three stones (_01); the archive spells them so)
-        "DataFileImportantStateBase_DataDileImportantStateBase_00", "DataFileImportantStateBase_DataDileImportantStateBase_01"};
+        "DataFileImportantStateBase_DataDileImportantStateBase_00", "DataFileImportantStateBase_DataDileImportantStateBase_01",
+        // ((Triforce) game modes: the game's own title logo, the Game Mode screen's Vanilla card's picture (vk_menu.cpp
+        // draw_game_modes). The player's files as the game shipped them: never a randomizer seed's, which writes a line under it)
+        "Logo_USEU_00"};
     for (const char* n : more) {
         const Bntx::Entry* e = bntx.find(n);
         Skin::Entry out;

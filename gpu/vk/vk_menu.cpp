@@ -8554,7 +8554,25 @@ bool rando_settings_write() {
 }
 /// ((Triforce) the title's Game Mode tab opened: the cursor on the mode this run plays)
 focus_anim::Focus modes_focus[save_file_rows::kModes], modes_ask_focus[2];
+/// ((Triforce) OOTRR's logo for the Randomizer card: <game>/randomizer-tool/logo.png, placed with the randomizer by
+/// scripts/rando/ootrr_tool.py. Read once, at the first opening; none there: the card's own words
+FilePicture rando_logo;
+void rando_logo_load() {
+    if (rando_logo.state) return;
+    rando_logo.state = 3;
+    const std::string dir = mods::game_folder_path();
+    const char sep = dir.find('\\') != std::string::npos ? '\\' : '/';
+    const std::string path = dir + (dir.empty() || dir.back() == sep ? "" : std::string(1, sep)) + "randomizer-tool" + sep + "logo.png";
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return;
+    std::string bytes(size_t(1) << 20, '\0');
+    bytes.resize(fread(bytes.data(), 1, bytes.size(), f));
+    fclose(f);
+    if (mods::decode_image(bytes, 512, rando_logo.rgba, &rando_logo.w, &rando_logo.h) && rando_logo.w > 0 && rando_logo.h > 0) rando_logo.state = 1;
+    else logf("menu: Game Mode: OOTRR's logo could not be read (%s)", path.c_str());
+}
 void modes_open() {
+    rando_logo_load();
     page = kGameModePage, files_at_title = true, modes_ask = false, modes_ask_sel = 0, modes_note = nullptr;
     modes_choice = std::clamp(save_files.mode_of(save_files.current()), 0, save_file_rows::kModes - 1);
 }
@@ -8582,7 +8600,32 @@ void draw_game_modes(ui::Ctx& c) {
         const float cut = 28 * tx;
         const ImVec2 poly[6] = {ImVec2(pa.x + cut, pa.y), ImVec2(pb.x, pa.y), pb, ImVec2(pa.x + cut, pb.y), ImVec2(pa.x, pb.y - cut), ImVec2(pa.x, pa.y + cut)};
         c.d->AddConvexPolyFilled(poly, 6, i ? ui::rgba(30, 18, 40, 255) : ui::rgba(18, 26, 14, 255));
-        ui::text_mid_centre(c, c.f.strong, ui::lu(c, 46), (pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f, ui::kGoldHi, kFileModes[i]);
+        FilePicture& logo = rando_logo;
+        if (i == 1 && logo.state == 1) {   // (OOTRR's logo: its texture at the first drawing)
+            logo.texture = IM_NEW(ImTextureData)();
+            logo.texture->Create(ImTextureFormat_RGBA32, logo.w, logo.h);
+            memcpy(logo.texture->GetPixels(), logo.rgba.data(), logo.rgba.size());
+            logo.texture->UseColors = true;
+            ImGui::RegisterUserTexture(logo.texture);
+            logo.rgba.clear(), logo.rgba.shrink_to_fit();
+            logo.state = 2;
+        }
+        const ui::Art* game_logo = i == 0 ? ui::art("Logo_USEU_00") : nullptr;   // (Vanilla: the game's own title logo)
+        // (a logo whole, in the middle of the picture's place, a margin round it)
+        const auto fit = [&](float iw, float ih, ImVec2* a0, ImVec2* b0) {
+            const float m = 10 * tx, bw = pb.x - pa.x - 2 * m, bh = pb.y - pa.y - 2 * m, k = std::min(bw / iw, bh / ih);
+            const ImVec2 mid((pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f);
+            *a0 = ImVec2(mid.x - iw * k * 0.5f, mid.y - ih * k * 0.5f), *b0 = ImVec2(mid.x + iw * k * 0.5f, mid.y + ih * k * 0.5f);
+        };
+        ImVec2 la, lb;
+        if (i == 1 && logo.state == 2 && logo.texture) {
+            fit((float)logo.w, (float)logo.h, &la, &lb);
+            c.d->AddImage(logo.texture->GetTexRef(), la, lb);
+        } else if (game_logo && game_logo->w > 0 && game_logo->h > 0) {
+            fit(game_logo->w, game_logo->h, &la, &lb);
+            ui::image(c, game_logo, la, lb);
+        } else
+            ui::text_mid_centre(c, c.f.strong, ui::lu(c, 46), (pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f, ui::kGoldHi, kFileModes[i]);
         // (its name where a save's place is, what it is under it where the hearts are)
         const float text_x = 482, text_right = 1440 * tx + o.x;
         c.d->PushClipRect(P(text_x, 30), ImVec2(text_right, P(0, 150).y), true);
