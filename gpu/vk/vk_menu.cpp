@@ -3429,6 +3429,12 @@ Row rows[] = {
     // ((Triforce) host/radial_menu_game.c gear_put_on and the pause menu's Equipment page: the empty value a new game starts with
     {TAB_ITEMS, "Equipment Toggle", &opts.equip_toggle, 0, 1, 1, tx_onoff,
      "Choosing the sword or shield Link already has equipped takes it off.", nullptr, false, true, -1, false, "equip_toggle"},
+    MENU_HEADING(TAB_ITEMS, "Bow/Slingshot"),
+    // ((Triforce) Timeless Equipment's: each age's ranged weapon lent to the other (scripts/add_anims/lend_anims.py), the swap
+    // host/radial_menu_game.c timeless_ranged makes otherwise left off
+    {TAB_ITEMS, "Bow as Child, Slingshot as Adult", &opts.cross_ranged, 0, 1, 1, tx_onoff,
+     "With Timeless Equipment on, young Link shoots the Bow and adult Link the Slingshot, instead of each using his own.", nullptr,
+     false, true, -1, false, "cross_ranged"},
     // ((Triforce) the enemies', mini-bosses' and bosses' modifiers (host/oot_difficulty.c; NetPlay's Difficulty page keeps the Scale
     // rows, how a lobby's players count): a named one's own while its Use Override is On, its kind's General ones else
     MENU_HEADING(TAB_DIFFICULTY, "Difficulty"),
@@ -13465,6 +13471,7 @@ int menu_grass_distance() { return __atomic_load_n(&opts.grass_distance, __ATOMI
 int menu_heart_protection() { return opts.infinite_health ? 1 : -1; }
 int menu_timeless_equipment() { return opts.timeless_equipment != 0; }
 int menu_allow_unequip() { return opts.allow_unequip != 0; }
+int menu_cross_ranged() { return opts.cross_ranged != 0 && opts.timeless_equipment != 0; }
 int menu_super_tunic() { return opts.super_tunic != 0; }
 int menu_fireproof_shield() { return opts.fireproof_shield != 0; }
 int menu_no_clip() { return opts.no_clip != 0; }
