@@ -30,6 +30,7 @@
 #include <unordered_set>
 #include <shared_mutex>   // (RX_VK_SEG_EARLY: ub_grow_mu)
 
+#include "rando_rows.h"   // ((Triforce) the Randomizer page's settings, for HOS_OPT_RANDO_BASE
 #include "vk_dlssg.h"
 #include "vk_n64.h"   // ((Triforce, N64 Classic) its frame rate for the host: HOS_OPT_N64_FPS)
 #include "colour_vision.h"   // ((Triforce) the Colour vision correction row: the picture to vk_framegen.cpp framegen_scale)
@@ -11839,6 +11840,8 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_BUG_SHOT) return menu_bug_shot();   // (and a bug capture's picture: host/bug_capture.c)
         if (id == HOS_OPT_BUG_SETTINGS) return menu_take_bug_settings();   // ((Triforce) 11-24: and its settings changed from the defaults)
         if (id == HOS_OPT_MODCHEAT_ASK) return menu_take_mod_cheat();   // (Triforce: a mod's cheat switched on its row, host/mod_cheats.c)
+        if (id >= HOS_OPT_RANDO_BASE && id < HOS_OPT_RANDO_BASE + rando_rows::kCount)   // ((Triforce) the Randomizer page's settings
+            return rando_rows::values[id - HOS_OPT_RANDO_BASE];
         if (id == HOS_OPT_FILES_ASK) return menu_take_file_ask();   // (Triforce: the save file chosen at the title's file select, host/save_files.c)
         if (id == HOS_OPT_SHADOW_RES) return std::clamp(opts.shadow_res, 0, 2);   // ((Triforce) 11-24: host/oot_shadow.c)
         if (id == HOS_OPT_FULLSCREEN_SCREEN) return std::max(opts.fs_screen, 0);   // ((Triforce) 11-24: host/display.c)

@@ -418,7 +418,7 @@ def main():
     read = menu[menu.index("            for (Row& r : rows) {\n                if (!ini_row(r) || strcmp(line, ini_key(r))) continue;"):]
     read = block(read, 0)
     check("std::min(std::max(v, r.lo), r.hi)" in read, "menu_init no longer clamps a saved value to its row")
-    check(re.search(r'if \(ini_row\(r\)(?: && !np_row\(r\))?\) put\(ini_key\(r\), std::to_string\(\*r\.value\)\);', definition(menu, "void save")),
+    check(re.search(r'if \(ini_row\(r\)(?: && !(?:np|rando)_row\(r\))*\) put\(ini_key\(r\), std::to_string\(\*r\.value\)\);', definition(menu, "void save")),
           "save no longer writes every row as <key>=<number>")
 
     # the renderer's side: what is in effect is the row's rule, asked with what upscales as the menu's Upscaler row shows it
