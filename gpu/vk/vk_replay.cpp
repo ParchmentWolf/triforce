@@ -11619,7 +11619,8 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_TIMELESS) return menu_timeless_equipment();
         if (id == HOS_OPT_EQUIP_TOGGLE) return opts.equip_toggle != 0;   // ((Triforce) Mechanics > Items: host/radial_menu_game.c
         if (id == HOS_OPT_ALLOW_UNEQUIP) return menu_allow_unequip();
-        if (id == HOS_OPT_CROSS_RANGED) return menu_cross_ranged();   // ((Triforce) with Timeless Equipment on alone
+        if (id == HOS_OPT_CROSS_RANGED) return menu_cross_ranged();
+        if (id == HOS_OPT_CHILD_BIG_SHIELD) return opts.child_big_shield != 0;   // ((Triforce) with Timeless Equipment on alone
         if (id == HOS_OPT_SUPER_TUNIC) return menu_super_tunic();
         if (id == HOS_OPT_FIREPROOF_SHIELD) return menu_fireproof_shield();
         if (id == HOS_OPT_NO_CLIP) return menu_no_clip();

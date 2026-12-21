@@ -280,8 +280,9 @@ struct Options {
     int wide_hud = 0;        // (Triforce) with Ultrawide: 0 the HUD in the middle 16:9, 1 its corner pieces at the screen's edges (host/oot_wide_hud.c)
     int sprint_button = 0;   // (Triforce) the sprint button: 0 off, 1 the left stick's click, 2 B (host/oot_sprint.h)
     int allow_unequip = 0;   // (Triforce) Mechanics > Items: an item put on a D-pad or C button that holds it empties it (radial_menu.cpp dpad_put)
-    int equip_toggle = 0;
-    int cross_ranged = 0;    // (Triforce) Mechanics > Items: with Timeless Equipment, young Link wields the Bow and the adult the Slingshot    // (Triforce) Mechanics > Items: the sword or shield worn, chosen again, taken off (host/radial_menu_game.c)
+    int equip_toggle = 0;    // (Triforce) Mechanics > Items: the sword or shield worn, chosen again, taken off (host/radial_menu_game.c)
+    int child_big_shield = 0;   // (Triforce) Mechanics > Items: young Link guards standing with a big shield (host/oot_shield_button.c)
+    int cross_ranged = 0;    // (Triforce) Mechanics > Items: with Timeless Equipment, young Link wields the Bow and the adult the Slingshot
     int right_handed = 0;    // (Triforce) Link right-handed: his animation mirrored, what he holds in the other hand (host/oot_right_handed.c)
     int np_scaling = 0;      // (Triforce) Difficulty's Lesser Enemies HP Modifier: hundredths, 0 to 1000 by 5 (0 the game's own;
                              // host/oot_difficulty.c); its key and its NetPlay name kept

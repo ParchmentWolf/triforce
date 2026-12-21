@@ -2331,6 +2331,22 @@ def lend_anims(out, romfs):
         print("lent animations made (timeless/)", flush=True)
 
 
+def big_shields(out, romfs):
+    """((Triforce) Mechanics > Items' Child holds big shields: the Hylian and Mirror Shields' packs without the tag that has young
+    Link crouch behind them (scripts/add_anims/big_shields.py), made from this game's own into <out>/big_shields; host/mods.c serves
+    them with the row on. Without them the row does nothing"""
+    tool = os.path.join(ROOT, "scripts", "add_anims", "big_shields.py")
+    folder = os.path.join(out, "big_shields")
+    shutil.rmtree(folder, ignore_errors=True)
+    if not os.path.exists(tool) or importlib.util.find_spec("zstandard") is None:
+        return
+    if run(PY + [tool, out, "--romfs", romfs], check=False, output=sys.stderr):
+        shutil.rmtree(folder, ignore_errors=True)
+        print("the big shields' packs were not made: Child holds big shields does nothing", flush=True)
+    else:
+        print("big shields' packs made (big_shields/)", flush=True)
+
+
 def text_tweaks(out, romfs):
     """((Triforce) the gameplay features' texts (scripts/text_tweak/texts: the team's wording alone, none of the game's): made
     from this game's own files into <out>/text_tweak, every language; host/mods.c serves them in every mode. Without them, or
@@ -3718,6 +3734,7 @@ def main(a=None):
     prompts.finish()
     add_anims(out, romfs)   # (before the texts: their size tables are made over its)
     lend_anims(out, romfs)   # ((Triforce) after the added animations: its size table is made over theirs
+    big_shields(out, romfs)   # ((Triforce) Mechanics > Items' Child holds big shields (the packs keep their sizes)
     text_tweaks(out, romfs)   # ((Triforce) the gameplay features' texts, from the prompts' text archive: after them
     # ((Triforce, 11-24) the Graphics page's Foliage and Rain rows: lighter copies of the game's own settings files, made from
     # the player's (host/scenes.c serves them). Without them those rows leave the game as it is

@@ -24,7 +24,7 @@
 #include <ctype.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include "../gpu/vk/vk_api.h"     /* ((Triforce) HOS_OPT_TIMELESS */
+#include "../gpu/vk/vk_api.h"     /* ((Triforce) HOS_OPT_TIMELESS, HOS_OPT_CHILD_BIG_SHIELD */
 
 typedef struct { char *key; char *host; uint64_t size; int is_dir, logged; volatile uint64_t need; } Entry;   /* key: romfs path, lower case, '/'; need: hos_mods_table_size's */
 static Entry *table;
@@ -398,6 +398,27 @@ static void timeless_scan(void) {
     snprintf(sys, sizeof sys, "%s\\System", root);
     index_romfs(sys, "system", 0);
 }
+/* ((Triforce) big_shields/romfs: the Hylian and Mirror Shields' packs without the tag that has young Link crouch behind them
+   (scripts/add_anims/big_shields.py), for Mechanics > Items' Child holds big shields: given each time the game loads one while the
+   row is on (a mod's own shield is left as it is); with it off the game's own */
+static char big_shields_root[MAX_PATH];
+static void big_shields_scan(void) {
+    char root[MAX_PATH];
+    hos_game_path_a(root, sizeof root);
+    char *slash = (char *)last_sep(root);
+    if (!slash) return;
+    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "big_shields\\romfs");
+    if (GetFileAttributesA(root) != INVALID_FILE_ATTRIBUTES) snprintf(big_shields_root, sizeof big_shields_root, "%s", root);
+}
+static int big_shields_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
+    int rx_option(int id, int otherwise);
+    int hos_ini_option(const char *name, int otherwise);
+    if (!big_shields_root[0] || e || (strcmp(key, "pack/actor/weapon_shield_hylian.pack.zs") && strcmp(key, "pack/actor/weapon_shield_mirror.pack.zs")))
+        return 0;
+    if (rx_option(HOS_OPT_CHILD_BIG_SHIELD, hos_ini_option("child_big_shield", 0)) <= 0) return 0;
+    snprintf(out, cap, "%s\\%s", big_shields_root, rel);
+    return 1;
+}
 static char linkle_packs[2][MAX_PATH];   /* (linkle_packs_make: the adult's, the child's) */
 static int timeless_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
     int rx_option(int id, int otherwise);
@@ -643,6 +664,7 @@ void hos_mods_init(const char *image_path) {
     code_record_load();
     add_anims_scan();
     timeless_scan();
+    big_shields_scan();
     all_text_scan();
     mods_scan();
     merge_size_tables();
@@ -671,6 +693,7 @@ int hos_mods_romfs(const char *rel, char *out, size_t cap) {
     int hos_scenes_romfs(const char *key, char *out, size_t cap);    /* ((Triforce, 11-24) scenes.c: the Foliage and Rain rows' files */
     Entry *e = table_n ? find(key) : NULL;
     if (timeless_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
+    if (big_shields_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Child holds big shields' */
     int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char *out, size_t cap);   /* ((Triforce) Link's parts' textures, marked for his colours: oot_cosmetics.c */
     if (hos_cosmetics_romfs(rel, key, e && !e->is_dir ? e->host : NULL, out, cap)) return 1;
     if (!e || e->is_dir) return hos_prompts_romfs(key, out, cap) || hos_scenes_romfs(key, out, cap);
