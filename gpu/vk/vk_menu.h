@@ -282,6 +282,7 @@ struct Options {
     int allow_unequip = 0;   // (Triforce) Mechanics > Items: an item put on a D-pad or C button that holds it empties it (radial_menu.cpp dpad_put)
     int equip_toggle = 0;    // (Triforce) Mechanics > Items: the sword or shield worn, chosen again, taken off (host/radial_menu_game.c)
     int cross_ranged = 0;    // (Triforce) Mechanics > Items: with Timeless Equipment, young Link wields the Bow and the adult the Slingshot
+    int child_big_shield = 0;   // (Triforce) Mechanics > Items: young Link guards standing with a big shield (host/oot_shield_button.c)
     int right_handed = 0;    // (Triforce) Link right-handed: his animation mirrored, what he holds in the other hand (host/vr_body.c)
     int np_friendly_fire = 0;   // (Triforce) NetPlay's Settings: the lobby we make (host/netplay.c NP_CREATE): 0 Off, 1 On
     int np_scaling = 0;         // (Triforce) Enemy HP: a setting in hundredths, 0 to 1000 by 5 (0 Default, the game's own); its multiplier

@@ -339,6 +339,10 @@ enum { HOS_OPT_EQUIP_TOGGLE = 360, HOS_OPT_ALLOW_UNEQUIP = 361 };
 /* ((Triforce) Mechanics > Items' Bow/Slingshot, HOS_OPT_CROSS_RANGED, option: 1 with Cheats' Timeless Equipment on, young Link
    wields the Bow and the adult the Slingshot as their own (host/radial_menu_game.c timeless_ranged swaps them otherwise) */
 enum { HOS_OPT_CROSS_RANGED = 362 };
+/* ((Triforce) Mechanics > Items' Equipment, HOS_OPT_CHILD_BIG_SHIELD, option: 1 young Link guards with the Hylian or Mirror Shield
+   standing, as with the Deku Shield, not crouched behind it: their packs without the tag that crouches him (host/mods.c
+   big_shields_romfs), as the game loads one */
+enum { HOS_OPT_CHILD_BIG_SHIELD = 363 };
 enum { HOS_OPT_HUD_PLACEMENT = 343, HOS_OPT_HUD_HEALTH, HOS_OPT_HUD_BUTTONS, HOS_OPT_HUD_MINIMAP };
 enum { HOS_HUD_DEFAULT_PLACEMENT = 16 | (16 << 6) | (100 << 12) };
 /* ((Triforce) 380 to 389: Threaded rendering's. HOS_OPT_RENDER_THREAD, option: 1 when the replay runs on a thread of its own
