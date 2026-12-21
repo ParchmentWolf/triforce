@@ -508,6 +508,8 @@ static int game_dpad_bit = -1, game_dpad_reads;
 const char *timeless_ranged(const char *value) {
     static const char *const bows[] = {"Bow", "FireArrow", "IceArrow", "LightArrow"};
     if (!value || rx_option(HOS_OPT_TIMELESS, 0) <= 0) return value;
+    if (rx_option(HOS_OPT_CROSS_RANGED, 0) > 0) return value;   /* ((Triforce) Mechanics > Items' Bow as Child, Slingshot as Adult:
+                                                                     each age wields the other's (scripts/add_anims/lend_anims.py) */
     const OotDataMem m = mem_now();
     int child = 1, got = 0, bow = 0;
     oot_data_flag(&m, "Sequence_IsChildhood", &child);
