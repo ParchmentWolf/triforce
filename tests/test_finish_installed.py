@@ -106,7 +106,7 @@ class FinishInstalled(unittest.TestCase):
         with mock.patch.object(make_game, "BESIDE", ["Triforce.exe", "triforce_vk.dll"]), \
                 mock.patch.object(make_game.shutil, "copy2", side_effect=copy), \
                 mock.patch.object(make_game.os, "replace", side_effect=swap), contextlib.redirect_stdout(said):
-            namespace = dict(make_game.__dict__, built=str(self.built), out=str(self.out), work=str(self.work),
+            namespace = dict(make_game.__dict__, place_ootrr=lambda work, out: False, built=str(self.built), out=str(self.out), work=str(self.work),
                              ROOT=str(self.root / "tools"), LINUX=False if launcher else make_game.LINUX)
             exec(FINISH, namespace)
         return copied, swapped, said.getvalue()
@@ -250,7 +250,7 @@ class FinishInstalled(unittest.TestCase):
         with mock.patch.object(make_game, "BESIDE", ["Triforce.exe", "triforce_vk.dll"]), \
                 mock.patch.object(make_game.os, "replace", side_effect=PermissionError("a made-up refusal")), \
                 contextlib.redirect_stdout(said), self.assertRaises(SystemExit):
-            exec(FINISH, dict(make_game.__dict__, built=str(self.built), out=str(self.out), work=str(self.work),
+            exec(FINISH, dict(make_game.__dict__, place_ootrr=lambda work, out: False, built=str(self.built), out=str(self.out), work=str(self.work),
                               ROOT=str(self.root / "tools")))
         self.assertIn("@@error Could not replace", said.getvalue())
         self.assertEqual(self.note.read_text(encoding="utf-8"), old_note)
