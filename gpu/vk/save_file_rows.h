@@ -38,6 +38,8 @@ struct List {
     int hearts[kSlots] = {};                    // (heart containers, 0 not known)
     int slots[kSlots];                          // (the slot the game saved in last while the file was played, -1 not known)
     int modes[kSlots] = {};                     // ((Triforce) its game mode: 0 Vanilla)
+    static constexpr int kHash = 5, kHashId = 32;   // ((Triforce) a randomizer seed's hash: OOTRR's five icons, the game's ids
+    char hash[kSlots][kHash][kHashId] = {};     // ("" none)
     char made[kSlots][kWhen] = {};              // (and when, as the game writes a time; "" not known)
     unsigned char bits[kSlots] = {};
     std::atomic<int> count{0};        // (the files shown: 0 until the host's list is whole)
@@ -46,7 +48,7 @@ struct List {
     std::atomic<int> answer{kNothing};
     List() { for (int& s : slots) s = -1; }
     // the host's side
-    char in[kName + 2 * kWhen + kPath + kPlace + 48] = {};
+    char in[kName + 2 * kWhen + kPath + kPlace + 48 + kHash * kHashId] = {};
     int in_n = 0, added = 0;
 
     /// HOS_OPT_FILES_TEXT: the next byte of the file being named
@@ -91,7 +93,15 @@ struct List {
             if (char* last = *bar == '|' ? strchr(bar + 1, '|') : nullptr) {
                 const int in = atoi(last + 1);
                 char* when_made = strchr(last + 1, '|');
+                char* ids = when_made ? strchr(when_made + 1, '|') : nullptr;   // ((Triforce) then a seed's icons, comma-separated
+                if (ids) *ids++ = 0;
                 if (in >= 0 && in < 12 && when_made && (last[1] >= '0' && last[1] <= '9')) slots[slot] = in, put(made[slot], kWhen, when_made + 1);
+                for (int k = 0; ids && *ids && k < kHash; k++) {
+                    char* end = strchr(ids, ',');
+                    if (end) *end = 0;
+                    put(hash[slot][k], kHashId, ids);
+                    ids = end ? end + 1 : nullptr;
+                }
             }
         }
         bits[slot] = (unsigned char)(file_bits & (kSaved | kCurrent));

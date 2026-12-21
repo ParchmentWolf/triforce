@@ -1,0 +1,32 @@
+diff --git a/randomizer/cli/src/slice_cmd.rs b/randomizer/cli/src/slice_cmd.rs
+index 867731b..8ac644a 100644
+--- a/randomizer/cli/src/slice_cmd.rs
++++ b/randomizer/cli/src/slice_cmd.rs
+@@ -94,6 +94,7 @@ pub fn generate(a: &[String]) -> Res<()> {
+         print!("{}", g.report.replace(&g.seed_file.seed, &rf.seed));
+         println!("race file: {out} (no spoiler log; build it with ootrr build)");
+         println!("seed hash: {}", rf.icon_names().join(", "));
++        println!("seed hash ids: {}", rf.icon_ids().join(", "));
+         return Ok(());
+     }
+     let r: Res<Generated> = slice::generate_with(&s.settings, seed, &o);
+@@ -105,6 +106,9 @@ pub fn generate(a: &[String]) -> Res<()> {
+     }
+     print!("{}", g.report);
+     println!("seed file: {out}");
++    // (Triforce) every seed's hash, as a race seed's: its five icons (their names, then the game's icon ids)
++    println!("seed hash: {}", ootrr_core::race::icon_names(&g.seed_file).join(", "));
++    println!("seed hash ids: {}", ootrr_core::hash_art::ids(&g.seed_file.checksum()).join(", "));
+     Ok(())
+ }
+ 
+@@ -172,7 +176,8 @@ pub fn build(a: &[String]) -> Res<()> {
+     }
+     let (seed, race): (SeedFile, Option<ootrr_core::race::RaceFile>) = ootrr_core::race::open(&fs::read_to_string(arg(&rest, 0, "missing seed file")?)?)?;
+     // A race seed always shows its hash, which is drawn with the Randomizer line.
+-    let hash: Option<Vec<usize>> = race.as_ref().map(|_| ootrr_core::race::icons(&seed));
++    // (Triforce) and every other seed too: its five icons under the logo, as a race seed's
++    let hash: Option<Vec<usize>> = race.as_ref().map(|_| ootrr_core::race::icons(&seed)).or_else(|| Some(ootrr_core::race::icons(&seed)));
+     if hash.is_some() {
+         cos.title = true;
+     }

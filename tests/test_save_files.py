@@ -91,8 +91,10 @@ def check_sources():
     # (a slot's caption.sav is named for the menu, which reads the save's picture out of it; triforce_progress.txt is host/achievements.c's)
     for word in ("recomp_", "A64_PTR", "GP(", "a64_lookup", "CreateFileA", "ReadFile", "progress.sav"):
         check(word not in own, "host/save_files.c reaches into the game or a save: " + word)
-    check(own.count("fopen(") == 4 and own.count("fread(") == 2 and own.count("files_path") >= 4 and own.count("card_path(") == 3,
-          "host/save_files.c opens a file that is neither triforce_files.txt nor a file's triforce_card.txt")
+    # ((Triforce) game modes: and a randomizer seed's hash.txt, read-only, its icons' ids alone: hash_of)
+    check(own.count("fopen(") == 5 and own.count("fread(") == 3 and own.count("files_path") >= 4 and own.count("card_path(") == 3
+          and block(own, "static void hash_of(").count("fopen(path, \"rb\")") == 1,
+          "host/save_files.c opens a file that is neither triforce_files.txt, a file's triforce_card.txt nor a seed's hash.txt")
     # a file's card: told from the running game at Link's update, not read out of a save; the switch first, a save loaded, nothing written
     update = block(host, "static void oot_update_player_cheats(")
     check("oot_save_card_tick(c, now);" in update and host.count("oot_save_card_tick(") == 2 and host.count("hos_save_card_note(") == 1,
