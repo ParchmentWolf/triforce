@@ -201,7 +201,8 @@ enum MenuTab {
     TAB_DF_MINI = TAB_DF_ENEMY + 1,      // each named one's own (TAB_DF_ONE)
     TAB_DF_BOSS = TAB_DF_MINI + 1,
     TAB_DF_ONE = TAB_DF_BOSS + 1,        // ((Triforce) one named enemy's or boss's own modifiers (df_one_open)
-    TAB_HIDDEN = TAB_DF_ONE + 1    // ((Triforce, options_version 7) saved values a merged row stands for: never shown, merged_rows.h)
+    TAB_ITEMS = TAB_DF_ONE + 1,          // ((Triforce) the Mechanics page's Items page: Equipment's rows
+    TAB_HIDDEN = TAB_ITEMS + 1    // ((Triforce, options_version 7) saved values a merged row stands for: never shown, merged_rows.h)
 };
 /// (a slot for every tab and page that shows rows: tab_selected, and the rows' scrolling, scroll_at and its kin)
 constexpr int kTabSlots = TAB_HIDDEN;
@@ -251,6 +252,7 @@ constexpr char kCheatsRow[] = "Cheats";
 constexpr char kCosRow[] = "Cosmetics";   // ((Triforce) it opens kCosPage: cos_open)
 constexpr int kCosPage = 12;   // (page: see kModsPage)
 constexpr char kDifficultyRow[] = "Difficulty";   // ((Triforce) the Mechanics page's row that opens the Difficulty page)
+constexpr char kItemsRow[] = "Items";   // ((Triforce) the Mechanics page's row that opens the Items page
 constexpr char kDfEnemyRow[] = "Lesser Enemies";   // ((Triforce) the Difficulty page's rows that open its three pages
 constexpr char kDfMiniRow[] = "Mini-Bosses";
 constexpr char kDfBossRow[] = "Bosses";
@@ -274,6 +276,7 @@ constexpr SubPage kSubPages[] = {
     {TAB_FASTQ, TAB_GAMEPLAY, kFastQRow, kFastQRow},
     {TAB_CHEATS, TAB_GAMEPLAY, kCheatsRow, kCheatsRow},
     {TAB_DIFFICULTY, TAB_MECH, kDifficultyRow, kDifficultyRow},
+    {TAB_ITEMS, TAB_MECH, kItemsRow, kItemsRow},
     {TAB_DF_ENEMY, TAB_DIFFICULTY, kDfEnemyRow, kDfEnemyRow},
     {TAB_DF_MINI, TAB_DIFFICULTY, kDfMiniRow, kDfMiniRow},
     {TAB_DF_BOSS, TAB_DIFFICULTY, kDfBossRow, kDfBossRow},
@@ -3086,8 +3089,19 @@ Row rows[] = {
      "The quick inventory menu on L and R.", hn_item_overlay, false, true, -1, false, "item_menu_overlay"},
     {TAB_MECH, "Right handed Link", &opts.right_handed, 0, 1, 1, tx_onoff,
      "Which hand Link holds his sword in.", hn_right_handed, false, true},
+    {TAB_MECH, kItemsRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_ITEMS page: kSubPages)
+     "What Link's items and equipment do when you put them on."},
     {TAB_MECH, kDifficultyRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_DIFFICULTY page: kSubPages; shown once it has rows)
      "How hard the game is."},
+    MENU_HEADING(TAB_ITEMS, "Equipment"),
+    // ((Triforce) radial_menu.cpp dpad_put: every put on the D-pad and the C buttons (the radial menus, the item bar, the pause
+    // and N64 menus); the item flies off back to where it was chosen
+    {TAB_ITEMS, "Allow unequipping items", &opts.allow_unequip, 0, 1, 1, tx_onoff,
+     "Putting an item on a D-pad direction or C button that already holds it empties that button.", nullptr, false, true, -1,
+     false, "allow_unequip"},
+    // ((Triforce) host/radial_menu_game.c gear_put_on and the pause menu's Equipment page: the empty value a new game starts with
+    {TAB_ITEMS, "Equipment Toggle", &opts.equip_toggle, 0, 1, 1, tx_onoff,
+     "Choosing the sword or shield Link already has equipped takes it off.", nullptr, false, true, -1, false, "equip_toggle"},
     MENU_HEADING(TAB_DIFFICULTY, "Difficulty"),
     // (Triforce: host/oot_damage.c, Link's life as the game writes it after a hit; taken at once)
     {TAB_DIFFICULTY, "Hurt Scaling", &opts.damage_taken, 0, 3, 1, tx_damage_taken,
@@ -5280,7 +5294,7 @@ int scrolled_to[kTabSlots];
     for (int& s : scrolled_to) s = -1;
     return true;
 }();
-static_assert(kTabSlots == 27, "a slot for each tab, the Motion page, the Controls page, the Remembered page, the Simulated turf page and "
+static_assert(kTabSlots == 28, "a slot for each tab, the Motion page, the Controls page, the Remembered page, the Simulated turf page and "
                                "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest, Cheats and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's)");
 float scroll_want[kTabSlots];   // (where scroll_at is going: the wheel moves it, a new selection too)
 // ((Triforce) the page slider: the scroll bar beside a list (scroll_bar), taken by the mouse. The owner: "I want you to make
@@ -11808,6 +11822,7 @@ int menu_grass_distance() { return __atomic_load_n(&opts.grass_distance, __ATOMI
 /// ((Triforce) Cheats' Health row, with the Debug tools on or off; off, -1: the host's own HOS_OOT_PROTECT_HEARTS)
 int menu_heart_protection() { return opts.infinite_health ? 1 : -1; }
 int menu_timeless_equipment() { return opts.timeless_equipment != 0; }
+int menu_allow_unequip() { return opts.allow_unequip != 0; }
 int menu_super_tunic() { return opts.super_tunic != 0; }
 int menu_fireproof_shield() { return opts.fireproof_shield != 0; }
 int menu_no_clip() { return opts.no_clip != 0; }
@@ -13048,7 +13063,8 @@ static void bridge_fill(int i, MkwVkSetting* out) {
     // (a page's rows under its tab's name (strip_tab), but the Motion page's: "motion", as before)
     static const char* const tabs[] = {"display", "graphics", "performance", "audio", "controls", "gameplay", "system", "debug",
                                        "motion", "controls", "graphics", "graphics", "display", "display", "audio", "controls", "graphics", "graphics",
-                                       "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "hidden"};
+                                       "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay",
+                                       "gameplay", "hidden"};   // ((Triforce) TAB_ITEMS: Gameplay's
     static_assert(sizeof tabs / sizeof tabs[0] == TAB_HIDDEN + 1, "a name for each MenuTab");
     const Row& r = rows[i];
     *out = MkwVkSetting{};

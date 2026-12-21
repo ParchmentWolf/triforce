@@ -149,7 +149,7 @@ static const SlotDef kSlots[RADIAL_MENU_ITEM_SLOTS] = {
      0, 1},
     {ONE("MagicBean"), {{{"Armor_Adult_HeavyBoot"}}, {{"Armor_Adult_HoverBoot"}}}, 0},   // (the beans a child's alone)
 };
-namespace mkwvk { int menu_timeless_equipment(); }   // (vk_menu.cpp)
+namespace mkwvk { int menu_timeless_equipment(); int menu_allow_unequip(); }   // (vk_menu.cpp)
 // ((Triforce) with Cheats' Timeless Equipment on, the slots whose items are one age's alone hold both ages'
 #define BOTH(...) {{__VA_ARGS__}, {__VA_ARGS__}, 0, 0}
 static const struct { int slot; SlotDef def; } kTimelessSlots[] = {
@@ -614,7 +614,8 @@ bool cbtn_put(int c, const char *key) {
 }
 // (an item on one direction of Link's age's alone: put where another direction had it, the two swap (what this one held goes
 // there); NULL empties the direction. None with the Assignable D-Pad off, nor on up with Navi there. 4..6 the C buttons')
-bool dpad_put(int dir, const char *key) {
+// ((Triforce) 0 nothing done, 1 put; 2 taken off: Mechanics > Items' Allow unequipping items, the item put where it already is)
+int dpad_put(int dir, const char *key) {
     // ((Triforce) the D-pad's and the C buttons' directions as one set, those turned on: an item put where another direction had
     // it, D-pad or C, the two swap)
     const int mode = radial_menu_dpad_mode();
@@ -626,11 +627,16 @@ bool dpad_put(int dir, const char *key) {
     std::scoped_lock lk(g_dpad_mu, g_cbtn_mu);
     const auto at = [&](int d) -> std::string & { return d >= 4 ? g_cbtn[age][d - 4] : g_dpad_sets[dpad_set_now()][age][d]; };
     const std::string was = at(dir);
+    if (key && was == key && mkwvk::menu_allow_unequip()) {   // ((Triforce) the same item again: the direction emptied
+        at(dir).clear();
+        buttons_save();
+        return 2;
+    }
     for (int d = 0; key && d < 7; d++)
         if (d != dir && open_dir(d) && (at(d) == key || (arrow_key(key) && arrow_key(at(d).c_str())))) at(d) = was;
     at(dir) = key ? key : "";
     buttons_save();
-    return true;
+    return 1;
 }
 std::string dpad_key(int dir) {
     if (dir >= 4) {
@@ -655,8 +661,10 @@ bool bag_held(const std::string &k) {
 // (the direction's item: 1 owned and Link's age's (*value the variant owned best), 2 not owned, or the other age's: shown gray,
 // by the owned one's icon or else the item's own, and used all the same (*value that variant, or the item's own: the N64's
 // glitches that put such an item on a button kept possible); 0 none or no item's key)
-int dpad_item(int dir, const char **value, const char **icon, const char **label) {
-    const std::string k = dpad_key(dir);
+int dpad_item_of(const std::string &k, const char **value, const char **icon, const char **label);
+int dpad_item(int dir, const char **value, const char **icon, const char **label) { return dpad_item_of(dpad_key(dir), value, icon, label); }
+/// ((Triforce) a key's item as a direction holding it shows it: dpad_item's, and an item flying off its emptied direction's
+int dpad_item_of(const std::string &k, const char **value, const char **icon, const char **label) {
     *value = nullptr;
     if (k.empty()) return 0;
     const bool child = radial_menu_child() != 0;
@@ -1098,6 +1106,8 @@ struct Fly {
     bool from_layout = false;
     float x = 0, y = 0;
     uint64_t at = 0;
+    bool off = false;   // ((Triforce) an item taken off (dpad_put's 2): it flies back, from the direction to where it was chosen
+    std::string key;    // (and which, its direction emptied already: radial_menu_dpad_icon draws it while it flies)
 };
 std::mutex g_fly_mu;
 Fly g_fly;
@@ -1116,12 +1126,20 @@ void put_refused(int radial_kind, int radial_slot) {
     if (radial_kind && radial_slot >= 0)
         g_shake_slot.store(radial_slot), g_shake_kind.store(radial_kind), g_shake_at.store(radial_now_ns());
 }
-void fly_start(int dir, int radial_kind, int radial_slot, bool from_layout, float x, float y) {
+void fly_start(int dir, int radial_kind, int radial_slot, bool from_layout, float x, float y, bool off = false, const char *key = nullptr) {
     g_put_sound.store(1, std::memory_order_release);
     std::lock_guard<std::mutex> lk(g_fly_mu);
     g_fly.dir = dir, g_fly.radial_kind = radial_kind, g_fly.radial_slot = radial_slot, g_fly.from_layout = from_layout;
     g_fly.x = x, g_fly.y = y;
     g_fly.at = radial_now_ns();
+    g_fly.off = off, g_fly.key = off && key ? key : "";
+}
+/// ((Triforce) a direction an item is flying off (taken off: Allow unequipping items), its key while it flies
+bool fly_leaving(int dir, std::string *key) {
+    std::lock_guard<std::mutex> lk(g_fly_mu);
+    if (!g_fly.off || g_fly.dir != dir || radial_now_ns() - g_fly.at >= kFlyNs) return false;
+    *key = g_fly.key;
+    return true;
 }
 }   // namespace
 
@@ -1156,6 +1174,7 @@ int radial_menu_dpad_fly(int *dir, int *radial_kind, int *radial_slot, int *from
     *dir = g_fly.dir, *radial_kind = g_fly.radial_kind, *radial_slot = g_fly.radial_slot, *from_layout = g_fly.from_layout;
     *x = g_fly.x, *y = g_fly.y;
     *t = (float)(now - g_fly.at) / (float)kFlyNs;
+    if (g_fly.off) *t = 1 - *t;   // ((Triforce) taken off: the same flight, back from the direction to where it was chosen
     return 1;
 }
 
@@ -1312,7 +1331,7 @@ int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int wa
             if (flick >= 4 && flick != w.n64_flick) {
                 const char *value = value_of(cur);
                 if (!key_of(value)) put_refused(RADIAL_MENU_N64, used_slot);
-                else if (dpad_put(flick, key_of(value))) fly_start(flick, RADIAL_MENU_N64, used_slot, false, 0, 0);
+                else if (const int put = dpad_put(flick, key_of(value))) fly_start(flick, RADIAL_MENU_N64, used_slot, false, 0, 0, put == 2, key_of(value));
             }
             w.n64_flick = flick;
         }
@@ -1458,7 +1477,7 @@ int radial_menu_pad(uint64_t *buttons, int32_t left[2], int32_t right[2], int wa
             if (!(pressed >> kDpadBit[d] & 1)) continue;
             const char *value = value_of(cur);
             if (!key_of(value)) put_refused(RADIAL_MENU_N64, used_slot);
-            else if (dpad_put(d, key_of(value))) fly_start(d, RADIAL_MENU_N64, used_slot, false, 0, 0);
+            else if (const int put = dpad_put(d, key_of(value))) fly_start(d, RADIAL_MENU_N64, used_slot, false, 0, 0, put == 2, key_of(value));
         }
         // (the game's page kept on System, a tap of its R at a time (Collection, Equipment, Items, System from the left): B's flip finds it there
         uint64_t tap = 0;
@@ -1500,7 +1519,7 @@ radial:
             if (radial_menu_usable(open, slot))
                 value = open == RADIAL_MENU_GEAR ? radial_menu_gear_equip(slot, &member) : radial_menu_equip(slot);
             if (!key_of(value)) put_refused(open, slot);
-            else if (dpad_put(flick, key_of(value))) fly_start(flick, open, slot, false, 0, 0);
+            else if (const int put = dpad_put(flick, key_of(value))) fly_start(flick, open, slot, false, 0, 0, put == 2, key_of(value));
         }
         w.radial_flick = flick;
     }
@@ -1516,7 +1535,7 @@ radial:
                 value = open == RADIAL_MENU_GEAR ? radial_menu_gear_equip(slot, &member) : radial_menu_equip(slot);
             if (slot < 0) continue;   // (the stick at no slot: nothing; a direction is never emptied, as the N64's C buttons)
             if (!key_of(value)) put_refused(open, slot);
-            else if (dpad_put(d, key_of(value))) fly_start(d, open, slot, false, 0, 0);
+            else if (const int put = dpad_put(d, key_of(value))) fly_start(d, open, slot, false, 0, 0, put == 2, key_of(value));
         }
     }
     // (while open the game gets its L or R alone, which keeps its own item bar open and the game paused: no stick, D-pad or
@@ -1606,13 +1625,16 @@ int radial_menu_dpad_icon(int dir, RadialMenuTex *out, int *count, int *max) {
     *count = *max = -1;
     if (dir < 0 || dir > 6) return 0;   // (4..6 the C buttons')
     const char *value, *icon, *label;
-    if (const int got = dpad_item(dir, &value, &icon, &label)) {
+    std::string leaving;   // ((Triforce) an item taken off: drawn while it flies back, its direction already empty
+    const bool off = fly_leaving(dir, &leaving);
+    const std::string k = off ? leaving : dpad_key(dir);
+    if (const int got = dpad_item_of(k, &value, &icon, &label)) {
         icon_file(out, icon);
         out->gray = got == 2;
         if (got == 1) *count = count_of(value, max);
         return 1;
     }
-    const int gi = gear_index(dpad_key(dir).c_str());
+    const int gi = gear_index(k.c_str());
     if (gi < 0) return 0;
     icon_file(out, kGear[gi].name);
     out->gray = !gear_usable(kGearBase + gi);   // (not owned, or not Link's age's)
@@ -1716,8 +1738,9 @@ int radial_menu_dpad_put_item(int dir, const char *item, int from_layout, float 
     }
     const char *key = key_of(value);
     if (!key) return put_refused(0, -1), 0;
-    if (!dpad_put(dir, key)) return 0;
-    fly_start(dir, 0, -1, from_layout != 0, x, y);
+    const int put = dpad_put(dir, key);
+    if (!put) return 0;
+    fly_start(dir, 0, -1, from_layout != 0, x, y, put == 2, key);
     return 1;
 }
 

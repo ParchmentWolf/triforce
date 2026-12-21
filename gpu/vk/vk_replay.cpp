@@ -11617,6 +11617,8 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_CHEAT_HEARTS) return menu_heart_protection();
         if (id == HOS_OPT_INFINITE) return menu_infinite();   // ((Triforce) Cheats' other Infinite rows, host/hos_main.c)
         if (id == HOS_OPT_TIMELESS) return menu_timeless_equipment();
+        if (id == HOS_OPT_EQUIP_TOGGLE) return opts.equip_toggle != 0;   // ((Triforce) Mechanics > Items: host/radial_menu_game.c
+        if (id == HOS_OPT_ALLOW_UNEQUIP) return menu_allow_unequip();
         if (id == HOS_OPT_SUPER_TUNIC) return menu_super_tunic();
         if (id == HOS_OPT_FIREPROOF_SHIELD) return menu_fireproof_shield();
         if (id == HOS_OPT_NO_CLIP) return menu_no_clip();
