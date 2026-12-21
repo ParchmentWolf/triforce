@@ -72,7 +72,7 @@ class FinishOutputTests(unittest.TestCase):
             (self.root / "HookshotBuilder-Setup.exe").write_bytes(b"new synthetic launcher")
         with mock.patch.object(make_game, "BESIDE", ["Triforce.exe"]):
             # Comprehensions use globals. Keep one namespace, as in production, and discover only authored setup files.
-            namespace = dict(make_game.__dict__, built=str(self.built), out=str(self.out), work=str(self.work),
+            namespace = dict(make_game.__dict__, place_ootrr=lambda work, out: False, built=str(self.built), out=str(self.out), work=str(self.work),
                              ROOT=str(self.root / "tools"), LINUX=False if launcher else make_game.LINUX)
             exec(FINISH, namespace)
 
