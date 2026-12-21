@@ -405,7 +405,7 @@ static void colors_say(void) {   /* (lock held) each texture of each age: its pa
         }
 }
 
-static void tell(void) {   /* (the file's colours told once, then each change) */
+static void colours_tell(void) {   /* (the file's colours told once, then each change) */
     static int told, told_age, told_tunic;
     int hos_oot_timeless_tunic(void);   /* (host/oot_timeless.c) */
     hero();
@@ -418,11 +418,11 @@ static void tell(void) {   /* (the file's colours told once, then each change) *
 }
 void hos_oot_cosmetics_update(Ctx *c, uint64_t actor) {   /* (Link's update, host/hos_main.c) */
     __atomic_store_n(&age_now, oot_call(c, 0x804d6db0ULL, actor, 0, 0, 0) & 1 ? 1 : 2, __ATOMIC_RELAXED);
-    tell();
+    colours_tell();
 }
 void hos_oot_cosmetics_menu(Ctx *c) {   /* (a game's menu's update, host/oot_menu.c) */
     (void)c;
-    tell();
+    colours_tell();
 }
 
 /* ---- the page (gpu/vk/vk_menu.cpp, through MkwVkHost's cosmetics) */
@@ -454,6 +454,6 @@ int hos_oot_cosmetics(int op, int which, const char *part, unsigned *rgb) {
         }
     } else if (op == HOS_COSMETICS_KEEP) save(), r = 1;
     ReleaseSRWLockExclusive(&lock);
-    if (op == HOS_COSMETICS_KEEP) tell();
+    if (op == HOS_COSMETICS_KEEP) colours_tell();
     return r;
 }
