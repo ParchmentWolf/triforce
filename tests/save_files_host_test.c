@@ -19,7 +19,9 @@ typedef void *HANDLE;
 #define MOVEFILE_REPLACE_EXISTING 1
 #define S 1000000000LL
 typedef struct { DWORD dwLowDateTime, dwHighDateTime; } FILETIME;
-typedef struct { FILETIME ftLastWriteTime; char cFileName[MAX_PATH]; } WIN32_FIND_DATAA;
+typedef struct { DWORD dwFileAttributes; FILETIME ftLastWriteTime; char cFileName[MAX_PATH]; } WIN32_FIND_DATAA;
+#define FILE_ATTRIBUTE_DIRECTORY 16
+static int ends_with(const char *text, const char *end) { return strlen(text) >= strlen(end) && !strcmp(text + strlen(text) - strlen(end), end); }
 static int MoveFileExA(const char *from, const char *to, int flags) {
     (void)flags;
     remove(to);
@@ -30,12 +32,27 @@ static int MoveFileExA(const char *from, const char *to, int flags) {
 static int has_save[3];
 static int64_t save_time[3], slot_time[3][12];
 static int finds;
-static int file_of(const char *pattern) { return strstr(pattern, "user-3\\save\\") ? 2 : strstr(pattern, "user-2\\save\\") ? 1 : strstr(pattern, "user\\save\\") ? 0 : -1; }
+/* ((Triforce) game modes) the randomizer's folders the game folder has, beside "user" (none unless a start says so), a
+   listing a call: "." first, then the names, one of them not a folder and one not a file's name */
+static const char *rando[4];
+static int rando_n, rando_at;
+static int file_of(const char *pattern) {
+    if (strstr(pattern, "\\randomizer\\user-") && strstr(pattern, "\\save\\")) return 3;   /* (a seed's folder: no save in it) */
+    return strstr(pattern, "user-3\\save\\") ? 2 : strstr(pattern, "user-2\\save\\") ? 1 : strstr(pattern, "user\\save\\") ? 0 : -1;
+}
 static HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *fd) {
+    memset(fd, 0, sizeof *fd);
+    if (ends_with(pattern, "\\randomizer\\user-*")) {   /* (the mode's folders, beside "user") */
+        CHECK(strstr(pattern, "\\user\\") == NULL);
+        if (!rando_n) return INVALID_HANDLE_VALUE;
+        rando_at = 0, fd->dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
+        snprintf(fd->cFileName, sizeof fd->cFileName, ".");
+        return (HANDLE)(intptr_t)300;
+    }
     const int file = file_of(pattern);
     finds++;
     CHECK(file >= 0);
-    memset(fd, 0, sizeof *fd);
+    if (file == 3) return INVALID_HANDLE_VALUE;
     if (file < 0 || !has_save[file]) return INVALID_HANDLE_VALUE;
     if (strstr(pattern, "\\save\\*")) {
         snprintf(fd->cFileName, sizeof fd->cFileName, ".");   /* (the folder itself first, as a listing has it) */
@@ -51,6 +68,13 @@ static HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *fd) {
     return (HANDLE)(intptr_t)(200 + file);
 }
 static int FindNextFileA(HANDLE h, WIN32_FIND_DATAA *fd) {
+    if ((intptr_t)h == 300) {
+        if (rando_at >= rando_n) return 0;
+        const char *name = rando[rando_at++];
+        fd->dwFileAttributes = strcmp(name, "user-file.txt") ? FILE_ATTRIBUTE_DIRECTORY : 0;
+        snprintf(fd->cFileName, sizeof fd->cFileName, "%s", name);
+        return 1;
+    }
     if ((intptr_t)h < 100 || (intptr_t)h >= 200 || fd->cFileName[0] != '.') return 0;
     snprintf(fd->cFileName, sizeof fd->cFileName, "0123456789abcdef0123456789abcdef");
     return 1;
@@ -126,6 +150,7 @@ int main(int argc, char **argv) {
     snprintf(base, sizeof base, "%s\\user", game);
     has_save[0] = 1, save_time[0] = 1763456789;
     slot_time[0][0] = 1763456000, slot_time[0][3] = 1763456789, slot_time[0][5] = 1763456789;   /* (slots 3 and 5 written together, last) */
+    if (!strcmp(mode, "fifth")) rando[0] = "user-bbb", rando[1] = "user-aaa", rando_n = 2;   /* (the seeds' folders there at this start) */
     const char *dir = hos_save_files_start(game, base);
     if (!strcmp(mode, "off")) {   /* HOS_SAVE_FILES=0: the game's own folder, nothing read, written, said or asked of the menu */
         renderer = 1, ask_next = 2;
@@ -134,7 +159,7 @@ int main(int argc, char **argv) {
         hos_save_card_note("KokiriForest", 1, 12, 100 * S);   /* (and no card kept) */
         CHECK(!asked && !finds && !logged[0] && !rows_added && rows_count < 0 && !nanswers && !file(game, "triforce_files.txt")[0]);
     } else if (!strcmp(mode, "first")) {   /* no triforce_files.txt yet: file 1, the game's own folder, and no file made for that */
-        CHECK(hos_save_files_on() && !strcmp(dir, base) && said("save files: file 1 of 3, \"File 1\": its saves are in ") && !said("chosen at the title"));
+        CHECK(hos_save_files_on() && !strcmp(dir, base) && said("save files: Vanilla file \"File 1\" (3 files in all): its saves are in ") && !said("chosen at the title"));
         CHECK(!file(game, "triforce_files.txt")[0]);
         hos_save_files_frame();   /* (no renderer yet: nothing named) */
         CHECK(asked == 1 && !rows_added && !finds);
@@ -154,22 +179,48 @@ int main(int argc, char **argv) {
         CHECK(!nanswers && !file(game, "triforce_files.txt")[0]);
         /* another file: kept as the next start's, with the time, and the menu told */
         ask_next = 2, hos_save_files_frame();
-        CHECK(nanswers == 1 && answers[0] == 1 && said("save files: file 2, \"File 2\", chosen: the game starts again on it"));
+        CHECK(nanswers == 1 && answers[0] == 1 && said("save files: Vanilla file \"File 2\" chosen: the game starts again on it"));
         CHECK(strstr(file(game, "triforce_files.txt"), "\ncurrent=2\n") && strstr(file_text, "\nchosen=1") && !file(game, "triforce_files.txt.new")[0]);
         /* this run goes on with its own file: the same choice again is asked for again (the restart had not come yet) */
         ask_next = 2, hos_save_files_frame();
         CHECK(nanswers == 2 && answers[1] == 1);
     } else if (!strcmp(mode, "second")) {   /* the start that follows the choice: file 2's folder, and the menu told that it is that restart */
         has_save[1] = 1, save_time[1] = 0;
-        CHECK(ends(dir, "\\user-2") && !strncmp(dir, base, strlen(base)) && said("file 2 of 3, \"File 2\"") && said("(chosen at the title: the game restarted for it)"));
+        CHECK(ends(dir, "\\user-2") && !strncmp(dir, base, strlen(base)) && said("Vanilla file \"File 2\"") && said("(chosen at the title: the game restarted for it)"));
         CHECK(strstr(file(game, "triforce_files.txt"), "\ncurrent=2\n") && !strstr(file_text, "chosen"));   /* (the choice is taken) */
         renderer = 1;
         hos_save_files_frame();
         /* (file 2: started on, its account.sav made, nothing saved in it yet: no save, as its card says) */
         CHECK(rows_count == (3 | HOS_FILES_CHOSEN) && row_bits[0] == HOS_FILE_SAVED && row_bits[1] == HOS_FILE_CURRENT);
         CHECK(!strcmp(row_text[1], "File 2\n\n\n|0|0|-1|"));   /* (a save whose time is not told: no time shown; no slot found: no picture) */
+    } else if (!strcmp(mode, "fourth")) {   /* ((Triforce) game modes: the randomizer's folders listed after Vanilla's three, in their
+                                                names' order (what is no file's folder left out), each with its mode; one chosen
+                                                kept as the mode and its folder, Vanilla's own file kept as it was */
+        CHECK(!strcmp(dir, base) && said("(3 files in all)"));   /* (listed at the start: none yet then) */
+        rando[0] = "user-bbb", rando[1] = "user-file.txt", rando[2] = "user-aaa", rando[3] = "user-..", rando_n = 4;
+        dir = hos_save_files_start(game, base);
+        CHECK(!strcmp(dir, base) && said("(5 files in all)"));
+        renderer = 1;
+        hos_save_files_frame();
+        CHECK(rows_count == 5 && !strncmp(row_text[3], "Seed aaa\n", 9) && !strncmp(row_text[4], "Seed bbb\n", 9)
+              && row_bits[3] == 1 << HOS_FILE_MODE_SHIFT && row_bits[4] == 1 << HOS_FILE_MODE_SHIFT
+              && row_bits[0] == (HOS_FILE_SAVED | HOS_FILE_CURRENT) && row_bits[1] == 0);
+        ask_next = 5, hos_save_files_frame();
+        CHECK(nanswers == 1 && answers[0] == 1 && said("save files: randomizer file \"Seed bbb\" chosen: the game starts again on it"));
+        CHECK(strstr(file(game, "triforce_files.txt"), "\ncurrent=1\n") && strstr(file_text, "\nmode=randomizer\nfolder=user-bbb\n"));
+    } else if (!strcmp(mode, "fifth")) {   /* the restart into that seed's file: its folder, beside "user", this run's */
+        char want[600];
+        snprintf(want, sizeof want, "%s\\randomizer\\user-bbb", game);
+        CHECK(!strcmp(dir, want) && said("save files: randomizer file \"Seed bbb\" (5 files in all)") && said("(chosen at the title: the game restarted for it)"));
+        renderer = 1;
+        hos_save_files_frame();
+        CHECK(rows_count == (5 | HOS_FILES_CHOSEN) && row_bits[4] == (HOS_FILE_CURRENT | 1 << HOS_FILE_MODE_SHIFT) && row_bits[0] == HOS_FILE_SAVED);
+        int first = -1;
+        CHECK(hos_save_files_dir(&first) == dir && first == 0);
+        ask_next = 1, hos_save_files_frame();   /* back to Vanilla's file 1: the mode's lines gone */
+        CHECK(nanswers == 1 && strstr(file(game, "triforce_files.txt"), "\ncurrent=1\n") && !strstr(file_text, "mode="));
     } else {   /* a later start: the same file, the names the player gave, and the title asks again (an old choice is none) */
-        CHECK(ends(dir, "\\user-2") && said("file 2 of 3, \"Bukwheat\"") && !said("chosen at the title"));
+        CHECK(ends(dir, "\\user-2") && said("Vanilla file \"Bukwheat\"") && !said("chosen at the title"));
         CHECK(!strstr(file(game, "triforce_files.txt"), "chosen") && strstr(file_text, "\n1=Spanky\n2=Bukwheat\n3=File 3\n"));
         renderer = 1;
         hos_save_files_frame();

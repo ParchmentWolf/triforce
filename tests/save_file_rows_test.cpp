@@ -57,9 +57,18 @@ int main() {
     after.done(2 | sf::kChosen);
     CHECK(after.shown() == 2 && after.asks() && after.chosen() && after.current() == 0 && !list.chosen());
     static sf::List many;
-    for (int i = 0; i < 6; i++) many.text('a' + i), many.add(0);
-    many.done(6);
+    for (int i = 0; i < sf::kSlots + 3; i++) many.text('a' + i % 26), many.add(0);
+    many.done(sf::kSlots + 3);
     CHECK(many.shown() == sf::kSlots && many.asks() && many.current() == -1 && !many.choose(0) && many.take_ask() == 1);
+    // ((Triforce) game modes: Vanilla's three, then a mode's files; each mode's own count and order, a file's place in its mode
+    static sf::List modes;
+    for (int i = 0; i < 3; i++) modes.text('v'), modes.add(i == 1 ? sf::kCurrent : 0);
+    for (int i = 0; i < 2; i++) modes.text('r'), modes.add(1 << sf::kModeShift | (i ? sf::kSaved : 0));
+    modes.text('x'), modes.add(9 << sf::kModeShift);   // (a mode not known: Vanilla's)
+    modes.done(6);
+    CHECK(modes.count_in(0) == 4 && modes.count_in(1) == 2 && modes.nth(1, 0) == 3 && modes.nth(1, 1) == 4 && modes.nth(1, 2) == -1
+          && modes.place_in_mode(4) == 1 && modes.place_in_mode(5) == 3 && modes.mode_of(3) == 1 && modes.mode_of(40) == 0
+          && modes.saved(4) && !modes.saved(3) && modes.current() == 1 && !modes.choose(4) && modes.take_ask() == 5);
     // a name longer than its room: cut, never inside a letter
     static sf::List wide;
     for (int i = 0; i < 23; i++) wide.text('n');

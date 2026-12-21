@@ -78,7 +78,8 @@ def check_sources():
     check("on = !(e && e[0] == '0' && !e[1]);" in block(own, "int hos_save_files_on("), "the save files are not on unless HOS_SAVE_FILES=0")
     frame = block(own, "void hos_save_files_frame(")
     check(frame.index("if (!started) return;") < frame.index("rx_option("), "the menu is asked with the save files off")
-    check("files.current = was, files.chosen = 0;" in frame, "a run does not go on with the file it started on")
+    check("const SaveFiles was = files;" in frame and "files = was;" in frame and frame.index("files_save()") < frame.index("files = was;"),
+          "a run does not go on with the file it started on")
     # no save is opened: a file's folder is listed, its files are not read
     # the game saves: a slot's file opened to be written tells the card which slot, from the game's file call and nowhere else
     fs = read("host", "nn_fs.c")
@@ -129,8 +130,12 @@ def check_sources():
     check("enum { HOS_FILE_SAVED = 1, HOS_FILE_CURRENT = 2, HOS_FILES_CHOSEN = 256 };" in api and "constexpr int kSaved = 1, kCurrent = 2;" in rows
           and "constexpr int kChosen = 256;" in rows, "the files' bits are not the same on both sides")
     number = lambda text, name: int(re.search(r"\b%s = (\d+)\b" % name, text).group(1))
-    check(number(header, "SAVE_FILES") == number(rows, "kSlots") and number(header, "SAVE_FILE_NAME") + 1 == number(rows, "kName"),
+    check(number(header, "SAVE_ENTRIES") == number(rows, "kSlots") and number(header, "SAVE_FILE_NAME") + 1 == number(rows, "kName"),
           "the host's files and the menu's have not the same room")
+    # ((Triforce) game modes: as many on both sides, the mode's bits in the same place
+    check(re.search(r"SAVE_MODE_VANILLA, SAVE_MODE_RANDO, SAVE_MODES\b", header) and "constexpr int kModes = 2, kModeShift = 4;" in rows
+          and "enum { HOS_FILE_MODE_SHIFT = 4 };" in api and len(re.findall(r'"[^"]*"', block(header, "static const char *const save_mode_dirs"))) == 2,
+          "the host's game modes and the menu's are not the same")
     # the menu: told by the host, asks at the title once, restarts on the host's word, the row and the page
     check("if (id == HOS_OPT_FILES_ASK) return menu_take_file_ask();" in replay and "int menu_take_file_ask() { return save_files.take_ask(); }" in menu,
           "the renderer does not hand the file chosen to the host")
@@ -192,7 +197,7 @@ def check_sources():
           and "pipeline_cache_save(true);" in word and "else files_failed = true;" in word,
           "the game is not restarted on the host's word as Restart now restarts it")
     page = tick[tick.index("} else if (open_now.load() && page == kFilesPage) {"):tick.index("} else if (open_now.load() && page == kAchPage) {")]
-    check("if (files_wait >= 0) {}" in page and page.index("if (files_wait >= 0) {}") < page.index("else if (press[7]) {")
+    check("if (files_wait >= 0) {}" in page and page.index("if (files_wait >= 0) {}") < page.index("else if (press[7] && files_choice >= 0) {")
           and "if (save_files.choose(files_choice)) leave(true);" in page and "else files_wait = files_choice, changed = true;" in page,
           "a file can be chosen again while the host is asked, or this run's file is not played at once")
     table = menu[menu.index("Row rows[] = {"):]
@@ -231,7 +236,7 @@ def main():
         check(own.count(marker) == 1, "host/save_files.c no longer includes save_files.h last")
         (tmp / "save_files_actual.inc").write_text(own[own.index(marker) + len(marker):], encoding="utf-8")
         (tmp / "save_files_constants.inc").write_text(
-            "".join(block(api, start) + ";\n" for start in ("enum { HOS_OPT_FILES_TEXT = 180", "enum { HOS_FILE_SAVED = 1")), encoding="utf-8")
+            "".join(block(api, start) + ";\n" for start in ("enum { HOS_OPT_FILES_TEXT = 180", "enum { HOS_FILE_SAVED = 1", "enum { HOS_FILE_MODE_SHIFT")), encoding="utf-8")
         exe = tmp / "host.exe"
         run([a.cc] + warnings + ["-Wno-unused-function", "-I" + str(ROOT / "host"), "-I" + str(tmp), str(ROOT / "tests" / "save_files_host_test.c"),
                                  "-o", str(exe)])
@@ -253,6 +258,9 @@ def main():
         with open(str(game) + "\\user-2\\triforce_card.txt", "wb") as f:
             f.write(b"# a note\r\nplace=Kokiri Forest\r\nitems=1c9\r\nhearts=7\r\n")
         run([str(exe), str(game), "third"], says="PASS", cwd=str(tmp), env=on)
+        # ((Triforce) game modes: a randomizer seed's folder chosen, kept as the mode's, and the start that follows plays it
+        run([str(exe), str(game), "fourth"], says="PASS", cwd=str(tmp), env=on)
+        run([str(exe), str(game), "fifth"], says="PASS", cwd=str(tmp), env=on)
         check(sorted(f.name for f in game.iterdir() if f.name != "user-2") == ["triforce_files.txt"], "the game folder has other files now: no folder is made for a file here")
     print("PASS: save files: triforce_files.txt, the files' folders, the host's naming and a file chosen for the next start, "
           "the menu's list and its file select, and off unless asked for")

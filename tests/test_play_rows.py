@@ -749,7 +749,7 @@ int main(void) {
         newest = files[files.index("static int64_t folder_saved("):files.index("/* ---- a file's card")]
         for word in ("fopen", "CreateFile", "fwrite", "WriteFile", "remove(", "MoveFile", "files_save", "card_keep"):
             self.assertNotIn(word, newest, word)
-        self.assertIn("return oot_autoload_newest_here(times, SAVE_FILES, files.current);", newest)
+        self.assertIn("return oot_autoload_newest_here(times, entry_n, entry_now);", newest)   # ((Triforce) every game mode's files
 
     def test_rows(self):
         rows, defaults, api = table_rows(), option_defaults(), api_options()

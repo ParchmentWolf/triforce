@@ -2549,7 +2549,10 @@ int64_t ach_notice_at = 0;                  // (and since when, prof_now)
 save_file_rows::List save_files;
 constexpr int kFilesPage = 11;              // (page: see kModsPage)
 constexpr char kFilesRow[] = "Save files";  // (the row's name in the table below: is_files_row tells it by it)
-int files_choice = 0;                       // (the card chosen)
+int files_choice = 0;                       // (the card chosen: its place in the host's list, -1 none (a mode with no files))
+int files_tab = 0;                          // ((Triforce) the game mode whose files are shown (save_file_rows.h kModes): L and R
+int files_top = 0;                          // ((Triforce) the first of its files shown (three at once), the chosen one kept in sight
+constexpr const char* kFileModes[save_file_rows::kModes] = {"Vanilla", "Rando"};
 bool files_at_title = false;                // (the page was opened by the title, not by its row: Back and Play give the game its list)
 int files_wait = -1;                        // (the file asked of the host, until it answers)
 bool files_failed = false;                  // (the host could not keep the last choice)
@@ -9019,6 +9022,7 @@ void files_pictures_load() {
 void files_open(bool at_title) {
     page = kFilesPage, files_at_title = at_title, files_wait = -1, files_failed = false;
     files_choice = std::max(0, save_files.current());
+    files_tab = save_files.mode_of(files_choice), files_top = 0;
     files_pictures_load();
 }
 /// (Triforce) The file select (kFilesPage): a card for each file the host named, its save's picture, when it was saved,
@@ -9099,12 +9103,29 @@ void files_heart(ui::Ctx& c, float mx, float hy, float slot_w) {
     }
 }
 void draw_files(ui::Ctx& c) {
-    const int n = save_files.shown(), cur = save_files.current();
-    files_choice = std::clamp(files_choice, 0, std::max(0, n - 1));
+    const int cur = save_files.current(), n = save_files.count_in(files_tab);   // ((Triforce) the chosen game mode's files
+    if (save_files.mode_of(files_choice) != files_tab || files_choice < 0 || files_choice >= save_files.shown()) files_choice = save_files.nth(files_tab, 0);
+    {   // (the chosen one in sight: three at once)
+        const int at = std::max(0, save_files.place_in_mode(files_choice));
+        files_top = std::clamp(files_top, std::max(0, at - 2), at);
+        files_top = std::clamp(files_top, 0, std::max(0, n - 3));
+    }
     const bool here = files_choice == cur, waiting = files_wait >= 0;
     title_banner(c, "Save Select", nullptr);
+    {   // ((Triforce) the game modes at the banner's right, as its right-hand word: the shown one lit, L and R step them
+        header_layer(c, true);
+        float x = ui::at(c, 1800, 0).x;
+        const float y = ui::at(c, 0, 990).y, px = ui::lu(c, 50), gap = ui::lu(c, 56);
+        for (int m = save_file_rows::kModes - 1; m >= 0; m--) {
+            const ImVec2 sz = c.f.strong->CalcTextSizeA(px, FLT_MAX, 0, kFileModes[m]);
+            ui::text_mid_right(c, m == files_tab ? c.f.strong : c.f.body, px, x, y, m == files_tab ? ui::kGoldHi : ui::kBannerInk, kFileModes[m]);
+            if (m == files_tab) c.d->AddLine(ImVec2(x - sz.x, y + px * 0.62f), ImVec2(x, y + px * 0.62f), ui::kGoldHi, std::max(1.0f, ui::lu(c, 4)));
+            x -= sz.x + gap;
+        }
+        header_layer(c, false);
+    }
     const char* act = here ? "Play" : "Switch file";
-    const ui::Prompt prompts[] = {{ui::kUpDown, "Move"}, {ui::kConfirm, act}, {ui::kBack, "Back"}};
+    const ui::Prompt prompts[] = {{ui::kTabs, "Game mode"}, {ui::kUpDown, "Move"}, {ui::kConfirm, act}, {ui::kBack, "Back"}};
     const float tx = ui::lu(c, 1.5f);   // (a texel of the cards' textures, in pixels)
     const ui::Art* card = ui::art("file_card");
     const ui::Art* tag = ui::art("file_tag");
@@ -9113,9 +9134,11 @@ void draw_files(ui::Ctx& c) {
     const int64_t now = prof_now();
     const bool settle = !ease_live || still || now - files_screen.since_ns < mods_page::kInNs;
     float bottom = ui::at(c, 0, kFilesCardTop).y;
-    for (int i = 0; i < n; ++i) {
+    for (int j = 0; j < std::min(3, n - files_top); ++j) {
+        const int i = save_files.nth(files_tab, files_top + j);   // ((Triforce) the file: its place in the host's list
+        if (i < 0) break;
         // (the card's visible edges, a..b; its picture's from o, kFileCardInX and kFileCardInY texels up and left of a)
-        const ImVec2 a = ui::at(c, kFilesCardLeft, kFilesCardTop - i * kFilesPitch), b = a + ImVec2(kFileCardW * tx, kFileCardH * tx);
+        const ImVec2 a = ui::at(c, kFilesCardLeft, kFilesCardTop - j * kFilesPitch), b = a + ImVec2(kFileCardW * tx, kFileCardH * tx);
         const ImVec2 o = a - ImVec2(kFileCardInX * tx, kFileCardInY * tx);
         const auto P = [&](float x, float y) { return o + ImVec2(x * tx, y * tx); };   // (a place on the card, in its texels)
         bottom = b.y;
@@ -9190,6 +9213,19 @@ void draw_files(ui::Ctx& c) {
             } else ui::cursor(c, a, b, k);
         }
         hits.add(a.x, a.y, b.x, b.y, menu_hit::kListLine, i);
+    }
+    if (n == 0) {   // ((Triforce) a game mode with no files yet: what makes one, where its cards would be
+        const float px = ui::lu(c, 52);
+        const float y = ui::at(c, 0, kFilesCardTop).y + ui::lu(c, 160);
+        ui::text_mid_centre(c, c.f.strong, px, ui::at(c, 0, 0).x, y, ui::kInkBright, "No files yet");
+        ui::text_mid_centre(c, c.f.body, ui::lu(c, 44), ui::at(c, 0, 0).x, y + px * 1.6f, ui::kSoft,
+                            "A file of this game mode is made from the title screen's Game Mode.");
+        bottom = y + px * 2;
+    } else if (files_top + 3 < n || files_top > 0) {   // ((Triforce) more of its files above or below: how many
+        char more[48];
+        snprintf(more, sizeof more, "%d of %d", save_files.place_in_mode(files_choice) + 1, n);
+        ui::text_mid_centre(c, c.f.body, ui::lu(c, 40), ui::at(c, 0, 0).x, bottom + ui::lu(c, 44), ui::kSoft, more);
+        bottom += ui::lu(c, 60);
     }
     // (what choosing the chosen card does, under the cards, in the middle; the host's word on a choice in its place)
     if (n > 0) {
@@ -15959,11 +15995,20 @@ void menu_tick() {
         };
         if (files_wait >= 0) {}   // (asked of the host: its word comes at the next tick or two, menu_tick's top)
         else if (press[5] || !n) leave(false);
-        else if (press[7]) {
+        else if (tab_left || tab_right) {   // ((Triforce) the game modes: L and R, round; the file this run plays where it is one of them
+            files_tab = (files_tab + (tab_right ? 1 : save_file_rows::kModes - 1)) % save_file_rows::kModes;
+            files_choice = save_files.mode_of(save_files.current()) == files_tab ? save_files.current() : save_files.nth(files_tab, 0);
+            files_top = 0, files_failed = false, changed = true;
+            mods_sound(tab_left ? HOS_MENU_SOUND_TAB_LEFT : HOS_MENU_SOUND_TAB_RIGHT);
+        } else if (press[7] && files_choice >= 0) {
             files_failed = false;
             if (save_files.choose(files_choice)) leave(true);   // (the file this run plays: on with it)
             else files_wait = files_choice, changed = true;
-        } else changed |= save_file_rows::move(files_choice, press[2] - press[1], press[15], press[16], n);
+        } else if (files_choice >= 0) {   // ((Triforce) Up and Down among the shown mode's files
+            int at = save_files.place_in_mode(files_choice);
+            if (save_file_rows::move(at, press[2] - press[1], press[15], press[16], save_files.count_in(files_tab)))
+                files_choice = save_files.nth(files_tab, at), changed = true;
+        }
     } else if (open_now.load() && page == kCosPage) {   // ((Triforce) Link's colours: drawn each tick, he moves)
         const auto sw = [&](int b) {   // (by what each does in the game: the icons the page shows)
             const int p = host && host->binding ? host->binding(HOS_BIND_PAD, b, 0) : -1;
