@@ -104,6 +104,25 @@ static int run(const char *const *argv, const char *log) {
 #endif
 }
 
+/* OOTRR's seed hash (its "seed hash ids:" line in generate.log: the five icons, the game's ids) as hash.txt beside it, for
+   Save Select's card (host/save_files.c). 1 when written */
+static int hash_keep(const char *log, const char *out) {
+    FILE *f = fopen(log, "rb");
+    if (!f) return 0;
+    char line[512], ids[256] = "";
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "seed hash ids: ", 15)) {
+            size_t n = 0;
+            for (const char *p = line + 15; *p && *p != '\n' && *p != '\r' && n + 1 < sizeof ids; p++)
+                if (*p != ' ') ids[n++] = *p;
+            ids[n] = 0;
+        }
+    fclose(f);
+    if (!ids[0] || !(f = fopen(out, "wb"))) return 0;
+    fprintf(f, "%s\n", ids);
+    return fclose(f) == 0;
+}
+
 /* the seed file's id: a 64-bit FNV-1a of its bytes, its first 40 bits as 10 hex digits; 0 when it cannot be read */
 static int seed_id(const char *path, char *out, size_t cap) {
     FILE *f = fopen(path, "rb");
@@ -156,6 +175,11 @@ static DWORD WINAPI make_seed(void *unused) {
     if (!run(gen, log)) {
         hos_log("randomizer: OOTRR could not make the seed: its words are in %s", log);
         return InterlockedExchange(&seed_state, HOS_RANDO_GENERATE_FAILED), 0;
+    }
+    {   /* (its five icons, Save Select's card's: OOTRR's own hash, ootrr_patches/01-seed-hash-always.patch prints it) */
+        char hash[SEED_PATH];
+        snprintf(hash, sizeof hash, "%s%chash.txt", making, sep);
+        if (!hash_keep(log, hash)) hos_log("randomizer: OOTRR named no seed hash (%s): the card has no icons", log);
     }
     char id[SAVE_FOLDER_NAME + 1], final_dir[SEED_PATH];
     if (!seed_id(seed_file, id, sizeof id)) return InterlockedExchange(&seed_state, HOS_RANDO_GENERATE_FAILED), 0;
