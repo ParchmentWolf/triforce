@@ -378,7 +378,15 @@ static int mirrored_item(Ctx *c, uint64_t bones) {   /* (this skeleton's index i
             const int age = oot_game_childhood() ? 1 : 2;
             for (int k = 0; k < mir_items_n && it < 0; k++)
                 if ((!mir_items[k].age || mir_items[k].age == age) && !strncmp(name, mir_items[k].prefix, strlen(mir_items[k].prefix))) it = k;
-            if (it < 0 || !(mir_items[it].hand | mir_items[it].back)) continue;
+            if (it < 0) continue;
+            /* ((Triforce) Mechanics > Items' Child holds big shields: young Link holds the Hylian or Mirror Shield out as the Deku
+               Shield, mirrored in his hand as it is (the table's child lines have none: the game has him crouch behind them) */
+            int rx_option(int id, int otherwise);
+            int hand = mir_items[it].hand;
+            if (!hand && age == 1 && (!strcmp(name, "Weapon_Shield_Hylian") || !strcmp(name, "Weapon_Shield_Mirror")) &&
+                rx_option(HOS_OPT_CHILD_BIG_SHIELD, 0) > 0)
+                hand = 1;
+            if (!(hand | mir_items[it].back)) continue;
             const uint64_t model = oot_call(c, 0x80994de0ULL, w, 0, 0, 0);
             if (!plausible(model, 0x30)) continue;
             const uint64_t parts = recomp_load64(c, model + 0x28);
@@ -386,7 +394,7 @@ static int mirrored_item(Ctx *c, uint64_t bones) {   /* (this skeleton's index i
             for (int k = 0; k < np && k < 8 && n < 16 && plausible(parts, 8); k++) {
                 const uint64_t pk = recomp_load64(c, parts + (uint64_t)k * 8);
                 if (!plausible(pk, 8) || !plausible(recomp_load64(c, pk) + 0xf8, 8)) continue;
-                mi_inst[n] = recomp_load64(c, pk), mi_bones[n] = recomp_load64(c, mi_inst[n] + 0xf8), mi_hand[n] = mir_items[it].hand, mi_item[n] = it, mi_always[n] = mir_items[it].always, mi_back[n++] = mir_items[it].back;
+                mi_inst[n] = recomp_load64(c, pk), mi_bones[n] = recomp_load64(c, mi_inst[n] + 0xf8), mi_hand[n] = hand, mi_item[n] = it, mi_always[n] = mir_items[it].always, mi_back[n++] = mir_items[it].back;
             }
         }
         mi_n = n;
@@ -693,7 +701,10 @@ static void spin_names_place(Ctx *c, int mirrored) {
 }
 /* the world pass's start (f_81501400, x0 the skeleton, x1..x2 its bones: its ranges may run on several workers): his
    locals mirrored before any of his worlds is made from them; the lock waited for, so no range reads them half done */
+static __thread uint64_t pass_bones;   /* (this pass's skeleton and its range of bones, for its end) */
+static __thread int64_t pass_lo, pass_hi;
 void hos_oot_world_pass(Ctx *c) {
+    pass_bones = c->x[0], pass_lo = (int64_t)(int32_t)c->x[1], pass_hi = (int64_t)(int32_t)c->x[2];
     if (!ma.parts) return;
     const uint64_t bones = c->x[0];
     int i = 0;
@@ -729,6 +740,18 @@ void hos_oot_world_pass(Ctx *c) {
     inside = 0;
 }
 
+/* the world pass's end: his bracelet (bangle_place) put on his mirrored wrist once the range that holds its bone has been made. It was
+   placed only when he placed his sword or shield, so with neither (no sword) it hung where its own simulation left it, off his arm */
+void hos_oot_world_pass_end(Ctx *c) {
+    const uint64_t bones = pass_bones;
+    pass_bones = 0;
+    if (!ma.parts || !bones || bones != ma.part[0].bones || !ma_wanted()) return;
+    const int b = ma.part[0].bangle;
+    if (b < 0 || b < pass_lo || b > pass_hi) return;
+    if (!TryAcquireSRWLockExclusive(&ma_lock)) return;   /* (a pass inside the mirroring's own: it holds the lock) */
+    if (ma.part[0].bones == bones) bangle_place(c);
+    ReleaseSRWLockExclusive(&ma_lock);
+}
 
 /* ---- for VR (host/vr_body.c) ---- */
 void oot_rh_vr(const OotRhVr *hooks) { vr = *hooks; }

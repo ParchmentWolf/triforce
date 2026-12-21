@@ -3351,6 +3351,10 @@ Row rows[] = {
     // ((Triforce) host/radial_menu_game.c gear_put_on and the pause menu's Equipment page: the empty value a new game starts with
     {TAB_ITEMS, "Equipment Toggle", &opts.equip_toggle, 0, 1, 1, tx_onoff,
      "Choosing the sword or shield Link already has equipped takes it off.", nullptr, false, true, -1, false, "equip_toggle"},
+    // ((Triforce) host/mods.c big_shields_romfs: the big shields' packs without their crouching tag, as the game loads one
+    {TAB_ITEMS, "Child holds big shields", &opts.child_big_shield, 0, 1, 1, tx_onoff,
+     "Young Link guards standing with the Hylian or Mirror Shield, as he does with the Deku Shield, instead of crouching behind it.",
+     nullptr, false, true, -1, false, "child_big_shield"},
     MENU_HEADING(TAB_ITEMS, "Bow/Slingshot"),
     // ((Triforce) Timeless Equipment's: each age's ranged weapon lent to the other (scripts/add_anims/lend_anims.py), the swap
     // host/radial_menu_game.c timeless_ranged makes otherwise left off
