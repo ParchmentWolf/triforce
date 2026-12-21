@@ -39,6 +39,46 @@ static int after_choice;               /* this start follows a file's choice */
 static char files_path[FILES_PATH];    /* triforce_files.txt */
 static char base_dir[FILES_PATH];      /* file 1's folder */
 static char user_dir[FILES_PATH];      /* this run's */
+/* ((Triforce) the files the file select shows: Vanilla's three, then each other mode's (host/save_files.h SAVE_MODES), as
+   their folders are at this start; the one this run plays */
+typedef struct {
+    int mode, file;                        /* (file: Vanilla's number, 0 to SAVE_FILES - 1; -1 another mode's) */
+    char folder[SAVE_FOLDER_NAME + 1];     /* (another mode's folder's name) */
+    char dir[FILES_PATH];
+} FileEntry;
+static FileEntry entries[SAVE_ENTRIES];
+static int entry_n, entry_now;
+static int entry_order(const void *a, const void *b) { return strcmp(((const FileEntry *)a)->folder, ((const FileEntry *)b)->folder); }
+static void entries_list(void) {
+    entry_n = 0;
+    for (int i = 0; i < SAVE_FILES && save_files_folder(base_dir, i, entries[entry_n].dir, sizeof entries[entry_n].dir); i++)
+        entries[entry_n].mode = SAVE_MODE_VANILLA, entries[entry_n].file = i, entries[entry_n].folder[0] = 0, entry_n++;
+    for (int m = SAVE_MODE_VANILLA + 1; m < SAVE_MODES; m++) {
+        char one[FILES_PATH], pat[FILES_PATH + 16];
+        if (!save_files_mode_folder(base_dir, m, "user-x", one, sizeof one)) continue;
+        snprintf(pat, sizeof pat, "%.*suser-*", (int)(strlen(one) - 6), one);
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA(pat, &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        const int first = entry_n;
+        do {
+            FileEntry *e = &entries[entry_n];
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !save_files_folder_name_ok(fd.cFileName, strlen(fd.cFileName)) ||
+                !save_files_mode_folder(base_dir, m, fd.cFileName, e->dir, sizeof e->dir))
+                continue;
+            e->mode = m, e->file = -1;
+            snprintf(e->folder, sizeof e->folder, "%s", fd.cFileName);
+            entry_n++;
+        } while (entry_n < SAVE_ENTRIES && FindNextFileA(h, &fd));
+        FindClose(h);
+        qsort(entries + first, (size_t)(entry_n - first), sizeof *entries, entry_order);
+    }
+}
+/* A file's name as the file select shows it: Vanilla's from triforce_files.txt; another mode's from its folder ("Seed 3f9a2c71") */
+static void entry_name(const FileEntry *e, char *out, size_t cap) {
+    if (e->mode == SAVE_MODE_VANILLA) snprintf(out, cap, "%s", files.names[e->file]);
+    else snprintf(out, cap, "%s %.16s", e->mode == SAVE_MODE_RANDO ? "Seed" : "File", e->folder + 5);
+}
 
 /* On unless HOS_SAVE_FILES=0 ((Triforce) 11-23, the owner's word: on by default; File 1 is the folder the game always had, so
    a start with no triforce_files.txt plays the saves it always did). Read once */
@@ -90,14 +130,25 @@ const char *hos_save_files_start(const char *game_dir, const char *base_user) {
     }
     files_read();
     if (!save_files_folder(base_dir, files.current, user_dir, sizeof user_dir)) files.current = 0, snprintf(user_dir, sizeof user_dir, "%s", base_dir);
+    entries_list();
+    entry_now = files.current;
+    if (files.mode != SAVE_MODE_VANILLA) {   /* ((Triforce) another mode's file, while its folder is there: else Vanilla's, as kept */
+        int found = -1;
+        for (int i = SAVE_FILES; i < entry_n; i++)
+            if (entries[i].mode == files.mode && !strcmp(entries[i].folder, files.folder)) found = i;
+        if (found >= 0) entry_now = found, snprintf(user_dir, sizeof user_dir, "%s", entries[found].dir);
+        else hos_log("save files: %s's file %s is not there: Vanilla's file %d is played", save_mode_dirs[files.mode], files.folder, files.current + 1);
+    }
     after_choice = save_files_chosen_now(&files, (int64_t)time(NULL));
     if (files.chosen) {   /* (taken: a start after this one asks again) */
         files.chosen = 0;
         files_save();
     }
     started = 1;
-    hos_log("save files: file %d of %d, \"%s\": its saves are in %s%s", files.current + 1, SAVE_FILES, files.names[files.current], user_dir,
-            after_choice ? " (chosen at the title: the game restarted for it)" : "");
+    char shown[SAVE_FILE_NAME + 24];
+    entry_name(&entries[entry_now], shown, sizeof shown);
+    hos_log("save files: %s file \"%s\" (%d files in all): its saves are in %s%s", entries[entry_now].mode ? save_mode_dirs[entries[entry_now].mode] : "Vanilla",
+            shown, entry_n, user_dir, after_choice ? " (chosen at the title: the game restarted for it)" : "");
     return user_dir;
 }
 
@@ -121,12 +172,11 @@ static time_t unix_of(const FILETIME *ft) {   /* (a FILETIME: 100 ns since 1601;
    start of their caption files' paths, up to the slot's number ("" none). The game keeps a save's picture and its time
    in that file, and the menu reads them from there itself (gpu/vk/save_file_rows.h jpeg_in, caption_time). 1 when the
    file has a save: a slot, not the account.sav alone */
-static int last_saved(int file, char *when, size_t when_cap, char *picture, size_t picture_cap) {
-    char dir[FILES_PATH], pat[FILES_PATH + 96];
+static int last_saved(const char *dir, char *when, size_t when_cap, char *picture, size_t picture_cap) {
+    char pat[FILES_PATH + 96];
     WIN32_FIND_DATAA fd, found;
     int saved = 0;
     when[0] = picture[0] = 0;
-    if (!save_files_folder(base_dir, file, dir, sizeof dir)) return 0;
     snprintf(pat, sizeof pat, "%s\\save\\*", dir);
     HANDLE h = FindFirstFileA(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) return 0;
@@ -188,16 +238,13 @@ static int64_t folder_saved(const char *dir) {
    one has no save yet. With the save files off there is one folder, the game's own (own_dir: hos_user_dir): whether it has
    a save */
 int hos_save_files_newest_here(const char *own_dir) {
-    int64_t times[SAVE_FILES] = {0};
+    int64_t times[SAVE_ENTRIES] = {0};
     if (!started) {
         times[0] = own_dir && own_dir[0] ? folder_saved(own_dir) : 0;
         return oot_autoload_newest_here(times, 1, 0);
     }
-    for (int i = 0; i < SAVE_FILES; i++) {
-        char dir[FILES_PATH];
-        times[i] = save_files_folder(base_dir, i, dir, sizeof dir) ? folder_saved(dir) : 0;
-    }
-    return oot_autoload_newest_here(times, SAVE_FILES, files.current);
+    for (int i = 0; i < entry_n; i++) times[i] = folder_saved(entries[i].dir);   /* ((Triforce) every mode's files) */
+    return oot_autoload_newest_here(times, entry_n, entry_now);
 }
 /* ---- a file's card: host/save_files.h SaveCard ---- */
 #define CARD_FILE "triforce_card.txt"
@@ -205,10 +252,10 @@ static int card_path(const char *dir, char *out, size_t cap) {
     return snprintf(out, cap, "%s%c" CARD_FILE, dir, strchr(dir, '\\') ? '\\' : '/') < (int)cap;
 }
 /* A file's card as its folder keeps it: nothing of it when the file was not played with this yet */
-static void card_of(int file, SaveCard *card) {
-    char dir[FILES_PATH], path[FILES_PATH + 40], text[512];
+static void card_of(int entry, SaveCard *card) {
+    char path[FILES_PATH + 40], text[512];
     memset(card, 0, sizeof *card);
-    if (!save_files_folder(base_dir, file, dir, sizeof dir) || !card_path(dir, path, sizeof path)) return;
+    if (entry < 0 || entry >= entry_n || !card_path(entries[entry].dir, path, sizeof path)) return;
     FILE *f = fopen(path, "rb");
     if (!f) return;
     const size_t n = fread(text, 1, sizeof text - 1, f);
@@ -253,7 +300,7 @@ void hos_save_card_wrote(const char *guest_path) {
     if (slot < 0) return;
     const int64_t now = (int64_t)time(NULL);
     card_lock();
-    if (!card_known) card_known = 1, card_of(files.current, &card_kept);
+    if (!card_known) card_known = 1, card_of(entry_now, &card_kept);
     SaveCard card = card_told ? card_seen : card_kept;
     card.slot1 = slot + 1;
     card.saved = card_kept.slot1 == slot + 1 && now >= card_kept.saved && now - card_kept.saved < 10 ? card_kept.saved : now;
@@ -272,7 +319,7 @@ void hos_save_card_note(const char *map, int items, int life, int64_t now_ns) {
     save_card_place(map, card.place, sizeof card.place);
     card.items = items & ((1 << SAVE_CARD_ITEMS) - 1), card.hearts = save_card_hearts(life);
     card_lock();
-    if (!card_known) card_known = 1, card_of(files.current, &card_kept);
+    if (!card_known) card_known = 1, card_of(entry_now, &card_kept);
     card.slot1 = card_kept.slot1, card.saved = card_kept.saved;   /* (the slot saved in last: hos_save_card_wrote's) */
     card_seen = card, card_told = 1;
     if (now_ns >= next && !save_card_same(&card, &card_kept)) next = now_ns + 5000000000LL, card_keep(&card);
@@ -282,22 +329,23 @@ void hos_save_card_note(const char *map, int items, int life, int64_t now_ns) {
    files are off (the game folder keeps it then). *first: it is File 1, which was the game's only one before */
 const char *hos_save_files_dir(int *first) {
     if (!started) return NULL;
-    *first = files.current == 0;
+    *first = entry_now == 0;
     return user_dir;
 }
 static void name_files(void) {
-    for (int i = 0; i < SAVE_FILES; i++) {
-        char when[32], picture[FILES_PATH + 96], shown[SAVE_CARD_PLACE + 96], made[32] = "";
+    for (int i = 0; i < entry_n; i++) {
+        char when[32], picture[FILES_PATH + 96], shown[SAVE_CARD_PLACE + 96], made[32] = "", name[SAVE_FILE_NAME + 24];
         SaveCard card;
-        const int saved = last_saved(i, when, sizeof when, picture, sizeof picture);
+        const int saved = last_saved(entries[i].dir, when, sizeof when, picture, sizeof picture);
         card_of(i, &card);
         game_time((time_t)card.saved, made, sizeof made);
         /* (its place, its items, its hearts; then the slot saved in last, -1 not known, and when, as the game writes a time) */
         snprintf(shown, sizeof shown, "%s|%x|%d|%d|%s", card.place, (unsigned)card.items, card.hearts, card.slot1 - 1, card.slot1 ? made : "");
-        to_menu(files.names[i]), to_menu("\n"), to_menu(when), to_menu("\n"), to_menu(picture), to_menu("\n"), to_menu(shown);
-        rx_option_set(HOS_OPT_FILES_ADD, (saved ? HOS_FILE_SAVED : 0) | (i == files.current ? HOS_FILE_CURRENT : 0));
+        entry_name(&entries[i], name, sizeof name);
+        to_menu(name), to_menu("\n"), to_menu(when), to_menu("\n"), to_menu(picture), to_menu("\n"), to_menu(shown);
+        rx_option_set(HOS_OPT_FILES_ADD, (saved ? HOS_FILE_SAVED : 0) | (i == entry_now ? HOS_FILE_CURRENT : 0) | entries[i].mode << HOS_FILE_MODE_SHIFT);
     }
-    rx_option_set(HOS_OPT_FILES_COUNT, SAVE_FILES | (after_choice ? HOS_FILES_CHOSEN : 0));
+    rx_option_set(HOS_OPT_FILES_COUNT, entry_n | (after_choice ? HOS_FILES_CHOSEN : 0));
 }
 /* host/nvn_native.c, at each present of the game's: the files named to the menu once it answers, and the file it chose
    made the next start's */
@@ -307,11 +355,17 @@ void hos_save_files_frame(void) {
     const int ask = rx_option(HOS_OPT_FILES_ASK, -1);
     if (ask < 0) return;   /* (no renderer that shows them yet) */
     if (!named) named = 1, name_files();
-    if (ask < 1 || ask > SAVE_FILES || ask - 1 == files.current) return;
-    const int was = files.current;
-    files.current = ask - 1, files.chosen = (int64_t)time(NULL);
+    if (ask < 1 || ask > entry_n || ask - 1 == entry_now) return;
+    const SaveFiles was = files;
+    const FileEntry *e = &entries[ask - 1];
+    if (e->mode == SAVE_MODE_VANILLA) files.current = e->file, files.mode = SAVE_MODE_VANILLA, files.folder[0] = 0;
+    else files.mode = e->mode, snprintf(files.folder, sizeof files.folder, "%s", e->folder);   /* (Vanilla's own current kept) */
+    files.chosen = (int64_t)time(NULL);
     const int kept = files_save();
-    hos_log("save files: file %d, \"%s\", chosen: %s", ask, files.names[ask - 1], kept ? "the game starts again on it" : "it could not be kept, nothing changes");
-    files.current = was, files.chosen = 0;   /* (this run plays the file it started on, to its end) */
+    char name[SAVE_FILE_NAME + 24];
+    entry_name(e, name, sizeof name);
+    hos_log("save files: %s file \"%s\" chosen: %s", e->mode ? save_mode_dirs[e->mode] : "Vanilla", name,
+            kept ? "the game starts again on it" : "it could not be kept, nothing changes");
+    files = was;   /* (this run plays the file it started on, to its end) */
     rx_option_set(HOS_OPT_FILES_SAID, kept ? 1 : 2);
 }

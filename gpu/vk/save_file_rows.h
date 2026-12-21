@@ -18,7 +18,8 @@
 #include <cstring>
 
 namespace save_file_rows {
-constexpr int kSlots = 3;     // (host/save_files.h SAVE_FILES; List::slots has an entry for each)
+constexpr int kSlots = 32;    // (host/save_files.h SAVE_ENTRIES: every mode's files; List::slots has an entry for each)
+constexpr int kModes = 2, kModeShift = 4;   // ((Triforce) game modes: host/save_files.h SAVE_MODES, vk_api.h HOS_FILE_MODE_SHIFT)
 constexpr int kName = 25, kWhen = 24;
 constexpr int kPath = 600;    // (the file its picture is in: a path of the game folder's)
 constexpr int kPlace = 49;    // (where it was played last: host/save_files.h SAVE_CARD_PLACE and its end)
@@ -35,13 +36,15 @@ struct List {
     char places[kSlots][kPlace] = {};           // (where it was played last, "" not known)
     int items[kSlots] = {};                     // (the stones and medallions held: bits 0 to kStones - 1, then kMedals)
     int hearts[kSlots] = {};                    // (heart containers, 0 not known)
-    int slots[kSlots] = {-1, -1, -1};           // (the slot the game saved in last while the file was played, -1 not known)
+    int slots[kSlots];                          // (the slot the game saved in last while the file was played, -1 not known)
+    int modes[kSlots] = {};                     // ((Triforce) its game mode: 0 Vanilla)
     char made[kSlots][kWhen] = {};              // (and when, as the game writes a time; "" not known)
     unsigned char bits[kSlots] = {};
     std::atomic<int> count{0};        // (the files shown: 0 until the host's list is whole)
     std::atomic<int> after_choice{0}; // (this start follows a choice: the game restarted for it)
     std::atomic<int> ask{0};          // (the file chosen that is not this run's, its number, until the host takes it)
     std::atomic<int> answer{kNothing};
+    List() { for (int& s : slots) s = -1; }
     // the host's side
     char in[kName + 2 * kWhen + kPath + kPlace + 48] = {};
     int in_n = 0, added = 0;
@@ -92,6 +95,8 @@ struct List {
             }
         }
         bits[slot] = (unsigned char)(file_bits & (kSaved | kCurrent));
+        const int mode = file_bits >> kModeShift & 15;
+        modes[slot] = mode < kModes ? mode : 0;
     }
     /// HOS_OPT_FILES_COUNT: the list is whole: how many, and kChosen
     void done(int value) {
@@ -109,6 +114,27 @@ struct List {
         return -1;
     }
     bool saved(int slot) const { return slot >= 0 && slot < shown() && (bits[slot] & kSaved); }
+    /// ((Triforce) game modes) a file's mode (0 Vanilla; one not shown: Vanilla's)
+    int mode_of(int slot) const { return slot >= 0 && slot < shown() ? modes[slot] : 0; }
+    /// How many files the mode has
+    int count_in(int mode) const {
+        int n = 0;
+        for (int i = 0, all = shown(); i < all; i++) n += modes[i] == mode;
+        return n;
+    }
+    /// The mode's k-th file (from 0), its place in the list; -1 none
+    int nth(int mode, int k) const {
+        for (int i = 0, all = shown(); i < all; i++)
+            if (modes[i] == mode && k-- == 0) return i;
+        return -1;
+    }
+    /// A file's place among its mode's files; -1 for one not shown
+    int place_in_mode(int slot) const {
+        if (slot < 0 || slot >= shown()) return -1;
+        int k = 0;
+        for (int i = 0; i < slot; i++) k += modes[i] == modes[slot];
+        return k;
+    }
     /// The title asks which file to play: the files are there. At every start, the one that follows a choice too: the file
     /// select is where a file is changed again (asked once after a choice and not again, there was no way back from the title)
     bool asks() const { return shown() > 0; }

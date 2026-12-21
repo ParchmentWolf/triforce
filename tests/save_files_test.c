@@ -50,6 +50,34 @@ int main(void) {
     CHECK(save_files_folder("user\\", 0, dir, sizeof dir) && !strcmp(dir, "user"));
     CHECK(!save_files_folder("user", 3, dir, sizeof dir) && !save_files_folder("user", -1, dir, sizeof dir));
     CHECK(!save_files_folder("user", 1, dir, 6) && save_files_folder("user", 1, dir, 7) && !save_files_folder("user", 0, dir, 4));
+    /* ((Triforce) game modes: a mode's file's folder beside the folder the game always had, in the mode's own; a name that could
+       leave it, or names no file of a mode, is none */
+    CHECK(save_files_mode_folder("C:\\Games\\Triforce\\user", SAVE_MODE_RANDO, "user-3f9a2c71", dir, sizeof dir)
+          && !strcmp(dir, "C:\\Games\\Triforce\\randomizer\\user-3f9a2c71"));
+    CHECK(save_files_mode_folder("/home/me/.local/share/triforce/user/", SAVE_MODE_RANDO, "user-a_b-1", dir, sizeof dir)
+          && !strcmp(dir, "/home/me/.local/share/triforce/randomizer/user-a_b-1"));
+    CHECK(save_files_mode_folder("user", SAVE_MODE_RANDO, "user-x", dir, sizeof dir) && !strcmp(dir, "randomizer/user-x"));
+    CHECK(!save_files_mode_folder("user", SAVE_MODE_VANILLA, "user-x", dir, sizeof dir) && !save_files_mode_folder("user", SAVE_MODES, "user-x", dir, sizeof dir));
+    CHECK(!save_files_mode_folder("user", SAVE_MODE_RANDO, "user-../x", dir, sizeof dir) && !save_files_mode_folder("user", SAVE_MODE_RANDO, "user-", dir, sizeof dir)
+          && !save_files_mode_folder("user", SAVE_MODE_RANDO, "seed-1", dir, sizeof dir) && !save_files_mode_folder("user", SAVE_MODE_RANDO, "user-x", dir, 12));
+    {   /* its lines in triforce_files.txt: written after current, read back; a mode with no file, or a folder that is none: Vanilla's */
+        SaveFiles m, back;
+        save_files_defaults(&m);
+        m.current = 1, m.mode = SAVE_MODE_RANDO;
+        snprintf(m.folder, sizeof m.folder, "user-3f9a2c71");
+        char text[512];
+        CHECK(save_files_write(&m, text, sizeof text) && strstr(text, "\ncurrent=2\nmode=randomizer\nfolder=user-3f9a2c71\n1=File 1\n"));
+        save_files_parse(&back, text);
+        CHECK(back.current == 1 && back.mode == SAVE_MODE_RANDO && !strcmp(back.folder, "user-3f9a2c71"));
+        save_files_parse(&back, "mode=randomizer\n");
+        CHECK(back.mode == SAVE_MODE_VANILLA && !back.folder[0]);
+        save_files_parse(&back, "mode=randomizer\nfolder=user-..\\x\n");
+        CHECK(back.mode == SAVE_MODE_VANILLA && !back.folder[0]);
+        save_files_parse(&back, "mode=nothing\nfolder=user-abc\n");
+        CHECK(back.mode == SAVE_MODE_VANILLA && !strcmp(back.folder, "user-abc"));
+        save_files_defaults(&m);
+        CHECK(save_files_write(&m, text, sizeof text) && !strstr(text, "mode=") && !strstr(text, "folder="));
+    }
 
     /* the start that follows a choice: within SAVE_FILES_CHOSEN_S of it, and not before it */
     f.chosen = 1000;
