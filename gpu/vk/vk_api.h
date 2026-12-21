@@ -300,6 +300,9 @@ enum { HOS_FILE_SAVED = 1, HOS_FILE_CURRENT = 2, HOS_FILES_CHOSEN = 256 };
 /* ((Triforce) game modes) HOS_OPT_FILES_ADD's value: the file's mode (host/save_files.h SAVE_MODE_*) in its bits 4 to 7. The
    files come in the modes' order, Vanilla's three first; HOS_OPT_FILES_COUNT's count is of them all (SAVE_ENTRIES at most) */
 enum { HOS_FILE_MODE_SHIFT = 4 };
+/* ((Triforce) the Randomizer page's settings (gpu/vk/rando_rows.h, OOTRR's by their index), option: from HOS_OPT_RANDO_BASE on.
+   Theirs from 16384, past NetPlay's (4096 on, its named targets' at 8192 and 9216; 10240 to 16383 left for NetPlay to grow) */
+enum { HOS_OPT_RANDO_BASE = 16384 };
 /* ((Triforce) 11-24: the Graphics and Display tabs' feature rows, 240 to 279 theirs. HOS_OPT_SHADOW_RES, option: the
    Graphics tab's Shadow resolution row, the size the sun's shadow cascades are drawn at: 0 the game's own (1600), 1 2200,
    2 3072 (host/oot_shadow.c, read each frame; host/oot_shadow_fit.c keeps the nearest cascade steady at 3072) */

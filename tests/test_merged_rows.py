@@ -290,6 +290,7 @@ namespace sim_turf_settings { int global; std::array<int, 4> multipliers, values
 int output_pick, dlss5_preset_ui, df_one_none[6];
 bool dlss5_unsaved(const int* value) { return value == &dlss5_preset_ui; }
 constexpr char kModCheatHelp[] = "";
+#define RANDO_ROWS   /* ((Triforce) the Randomizer page's rows: rando_rows.h, none here */
 struct { char names[96][8]; } mod_cheats;
 @MOD_ROWS@
 @MERGED@
