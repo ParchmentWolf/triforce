@@ -389,7 +389,7 @@ def main():
         .replace("@TEXT@", block(menu, "const char* tx_percent(int v) {") + "\n" +
                  re.search(r"const char\* tx_menu_sounds\(int v\) \{[^\n]*\}", menu).group(0)) \
         .replace("@ROW@", row.group(0)) \
-        .replace("@INI@", "bool is_merged(const int*) { return false; } bool dlss5_unsaved(const int*) { return false; }   /* ((Triforce, options_version 7) no merged row here */\nint output_pick;   /* (the Output device row) */\n" + block(menu, "bool ini_row(") + "\n" + block(menu, "const char* ini_key(")) \
+        .replace("@INI@", "bool is_merged(const int*) { return false; } bool dlss5_unsaved(const int*) { return false; }   /* ((Triforce, options_version 7) no merged row here */\nbool vr_output_mirror(const Row&) { return false; }   /* ((Triforce VR) no VR row here */\nint output_pick;   /* (the Output device row) */\n" + block(menu, "bool ini_row(") + "\n" + block(menu, "const char* ini_key(")) \
         .replace("@LOOP@", loop)
     with tempfile.TemporaryDirectory(prefix="menu-sound-events-") as tmp:
         run(a.cxx, EVENTS.replace("@ROOT@", ROOT.as_posix()), "events.cpp", tmp, [] if os.name == "nt" else ["-pthread"])

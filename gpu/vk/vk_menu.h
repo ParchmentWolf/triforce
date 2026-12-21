@@ -327,8 +327,7 @@ struct Options {
     int flat3d = 0;             // (Triforce) Flatscreen 3D without a headset: 0 off, 1 red/cyan, 2 side by side, 3 crossed eyes, 4 above and below, 5 Cardboard
     int flat3d_depth = 250;     // its eyes' distance, percent of 6.4 cm
     int flat3d_screen = 0;      // the screen's distance in cm, 0 the nearest thing in the picture's middle
-    int vr_resolution = 0;      // (Triforce VR) the game's frame while VR is on: 0 its own 2048 x 1152 (the default: WiVRn's recommendation is its panel's whatever it streams), 1.. the headset's size by kVrScale (SteamVR: 1, its own)
-    int vr_output_height = 0;   // (Triforce VR) that frame's height as the host takes it at the next start (host/nn_applet.c), 0 the game's
+    int vr_eye_w = 0, vr_eye_h = 0;   // (Triforce VR) the left eye's part of the frame in 10000ths as the headset last took it (vk_xr_eye_share), 0 not yet: Output per eye
     int vr_stereo = 0;          // 0 Performant (each eye from one picture and its depth; the default), 1 Balanced (eyes in turn, the game's time held)
     int vr_depth = 100;         // the eyes' distance, percent of the wearer's own (0 to 200)
     int vr_eye_up = 0, vr_eye_side = 0, vr_eye_forward = 0;   // first person: the eyes moved from Link's, cm (-30 to 30)
@@ -354,6 +353,9 @@ struct Options {
     // ((Triforce) 11-24) the Graphics tab's ReShade preset (reshade/fx_builtin.h): 0 Off, the default; 1 Warm, 2 Cool, 3 User (its
     // file named in the game folder's reshade/selected.txt), 4.. the others. Saved as reshade_preset
     int reshade = 0;
+    int oot_visual = 0;       // (Triforce) Experimental: the game's fog and exposure edits (RX_VK_OOT_VISUAL, host/hos_main.c oot_visual_switch)
+    int oot_fog = 8;          // its fog factor in hundredths (RX_VK_OOT_FOG, 0.08)
+    int oot_exposure = 100;   // its exposure in hundredths (RX_VK_OOT_EXPOSURE, 1.00 the game's own)
     int radial_menus = 0;        // (Triforce) the Item menu overlay row: 0 the game's Item Bar, 1 Radial Menu (radial_menu.cpp)
     int menu_1998 = 0;           // (Triforce) the Menu 1998 row: Start opens the N64 menu over the game's pause menu (radial_menu.cpp)
     int animated_link = 0;       // (Triforce) Animated Link in Pause Menu: the N64 menu's Link the game's own figure, not drawn by us

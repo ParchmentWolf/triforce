@@ -296,6 +296,7 @@ struct { char names[96][8]; } mod_cheats;
 @TABLE@
 constexpr int kRows = sizeof rows / sizeof rows[0];
 @INI_KEY@
+@MIRROR@
 @INI_ROW@
 /* (stand-ins for what menu_init's reading touches besides the rows) */
 std::string path;
@@ -518,7 +519,7 @@ def load_fixture():
                        ("@ROW@", re.search(r"struct Row \{.*?\n\};", menu, re.S).group(0)),
                        ("@OUT@", out), ("@STUBS@", stubs), ("@NAMES@", "\n".join(pages)), ("@RT_SET@", definition(menu, "void rt_row_set")),
                        ("@FG_RUN@", definition(menu, "void framegen_runtime")), ("@MOD_ROWS@", mod_rows), ("@MERGED@", merged), ("@TABLE@", table),
-                       ("@INI_KEY@", definition(menu, "const char* ini_key")), ("@INI_ROW@", definition(menu, "bool ini_row")),
+                       ("@INI_KEY@", definition(menu, "const char* ini_key")), ("@MIRROR@", definition(menu, "bool vr_output_mirror")), ("@INI_ROW@", definition(menu, "bool ini_row")),
                        ("@LOAD@", reading), ("@SYNC@", sync), ("@RESTART@", definition(menu, "int restart_value_of"))):
         fixture = fixture.replace(mark, text)
     return fixture.replace("@VK@", VK.as_posix())

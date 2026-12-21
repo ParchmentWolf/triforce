@@ -68,7 +68,6 @@ namespace {
 // ((Triforce VR) the gestures' own lines (grips, slashes, the head's, the fishing rod's, tracking): nothing in a release; the
 // vr-debug branch prints them
 #define rt_trace(...) ((void)0)
-extern "C" void menu_vr_recommended(uint32_t w, uint32_t h, int steamvr);   // ((Triforce VR) vk_menu.cpp: the Render resolution's
 
 #define XR_FUNCS(X)                                                                                                    \
     X(xrDestroyInstance) X(xrGetInstanceProperties) X(xrGetSystem) X(xrGetSystemProperties) X(xrPollEvent)            \
@@ -414,6 +413,7 @@ static int item_mirrored_right(const char *it) {
     return 1;
 }
 std::atomic<int> g_refresh_mhz{0};   // ((Triforce VR) vk_xr_refresh_mhz
+std::atomic<uint32_t> g_eye_share{0};   // ((Triforce VR) vk_xr_eye_share: the left eye's part of the frame, 10000ths, width << 16 | height
 Xr &xr() {
     static Xr x;
     return x;
@@ -791,13 +791,11 @@ try_runtime:   // ((Triforce VR) Windows: again with the next running server's r
            XR_VERSION_PATCH(ip.runtimeVersion), sp.systemName, XR_VERSION_MAJOR(req.minApiVersionSupported),
            XR_VERSION_MINOR(req.minApiVersionSupported), XR_VERSION_MAJOR(req.maxApiVersionSupported),
            XR_VERSION_MINOR(req.maxApiVersionSupported), x.instance_exts.c_str(), x.device_exts.c_str());
-    {   // ((Triforce VR) the headset's recommended eye size (SteamVR's has its Render Resolution in it): the VR tab's Render
-        // resolution (vk_menu.cpp menu_vr_recommended)
+    {   // ((Triforce VR) the headset's recommended eye size, for the log (the game's frame is the Output resolution's)
         XrViewConfigurationView views[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
         uint32_t nv = 0;
         if (XR_SUCCEEDED(x.xrEnumerateViewConfigurationViews(x.instance, x.system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &nv, views)) && nv) {
             const bool steam = std::strstr(ip.runtimeName, "SteamVR") != nullptr;
-            menu_vr_recommended(views[0].recommendedImageRectWidth, views[0].recommendedImageRectHeight, steam ? 1 : 0);
             rt_log("vr: the headset's recommended eye %ux%u (most %ux%u)%s", views[0].recommendedImageRectWidth,
                    views[0].recommendedImageRectHeight, views[0].maxImageRectWidth, views[0].maxImageRectHeight,
                    steam ? ", SteamVR's own Render Resolution" : "");
@@ -3308,7 +3306,7 @@ void run(void *) {
     const auto make_swapchain = [&]() -> bool {
         uint32_t w = x.want_w.load(), h = x.want_h.load();
         if (!w || !h) return false;
-        const uint32_t most = w > h ? w : h;   // ((Triforce VR) the game's frame, which the VR tab's Render resolution sizes)
+        const uint32_t most = w > h ? w : h;   // ((Triforce VR) the game's frame, which the Output resolution sizes)
         if (most > 8192) w = w * 8192 / most, h = h * 8192 / most;
         x.width = w & ~1u, x.height = h & ~1u;
         XrSwapchainCreateInfo sw{XR_TYPE_SWAPCHAIN_CREATE_INFO};
@@ -3416,7 +3414,7 @@ void run(void *) {
         if (fs.predictedDisplayPeriod > 0)   // ((Triforce VR) the headset's refresh rate, its frame's period: vk_xr_refresh_mhz
             g_refresh_mhz.store((int)(1000000000000LL / fs.predictedDisplayPeriod), std::memory_order_relaxed);
         {   // ((Triforce VR) the headset's recommended eye asked again every 3 s: the VR software's resolution changed while the
-            // game runs goes to the menu, which saves it and asks for the restart that takes it (vk_menu.cpp)
+            // game runs, for the log
             static uint64_t asked_at;
             static uint32_t told_h;
             const uint64_t now = plat_now_ns();
@@ -3427,14 +3425,8 @@ void run(void *) {
                 if (XR_SUCCEEDED(x.xrEnumerateViewConfigurationViews(x.instance, x.system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &nv, views)) && nv) {
                     const uint32_t h = views[0].recommendedImageRectHeight;
                     if (told_h && h != told_h)
-                        rt_log("vr: the headset's recommended eye is %ux%u now: the game's frame at the next start",
-                               views[0].recommendedImageRectWidth, h);
-                    if (h != told_h) {
-                        told_h = h;
-                        XrInstanceProperties ip{XR_TYPE_INSTANCE_PROPERTIES};
-                        x.xrGetInstanceProperties(x.instance, &ip);
-                        menu_vr_recommended(views[0].recommendedImageRectWidth, h, std::strstr(ip.runtimeName, "SteamVR") ? 1 : 0);
-                    }
+                        rt_log("vr: the headset's recommended eye is %ux%u now", views[0].recommendedImageRectWidth, h);
+                    told_h = h;
                 }
             }
         }
@@ -3682,6 +3674,11 @@ void run(void *) {
                     v.subImage.imageRect.extent = {px[1] - px[0], px[3] - px[2]};
                     v.fov = own_fov[e];
                 }
+            }
+            if (!e && x.width && x.height) {   // ((Triforce VR) the menu's Output per eye: what of the frame the eye is shown
+                const uint32_t sw = (uint32_t)v.subImage.imageRect.extent.width * 10000u / x.width;
+                const uint32_t sh = (uint32_t)v.subImage.imageRect.extent.height * 10000u / x.height;
+                g_eye_share.store(std::min(sw, 10000u) << 16 | std::min(sh, 10000u), std::memory_order_relaxed);
             }
         }
         {   // ((Triforce VR) once a session, and again when the stereo kind changes: what each eye is told it is shown, beside
@@ -3943,6 +3940,14 @@ extern "C" void vk_xr_keep_depth(VkCommandBuffer cb, VkImageView depth, uint32_t
 extern "C" int vk_xr_refresh_mhz(void) {
     Xr &x = xr();
     return x.ok && x.running.load(std::memory_order_relaxed) ? g_refresh_mhz.load(std::memory_order_relaxed) : 0;
+}
+/// ((Triforce VR) the left eye's part of the game's frame in 10000ths (the part its lens covers, as the headset is told it), 0 before
+/// a frame has gone to the headset: the menu's Output per eye
+extern "C" int vk_xr_eye_share(uint32_t* w, uint32_t* h) {
+    const uint32_t v = g_eye_share.load(std::memory_order_relaxed);
+    if (!v) return 0;
+    *w = v >> 16, *h = v & 0xffff;
+    return 1;
 }
 extern "C" int vk_xr_head_active(void) {
     Xr &x = xr();

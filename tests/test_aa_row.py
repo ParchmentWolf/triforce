@@ -506,7 +506,7 @@ def main():
                            ("@FIXED@", definition(menu, "bool row_fixed")),
                            ("@KEY@", definition(menu, "const char* ini_key")),
                            ("@INI_ROW@", "bool is_merged(const int*) { return false; } bool dlss5_unsaved(const int*) { return false; }   /* ((Triforce, options_version 7) no merged row here */\n"
-                            "int output_pick;   /* ((Triforce) the Output device row: saved by its device's id */\n" + definition(menu, "bool ini_row")),
+                            "int output_pick;   /* ((Triforce) the Output device row: saved by its device's id */\nbool vr_output_mirror(const Row&) { return false; }   /* ((Triforce VR) no VR row here */\n" + definition(menu, "bool ini_row")),
                            ("@ENTRY@", entry + ","),
                            ("@READ@", read)):
             fixture = fixture.replace(mark, text)

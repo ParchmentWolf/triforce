@@ -791,8 +791,10 @@ int main(void) {
         text = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
         body = text[text.index("Row rows[] = {"):text.index("constexpr int kRowsEnd")]
         # (not the rows of Gameplay's Enhancements' pages, which the launcher has among the Gameplay tab's own)
-        menu = [m.group(2) for m in re.finditer(r'\{(TAB_[A-Z0-9]+), "([^"]+)", &(?:opts|merged)\.', body)
-                if m.group(1) not in ("TAB_MECH", "TAB_1998", "TAB_FASTQ", "TAB_CHEATS", "TAB_DIFFICULTY", "TAB_VRSET")]
+        # (nor the Graphics tab's Experimental rows, which the launcher does not have: their Exposure is not RenoDX's)
+        menu = [m.group(2) for m in re.finditer(r'\{(TAB_[A-Z0-9]+), "([^"]+)", &(?:opts|merged)\.([a-z0-9_]+)', body)
+                if m.group(1) not in ("TAB_MECH", "TAB_1998", "TAB_FASTQ", "TAB_CHEATS", "TAB_DIFFICULTY", "TAB_VRSET")
+                and not m.group(3).startswith("oot_")]
         launcher = [row[2] for row in schema_rows()]
         both = [name for name in launcher if name in menu]
         self.assertEqual(both, [name for name in menu if name in both])
