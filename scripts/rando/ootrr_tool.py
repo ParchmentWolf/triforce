@@ -1,0 +1,125 @@
+"""OOTRR, the randomizer the title screen's Game Mode makes seeds with: fetched, patched and built for the game folder.
+
+OOTRR (github.com/ootrando/ootrr, GPL-3.0-or-later) is not forked: its source is taken at one stable release, the one
+scripts/rando/ootrr_version.txt names (its tag, then its commit, checked), and Triforce's own changes to it are the patch
+files of scripts/rando/ootrr_patches/, applied over it in their names' order. Each patch changes nothing unless a setting of
+ours asks for it (they are off by default), so with ours off a seed is OOTRR's own, and an Archipelago one stays theirs.
+Built with Rust's cargo (its "ci" profile: optimised, built in parallel), into <work>/ootrr-target; the program and OOTRR's
+license and notice go into <game>/randomizer-tool. Built again only when the release or a patch changed.
+
+Rust is needed: https://rustup.rs (Windows: rustup-init.exe; Linux: the rustup line there, or the distribution's rustup).
+Without it the game is built all the same, and the Game Mode screen says the randomizer is missing.
+
+    python -I scripts/rando/ootrr_tool.py <work folder> <game folder>
+"""
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = "https://github.com/ootrando/ootrr.git"
+TOOL_DIR = "randomizer-tool"   # (in the game folder: the program, OOTRR's LICENSE and NOTICE)
+
+
+def pinned():
+    """(tag, commit) of the release used: scripts/rando/ootrr_version.txt's first line, then its commit"""
+    lines = (HERE / "ootrr_version.txt").read_text(encoding="utf-8").split()
+    return lines[0], lines[1]
+
+
+def patches():
+    d = HERE / "ootrr_patches"
+    return sorted(d.glob("*.patch")) if d.is_dir() else []
+
+
+def program_name():
+    return "ootrr.exe" if os.name == "nt" else "ootrr"
+
+
+def stamp():
+    """What the program in the game folder was built from: the commit and every patch's bytes"""
+    h = hashlib.sha256(pinned()[1].encode())
+    for p in patches():
+        h.update(p.name.encode() + b"\0" + p.read_bytes())
+    return h.hexdigest()
+
+
+def cargo():
+    found = shutil.which("cargo")
+    if found:
+        return found
+    home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin" / ("cargo.exe" if os.name == "nt" else "cargo")
+    return str(home) if home.is_file() else None
+
+
+def git(args, cwd, say):
+    r = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError("git %s: %s" % (" ".join(args), (r.stderr or r.stdout).strip()[-400:]))
+    return r.stdout.strip()
+
+
+def fetch(src, say):
+    """OOTRR's source at the pinned commit in src, as it is there (whatever was applied before taken back), then our patches"""
+    tag, commit = pinned()
+    src.mkdir(parents=True, exist_ok=True)
+    if not (src / ".git").exists():
+        git(["init", "-q"], src, say)
+        git(["remote", "add", "origin", REPO], src, say)
+    have = subprocess.run(["git", "cat-file", "-e", commit + "^{commit}"], cwd=src, capture_output=True).returncode == 0
+    if not have:
+        say("OOTRR %s: fetching its source" % tag)
+        git(["fetch", "-q", "--depth", "1", "origin", commit], src, say)
+    git(["checkout", "-q", "--force", "--detach", commit], src, say)
+    git(["clean", "-q", "-fdx"], src, say)
+    if git(["rev-parse", "HEAD"], src, say) != commit:
+        raise RuntimeError("OOTRR's source is not the commit %s names (%s)" % (tag, commit))
+    for p in patches():
+        git(["apply", "--whitespace=nowarn", str(p)], src, say)
+        say("OOTRR: %s applied" % p.name)
+
+
+def build(work, game, say=print):
+    """The program into <game>/randomizer-tool: True when it is there for this release and these patches"""
+    work, game = Path(work), Path(game)
+    dest = game / TOOL_DIR
+    mark = dest / "built_from.txt"
+    want = stamp()
+    if (dest / program_name()).is_file() and mark.is_file() and mark.read_text(encoding="utf-8").strip() == want:
+        say("OOTRR %s: the randomizer is the one built before (the same release and patches)" % pinned()[0])
+        return True
+    tool = cargo()
+    if not tool:
+        say("OOTRR: Rust's cargo was not found: the randomizer was not built (Game Mode's Randomizer needs it). "
+            "Install Rust from https://rustup.rs and build again.")
+        return False
+    src, target = work / "ootrr-src", work / "ootrr-target"
+    try:
+        fetch(src, say)
+    except (OSError, RuntimeError) as e:
+        say("OOTRR: its source could not be had (%s): the randomizer was not built. Build again with a connection." % e)
+        return False
+    say("OOTRR %s: building the randomizer (Rust; the first time takes a few minutes)" % pinned()[0])
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target))
+    r = subprocess.run([tool, "build", "--profile", "ci", "--locked", "-p", "ootrr"], cwd=src, env=env)
+    built = target / "ci" / program_name()
+    if r.returncode or not built.is_file():
+        say("OOTRR: the randomizer did not build (cargo's lines above say why): Game Mode's Randomizer is not there this build.")
+        return False
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(built, dest / program_name())
+    for name in ("LICENSE", "NOTICE"):   # (GPL: its license and the notices of the work it builds on, beside it)
+        if (src / name).is_file():
+            shutil.copy2(src / name, dest / name)
+    mark.write_text(want + "\n", encoding="utf-8")
+    say("OOTRR %s: the randomizer is in %s" % (pinned()[0], dest))
+    return True
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    sys.exit(0 if build(sys.argv[1], sys.argv[2]) else 1)

@@ -26,7 +26,7 @@ def check(cond, what):
 
 def main():
     schema = json.loads((ROOT / "scripts" / "rando" / "ootrr_settings.json").read_text(encoding="utf-8"))
-    version = (ROOT / "scripts" / "rando" / "ootrr_version.txt").read_text(encoding="utf-8").strip()
+    version = (ROOT / "scripts" / "rando" / "ootrr_version.txt").read_text(encoding="utf-8").split()[0]
     made, n = rando_rows.header(schema, version)
     kept = (ROOT / "gpu" / "vk" / "rando_rows.h").read_text(encoding="utf-8")
     check(made == kept, "gpu/vk/rando_rows.h is not what scripts/rando/rando_rows.py makes of ootrr_settings.json: run the script")
