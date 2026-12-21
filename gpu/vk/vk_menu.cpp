@@ -201,7 +201,8 @@ enum MenuTab {
     TAB_DLSS5 = TAB_RT + 1,           // ((Triforce) Graphics' DLSS 5 settings: the DLSS 5 model's tuning rows, dlss5_shown)
     TAB_NP_DIFF = TAB_DLSS5 + 1,      // ((Triforce) NetPlay's Difficulty: the enemies', mini-bosses' and bosses' Scale rows
     TAB_NP_REVIVE = TAB_NP_DIFF + 1,  // ((Triforce) NetPlay's Revival Settings: the bleedout and the fairy's rows
-    TAB_MECH = TAB_NP_REVIVE + 1,         // ((Triforce) Gameplay's Enhancements: the Mechanics page
+    TAB_NP_AP = TAB_NP_REVIVE + 1,    // ((Triforce) NetPlay's Connectors: the Archipelago connector's page (connectors_options.ini)
+    TAB_MECH = TAB_NP_AP + 1,         // ((Triforce) Gameplay's Enhancements: the Mechanics page
     TAB_1998 = TAB_MECH + 1,          // ((Triforce) Gameplay's Enhancements: the 1998 Features page
     TAB_FASTQ = TAB_1998 + 1,         // ((Triforce) Gameplay's Enhancements: the FasterQuest page
     TAB_CHEATS = TAB_FASTQ + 1,       // ((Triforce) Gameplay's Enhancements: the Cheats page
@@ -255,7 +256,10 @@ constexpr char kTogglesRow[] = "Hold to toggle";
 constexpr char kRtRow[] = "Ray tracing settings";   // ((Triforce, 12-08))
 constexpr char kDlss5Row[] = "DLSS 5 settings";
 constexpr char kNpDiffRow[] = "Difficulty";   // ((Triforce) NetPlay's pages
-constexpr char kNpReviveRow[] = "Revival Settings";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
+constexpr char kNpReviveRow[] = "Revival Settings";
+// ((Triforce) NetPlay's Connectors: the Archipelago page's row and its rows (its fields kept in connectors_options.ini, ap_field)
+constexpr char kApRow[] = "Archipelago";
+constexpr char kApIp[] = "IP", kApPort[] = "Port", kApPlayer[] = "Player", kApConnect[] = "Connect";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
 constexpr char kMechRow[] = "Mechanics";
 constexpr char k1998Row[] = "1998 Features";
 constexpr char kFastQRow[] = "FasterQuest";
@@ -284,6 +288,7 @@ constexpr SubPage kSubPages[] = {
     {TAB_DLSS5, TAB_GRAPHICS, kDlss5Row, kDlss5Row},
     {TAB_NP_DIFF, TAB_NETPLAY, kNpDiffRow, kNpDiffRow},
     {TAB_NP_REVIVE, TAB_NETPLAY, kNpReviveRow, kNpReviveRow},
+    {TAB_NP_AP, TAB_NETPLAY, kApRow, kApRow},
     {TAB_MECH, TAB_GAMEPLAY, kMechRow, kMechRow},
     {TAB_1998, TAB_GAMEPLAY, k1998Row, k1998Row},
     {TAB_FASTQ, TAB_GAMEPLAY, kFastQRow, kFastQRow},
@@ -3684,6 +3689,14 @@ Row rows[] = {
     {TAB_NETPLAY, kNetTeleport, nullptr, 0, 0, 0, nullptr,
      "Goes to the player chosen: beside them in your map, or into theirs (your age's) and then beside them. Not during a "
      "cutscene (yours or theirs), nor into a boss's or a fight's room."},
+    // ((Triforce) the connectors to other multiplayer services, each its page: Archipelago's (its fields in connectors_options.ini)
+    MENU_HEADING(TAB_NETPLAY, "Connectors"),
+    {TAB_NETPLAY, kApRow, nullptr, 0, 0, 0, nullptr, "Plays a Randomizer seed in an Archipelago multiworld: its server and your slot."},
+    MENU_HEADING(TAB_NP_AP, "Archipelago"),
+    {TAB_NP_AP, kApIp, nullptr, 0, 0, 0, nullptr, "The Archipelago server's address (archipelago.gg, or the host's own)."},
+    {TAB_NP_AP, kApPort, nullptr, 0, 0, 0, nullptr, "The room's port, as its host gives it (38281 unless they chose another)."},
+    {TAB_NP_AP, kApPlayer, nullptr, 0, 0, 0, nullptr, "Your slot's name in the multiworld: the player name in your Archipelago YAML."},
+    {TAB_NP_AP, kApConnect, nullptr, 0, 0, 0, nullptr, "Connects to the Archipelago room. Under Development."},
     // ---- Debug: the tools' switch, the tools themselves below it while they are on (cheat: menu_tick does what they do),
     // then the developer's rows ----
     {TAB_DEBUG, "Show physics shapes", &opts.vr_phys_show, 0, 1, 1, tx_onoff,
@@ -5890,7 +5903,7 @@ int scrolled_to[kTabSlots];
     for (int& s : scrolled_to) s = -1;
     return true;
 }();
-static_assert(kTabSlots == 34, "a slot for each tab ((Triforce) NetPlay's too), the Motion page, ((Triforce VR)) the three VR pages, the Controls page, the Remembered page, the Simulated turf page and "
+static_assert(kTabSlots == 35, "a slot for each tab ((Triforce) NetPlay's too), the Motion page, ((Triforce VR)) the three VR pages, the Controls page, the Remembered page, the Simulated turf page and "
                                "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then NetPlay's Difficulty and Revival Settings, then Mechanics, 1998 Features, FasterQuest, Cheats and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's)");
 float scroll_want[kTabSlots];   // (where scroll_at is going: the wheel moves it, a new selection too)
 // ((Triforce) the page slider: the scroll bar beside a list (scroll_bar), taken by the mouse. The owner: "I want you to make
@@ -6481,12 +6494,44 @@ void draw_tabs(ui::Ctx& c, int sel, bool game, bool hit) {
 }
 
 /// ((Triforce) the NetPlay tab: a row's field (HOS_NETPLAY_*), -1 none; the field's text and the connection's state from the host
+/// ((Triforce) the Archipelago connector's fields: the menu's own, kept in connectors_options.ini beside triforce_options.ini
+/// (no host side yet: the connector is under development)
+enum { AP_FIELD_IP = 1000, AP_FIELD_PORT, AP_FIELD_PLAYER };
+std::string ap_values[3];
+std::string connectors_path() {
+    const std::string p = ini_path();
+    return p.substr(0, p.find_last_of("\\/") + 1) + "connectors_options.ini";
+}
+const char* const kApKeys[3] = {"ap_ip", "ap_port", "ap_player"};
+void connectors_load() {
+    FILE* f = fopen(connectors_path().c_str(), "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        char* eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        std::string v = eq + 1;
+        while (!v.empty() && (v.back() == '\n' || v.back() == '\r')) v.pop_back();
+        for (int k = 0; k < 3; k++)
+            if (!strcmp(line, kApKeys[k])) ap_values[k] = v;
+    }
+    fclose(f);
+}
+void connectors_save() {
+    std::string out = "# The connectors to other multiplayer services (Options > NetPlay > Connectors).\n";
+    for (int k = 0; k < 3; k++) out += std::string(kApKeys[k]) + "=" + ap_values[k] + "\n";
+    if (!file_writers::write_whole(connectors_path(), out) && !file_writers::stopping())
+        if (FILE* f = fopen(connectors_path().c_str(), "wb")) fwrite(out.data(), 1, out.size(), f), fclose(f);
+}
 int net_field(const Row& r) {
+    if (r.name == kApIp || r.name == kApPort || r.name == kApPlayer) return r.name == kApIp ? AP_FIELD_IP : r.name == kApPort ? AP_FIELD_PORT : AP_FIELD_PLAYER;
     return r.name == kNetAddress ? HOS_NETPLAY_ADDRESS : r.name == kNetPort ? HOS_NETPLAY_PORT : r.name == kNetLobby ? HOS_NETPLAY_LOBBY
          : r.name == kNetPassword ? HOS_NETPLAY_PASSWORD : r.name == kNetName ? HOS_NETPLAY_NAME : r.name == kNetJoinCode ? HOS_NETPLAY_JOIN : -1;
 }
 bool net_usable() { return host && host->netplay; }
 std::string net_get(int field) {
+    if (field >= AP_FIELD_IP) return ap_values[field - AP_FIELD_IP];   // ((Triforce) the Archipelago connector's: the menu's own
     char t[160] = "";
     if (net_usable()) host->netplay(HOS_NETPLAY_GET, field, t, (int)sizeof t);
     return t;
@@ -6604,7 +6649,19 @@ bool net_field_locked(int nf) {
     return st != HOS_NETPLAY_OFF && st != HOS_NETPLAY_FAILED &&
            (nf == HOS_NETPLAY_ADDRESS || nf == HOS_NETPLAY_PORT || nf == HOS_NETPLAY_LOBBY || nf == HOS_NETPLAY_PASSWORD || nf == HOS_NETPLAY_JOIN);
 }
-size_t net_cap(int field) { return field == HOS_NETPLAY_ADDRESS ? 127 : field == HOS_NETPLAY_PORT ? 5 : field == HOS_NETPLAY_PASSWORD ? 63 : 31; }
+size_t net_cap(int field) {
+    return field == HOS_NETPLAY_ADDRESS || field == AP_FIELD_IP ? 127 : field == HOS_NETPLAY_PORT || field == AP_FIELD_PORT ? 5
+         : field == HOS_NETPLAY_PASSWORD || field == AP_FIELD_PLAYER ? 63 : 31;
+}
+/// ((Triforce) a field's text kept: the host's NetPlay fields, the Archipelago connector's in connectors_options.ini
+void net_set(int field, const std::string& text) {
+    if (field >= AP_FIELD_IP) {
+        ap_values[field - AP_FIELD_IP] = text;
+        connectors_save();
+        return;
+    }
+    host->netplay(HOS_NETPLAY_SET, field, const_cast<char*>(text.c_str()), (int)text.size() + 1);
+}
 /// ((Triforce) the Status row's seed: its state (HOS_NETPLAY_SEED_*) and its line, from the host
 int net_seed(std::string* line) {
     char t[192] = "NetPlay is not available in this build.";
@@ -6646,7 +6703,9 @@ float row_value_cell(ui::Ctx& c, const Row& r, ImVec2 va, ImVec2 vb, bool select
             if (nf == HOS_NETPLAY_PASSWORD) v.assign(v.size(), '*');
             if (net_edit == nf) v += "_";
             else if (v.empty()) v = nf == HOS_NETPLAY_PASSWORD ? "None" : "Not set";
-            choice_cell(c, va, vb, v, selected, false, false, !net_usable() || net_field_locked(nf));
+            choice_cell(c, va, vb, v, selected, false, false, (nf < AP_FIELD_IP && !net_usable()) || net_field_locked(nf));
+        } else if (r.name == kApConnect) {   // ((Triforce) the Archipelago connector: not yet
+            action_cell(c, va, vb, "Under Development", selected, true);
         } else if (r.name == kNetRestore) {
             action_cell(c, va, vb, "Restore", selected, !net_usable() || net_field_locked(HOS_NETPLAY_ADDRESS));
         } else if (r.name == kNetConnect) {
@@ -13023,6 +13082,7 @@ void menu_init() {
     // ((Triforce) NetPlay's own file over what triforce_options.ini had (a file from before it: its NetPlay lines taken there, then
     // written here at the next save and gone from there); Gameplay's Difficulty values it held before taken the other way round,
     // where triforce_options.ini has none of its own yet
+    connectors_load();   // ((Triforce) the Archipelago connector's fields: connectors_options.ini
     if (FILE* f = fopen(np_ini_path().c_str(), "r")) {
         char line[160];
         while (fgets(line, sizeof line, f)) {
@@ -14636,7 +14696,7 @@ static void bridge_fill(int i, MkwVkSetting* out) {
     static const char* const tabs[] = {"display", "graphics", "performance", "audio", "controls", "gameplay", "system", "netplay", "debug",
                                        "motion", "controls", "display", "display",   // ((Triforce VR) VR Controls, 3D Settings, VR Settings
                                        "controls", "graphics", "graphics", "display", "display", "audio", "controls", "graphics", "graphics",
-                                       "netplay", "netplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "hidden"};   // ((Triforce) NetPlay's Enemy, Boss and Revival Settings, one named
+                                       "netplay", "netplay", "netplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "hidden"};   // ((Triforce) NetPlay's Enemy, Boss and Revival Settings, one named
     static_assert(sizeof tabs / sizeof tabs[0] == TAB_HIDDEN + 1, "a name for each MenuTab");
     const Row& r = rows[i];
     *out = MkwVkSetting{};
@@ -16490,7 +16550,8 @@ void menu_tick() {
         {   // ((Triforce) the NetPlay tab's fields typed into (net_edit), as the Output width's above
             const int tc = tab_row_count(cur_tab), si = std::min(tab_selected[cur_tab], tc - 1);
             const Row* nr = tc > 0 && si >= 0 ? &rows[tab_row_to_global(cur_tab, si)] : nullptr;
-            int nf = nr && net_usable() ? net_field(*nr) : -1;
+            int nf = nr ? net_field(*nr) : -1;
+            if (nf >= 0 && nf < AP_FIELD_IP && !net_usable()) nf = -1;   // ((Triforce) the Archipelago connector's are the menu's own
             if (net_field_locked(nf)) nf = -1;
             if (net_edit >= 0 && net_edit != nf) net_edit = -1, net_text.clear(), changed = true;
             std::vector<int> typed;
@@ -16500,7 +16561,7 @@ void menu_tick() {
             }
             if (nf >= 0 && net_edit < 0 && press[7]) net_edit = nf, net_text = net_get(nf), press[7] = false, changed = true;
             for (int cp : nf >= 0 ? typed : std::vector<int>()) {
-                const bool ok = nf == HOS_NETPLAY_PORT ? cp >= '0' && cp <= '9' : cp >= 0x20 && cp <= 0x7e;
+                const bool ok = nf == HOS_NETPLAY_PORT || nf == AP_FIELD_PORT ? cp >= '0' && cp <= '9' : cp >= 0x20 && cp <= 0x7e;
                 if (ok) {
                     if (net_edit < 0) net_edit = nf, net_text = net_get(nf);
                     if (net_text.size() < net_cap(nf)) net_text += (char)cp;
@@ -16514,7 +16575,7 @@ void menu_tick() {
             }
             if (net_edit >= 0) {
                 if (press[7]) {   // (Enter: kept)
-                    host->netplay(HOS_NETPLAY_SET, net_edit, const_cast<char*>(net_text.c_str()), (int)net_text.size() + 1);
+                    net_set(net_edit, net_text);
                     net_edit = -1, net_text.clear(), changed = true;
                 } else if (press[5]) {   // (Esc: as it was)
                     net_edit = -1, net_text.clear(), changed = true;
@@ -16629,6 +16690,7 @@ void menu_tick() {
             if (net_usable()) host->netplay(HOS_NETPLAY_HOST, 0, nullptr, 0);
             press[7] = false, changed = true;
         }
+        else if (press[7] && r.name == kApConnect) press[7] = false;   // ((Triforce) the Archipelago connector: under development
         else if (press[7] && (r.name == kNetConnect || net_field(r) >= 0)) {   // ((Triforce) NetPlay: join, or leave or stop trying)
             if (r.name == kNetConnect && net_usable())
                 host->netplay(net_state() == HOS_NETPLAY_OFF || net_state() == HOS_NETPLAY_FAILED ? HOS_NETPLAY_CONNECT : HOS_NETPLAY_DISCONNECT,
