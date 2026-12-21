@@ -117,6 +117,7 @@
 #include "menu_sound_events.h"   // (Triforce: the options' own sounds: which one a tick asks for, and their queue to the host)
 #include "radial_menu.h"        // ((Triforce) the radial menus and the Assignable D-Pad: their rows, their sounds, their drawing
 #include "title_tabs.h"          // ((Triforce) the title's Mods and Save Select tabs at the picture's top left: where they are)
+#include "rando_rows.h"          // ((Triforce) the Randomizer page's rows: OOTRR's settings, made by scripts/rando/rando_rows.py
 #include "mods_entry_anim.h"     // ((Triforce, 11-19) the Mods entry under the title's list: the game's entries' animations)
 #include "focus_anim.h"          // ((Triforce, 11-19) Mods and Quit under the System list, Quit's dialog: the game's buttons' and dialogs')
 #include "mods_page_anim.h"      // ((Triforce, 11-20) the Mods screen as it opens: its In)
@@ -201,7 +202,8 @@ enum MenuTab {
     TAB_DF_MINI = TAB_DF_ENEMY + 1,      // each named one's own (TAB_DF_ONE)
     TAB_DF_BOSS = TAB_DF_MINI + 1,
     TAB_DF_ONE = TAB_DF_BOSS + 1,        // ((Triforce) one named enemy's or boss's own modifiers (df_one_open)
-    TAB_HIDDEN = TAB_DF_ONE + 1    // ((Triforce, options_version 7) saved values a merged row stands for: never shown, merged_rows.h)
+    TAB_RANDO = TAB_DF_ONE + 1,          // ((Triforce) Gameplay's Game Modes: the Randomizer page, OOTRR's settings (rando_rows.h)
+    TAB_HIDDEN = TAB_RANDO + 1    // ((Triforce, options_version 7) saved values a merged row stands for: never shown, merged_rows.h)
 };
 /// (a slot for every tab and page that shows rows: tab_selected, and the rows' scrolling, scroll_at and its kin)
 constexpr int kTabSlots = TAB_HIDDEN;
@@ -251,6 +253,7 @@ constexpr char kCheatsRow[] = "Cheats";
 constexpr char kCosRow[] = "Cosmetics";   // ((Triforce) it opens kCosPage: cos_open)
 constexpr int kCosPage = 12;   // (page: see kModsPage)
 constexpr char kDifficultyRow[] = "Difficulty";   // ((Triforce) the Mechanics page's row that opens the Difficulty page)
+constexpr char kRandoRow[] = "Randomizer";   // ((Triforce) Gameplay's Game Modes: the row that opens the Randomizer page
 constexpr char kDfEnemyRow[] = "Lesser Enemies";   // ((Triforce) the Difficulty page's rows that open its three pages
 constexpr char kDfMiniRow[] = "Mini-Bosses";
 constexpr char kDfBossRow[] = "Bosses";
@@ -278,6 +281,7 @@ constexpr SubPage kSubPages[] = {
     {TAB_DF_MINI, TAB_DIFFICULTY, kDfMiniRow, kDfMiniRow},
     {TAB_DF_BOSS, TAB_DIFFICULTY, kDfBossRow, kDfBossRow},
     {TAB_DF_ONE, TAB_DIFFICULTY, "", ""},   // ((Triforce) opened by a named row: df_one_open; titled by its target
+    {TAB_RANDO, TAB_GAMEPLAY, kRandoRow, kRandoRow},
 };
 /// The strip's tab a tab or page is shown under: a page's tab (the Controls page's rows, TAB_PAGE: Controls), else itself
 int strip_tab(int t) {
@@ -3063,6 +3067,10 @@ Row rows[] = {
     // Gameplay tab's: saving is the game's own rule; the rows that act on a press are System's Saves and Problems)
     {TAB_GAMEPLAY, "Autosave", &opts.autosave, 0, 1, 1, tx_onoff,
      "Saves for you as you go from one area to another. Saving from the pause menu always works.", nullptr, false, true},
+    // ((Triforce) game modes: what a mode's files are made from. The title screen's Game Mode makes a Randomizer seed from these
+    MENU_HEADING(TAB_GAMEPLAY, "Game Modes"),
+    {TAB_GAMEPLAY, kRandoRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_RANDO page: kSubPages; hidden while it has no rows)
+     "The settings a Randomizer seed is made from. Make one from the title screen's Game Mode."},
     MENU_HEADING(TAB_GAMEPLAY, "Achievements"),
     // ((Triforce) 11-23, his "can we move [achievements] to a more pronounced place for people to find (and disable or
     // enable)": a group of their own, the tab's first. The list's page (host/achievements.c's list; shown once the host has
@@ -3157,6 +3165,7 @@ Row rows[] = {
     {TAB_DF_ONE, "DMG Modifier", &df_one_none[2], 0, 1000, 5, tx_df_scale, "How much more damage it deals: 1.00 is twice as much.", hn_df_scale},
     {TAB_DF_ONE, "Speed Modifier", &df_one_none[4], 0, 1000, 5, tx_df_scale, "How much faster it moves and attacks: 1.00 is twice as fast.", hn_df_scale},
     {TAB_DF_ONE, "Use Override", &df_one_none[1], 0, 1, 1, tx_onoff, "On: these modifiers are used for it. Off: its kind's General modifiers are."},
+    RANDO_ROWS   // ((Triforce) the Randomizer page: OOTRR's settings, rando_rows.h
     MENU_HEADING(TAB_FASTQ, "Skips"),
     // (Triforce: host/oot_autoload.c, the title's list and the file select pressed through as benchmark mode does; read once,
     // when the title's list first shows, so a change is the next start's)
@@ -4178,6 +4187,7 @@ bool rt_offered_here();   // ((Triforce, 12-08) below page_shows: the Ray tracin
 /// A row on its tab: the debug tools only with them on, the Upscaler only in a build with DLSS or FSR 4, or where AMD FSR 3.1
 /// runs, ...; ((Triforce, options_version 7) a group's heading while a row of its group is shown, group_shown)
 bool row_shown(int i) {
+    if (rows[i].tab == TAB_GAMEPLAY && rows[i].name == kRandoRow && rando_rows::kCount == 0) return false;   // ((Triforce) no rows yet: no page
     const int up = rows[i].value == &opts.upscale_pre || rows[i].value == &opts.dlss_model || rows[i].value == &opts.aa ||
                            rows[i].value == &opts.fsr4_model
                        ? upscaler()
@@ -4336,11 +4346,19 @@ bool is_slider(const Row& r) { return r.value == &opts.sharpness || r.value == &
 bool stops_at_ends(const Row& r) { return (r.tab == TAB_SIM_TURF && r.hi > 1) || (r.tab == TAB_DLSS5 && r.hi > 2) || r.value == &opts.mouse_sens || r.value == &opts.fov || r.value == &opts.mic_gain || r.value == &opts.rumble || r.value == &opts.rumble_curve || r.value == &opts.lstick_dead_zone || r.value == &opts.rstick_dead_zone || r.value == &opts.walk_scale || r.value == &opts.gyro_sens_x || r.value == &opts.gyro_sens_y || r.value == &opts.output_width || r.value == &opts.output_height; }
 /// (the ini's Rumble strength on the menu's steps: 0 to 300, the nearest 25)
 int rumble_step(int v) { return (std::min(std::max(v, 0), 300) + 12) / 25 * 25; }
+/// ((Triforce) the Randomizer page's rows (TAB_RANDO): kept in randomizer_options.ini, beside triforce_options.ini, as NetPlay's
+/// are in theirs: a seed is made from them
+bool rando_row(const Row& r) { return r.tab == TAB_RANDO; }
+std::string rando_ini_path();
 std::string ini_path() {
     char exe[MAX_PATH];
     const DWORD n = game_module_path(exe, MAX_PATH);
     std::string dir(exe, n);
     return dir.substr(0, dir.find_last_of("\\/") + 1) + "triforce_options.ini";
+}
+std::string rando_ini_path() {
+    const std::string p = ini_path();
+    return p.substr(0, p.find_last_of("\\/") + 1) + "randomizer_options.ini";
 }
 const char* ini_key(const Row& r) {
     if (r.key) return r.key;
@@ -4698,7 +4716,14 @@ void save() {
         if (taken) outside += (outside.empty() ? "" : ", ") + key;
     };
     for (const Row& r : rows)
-        if (ini_row(r)) put(ini_key(r), std::to_string(*r.value));
+        if (ini_row(r) && !rando_row(r)) put(ini_key(r), std::to_string(*r.value));
+    {   // ((Triforce) the Randomizer page's rows in their own file: rando_ini_path. None yet: no file written
+        std::string rando;
+        for (const Row& r : rows)
+            if (ini_row(r) && rando_row(r)) rando += std::string(ini_key(r)) + "=" + std::to_string(*r.value) + "\n";
+        if (!rando.empty() && !file_writers::write_whole(rando_ini_path(), rando) && !file_writers::stopping())
+            if (FILE* rf = fopen(rando_ini_path().c_str(), "wb")) fwrite(rando.data(), 1, rando.size(), rf), fclose(rf);
+    }
     for (int t = 0; t < OOT_TARGET_COUNT; t++) {   // ((Triforce) each named enemy's or boss's override (those changed): Difficulty's
         const int* v = opts.df_tgt.v[t];
         const int on = opts.df_tgt.on[t];
@@ -5297,8 +5322,8 @@ int scrolled_to[kTabSlots];
     for (int& s : scrolled_to) s = -1;
     return true;
 }();
-static_assert(kTabSlots == 27, "a slot for each tab, the Motion page, the Controls page, the Remembered page, the Simulated turf page and "
-                               "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest, Cheats and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's)");
+static_assert(kTabSlots == 28, "a slot for each tab, the Motion page, the Controls page, the Remembered page, the Simulated turf page and "
+                               "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest, Cheats and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's; then Game Modes' Randomizer page)");
 float scroll_want[kTabSlots];   // (where scroll_at is going: the wheel moves it, a new selection too)
 // ((Triforce) the page slider: the scroll bar beside a list (scroll_bar), taken by the mouse. The owner: "I want you to make
 // that accessible for mouse. So when a player clicks that, it should be able to move up or down. How a normal touch slider
@@ -11610,6 +11635,17 @@ void menu_init() {
     // evenly; the memory budgets are the card's own)
     first_start_no_file = !has_options;   // ((Triforce, 11-22, PRESENT-46) for menu_first_start, once the card is known)
     sim_turf_init(ini_path());   // ((Triforce, 11-24) the Simulated turf page's own file, beside this one)
+    if (FILE* rf = fopen(rando_ini_path().c_str(), "r")) {   // ((Triforce) the Randomizer page's own file: rando_row
+        char line[160];
+        while (fgets(line, sizeof line, rf)) {
+            char* eq = strchr(line, '=');
+            if (!eq) continue;
+            *eq = 0;
+            for (Row& r : rows)
+                if (ini_row(r) && rando_row(r) && !strcmp(line, ini_key(r))) *r.value = std::min(std::max(atoi(eq + 1), r.lo), r.hi);
+        }
+        fclose(rf);
+    }
     if (!has_options && getenv("RX_VK_LOW_SPEC") && atoi(getenv("RX_VK_LOW_SPEC")) != 0) {
         opts.resolution = ur::snap(upscaler(), 4), opts.output_res = merged_rows::kHandheldOutput, opts.tex_detail = 3;
         opts.pace = 1, opts.realtime = 1, opts.sharpness = 0;
@@ -13168,7 +13204,8 @@ static void bridge_fill(int i, MkwVkSetting* out) {
     // (a page's rows under its tab's name (strip_tab), but the Motion page's: "motion", as before)
     static const char* const tabs[] = {"display", "graphics", "performance", "audio", "controls", "gameplay", "system", "debug",
                                        "motion", "controls", "graphics", "graphics", "display", "display", "audio", "controls", "graphics", "graphics",
-                                       "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "hidden"};
+                                       "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay",
+                                       "gameplay", "hidden"};   // ((Triforce) TAB_RANDO: Gameplay's
     static_assert(sizeof tabs / sizeof tabs[0] == TAB_HIDDEN + 1, "a name for each MenuTab");
     const Row& r = rows[i];
     *out = MkwVkSetting{};

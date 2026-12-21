@@ -121,7 +121,7 @@ def check_rows(menu, header):
         size = re.search(r"const char\* %s\(int v\) \{\s*static char b\[(\d+)\];" % fn, menu)
         check(size and int(size.group(1)) > len("100%"), "%s has no room for 100" % fn)
     # (kept in the options file as every row: written by its key, read back clamped to its range)
-    check(re.search(r'if \(ini_row\(r\)(?: && !np_row\(r\))?\) put\(ini_key\(r\), std::to_string\(\*r\.value\)\);', definition(menu, "void save")),
+    check(re.search(r'if \(ini_row\(r\)(?: && !(?:np|rando)_row\(r\))?\) put\(ini_key\(r\), std::to_string\(\*r\.value\)\);', definition(menu, "void save")),
           "save no longer writes every row with a value under its key")
     init = definition(menu, "void menu_init")
     check("if (!ini_row(r) || strcmp(line, ini_key(r))) continue;" in init and "std::min(std::max(v, r.lo), r.hi)" in init,
