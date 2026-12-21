@@ -2396,6 +2396,8 @@ int modes_choice = 0;                       // (the card chosen)
 bool modes_ask = false;                     // (Randomizer's question: make a seed?)
 int modes_ask_sel = 0;                      // (its choice: 0 Generate, 1 Cancel)
 const char* modes_note = nullptr;           // (a word under the cards: what became of the last choice)
+bool modes_making = false;                  // (a seed asked of the host, until it answers: host/rando_seed.c)
+std::atomic<int> rando_ask{0}, rando_said{0};   // (HOS_OPT_RANDO_ASK for the host; HOS_OPT_RANDO_SAID, its word)
 bool files_at_title = false;                // (the page was opened by the title, not by its row: Back and Play give the game its list)
 int files_wait = -1;                        // (the file asked of the host, until it answers)
 bool files_failed = false;                  // (the host could not keep the last choice)
@@ -8527,6 +8529,29 @@ void draw_files(ui::Ctx& c) {
     ui::prompt_bar(c, prompts, (int)(sizeof prompts / sizeof prompts[0]));
 }
 
+/// ((Triforce) the Randomizer page's settings as OOTRR's settings file, {"<id>": value, ...} (rando_rows.h kSettings: true or false,
+/// a choice's id, a number), beside triforce_options.ini as randomizer_seed.json for host/rando_seed.c. true when written
+bool rando_settings_write() {
+    std::string j = "{";
+    for (int i = 0; i < rando_rows::kCount; i++) {
+        const rando_rows::Setting& s = rando_rows::kSettings[i];
+        const int v = rando_rows::values[i];
+        j += i ? ",\n  \"" : "\n  \"";
+        j += s.id, j += "\": ";
+        if (s.kind == rando_rows::kNumber) j += std::to_string(v);
+        else {
+            const char* ours = s.ours[std::clamp(v, 0, s.n - 1)];
+            if (s.json == 's') j += "\"", j += ours, j += "\"";
+            else j += ours;   // (true, false, or a number's text)
+        }
+    }
+    j += "\n}\n";
+    const std::string p = ini_path(), path = p.substr(0, p.find_last_of("\\/") + 1) + "randomizer_seed.json";
+    FILE* f = fopen(path.c_str(), "wb");
+    const bool ok = f && fwrite(j.data(), 1, j.size(), f) == j.size();
+    if (f) fclose(f);
+    return ok;
+}
 /// ((Triforce) the title's Game Mode tab opened: the cursor on the mode this run plays)
 focus_anim::Focus modes_focus[save_file_rows::kModes], modes_ask_focus[2];
 void modes_open() {
@@ -11997,7 +12022,8 @@ int menu_take_amiibo_ask() {
     return amiibo_ask.take();
 }
 int menu_take_mod_cheat() { return mod_cheats.take(); }   // (Triforce: a mod's cheat the player switched, for the host)
-int menu_take_file_ask() { return save_files.take_ask(); }   // (Triforce: the save file chosen that is not this run's, for the host)
+int menu_take_file_ask() { return save_files.take_ask(); }
+int menu_take_rando_ask() { return rando_ask.exchange(0); }   // ((Triforce) Game Mode's Generate, for host/rando_seed.c   // (Triforce: the save file chosen that is not this run's, for the host)
 
 // ---- (Triforce) the options' own sounds: the game's interface sounds, after NX2navi's menu sounds. menu_tick says which
 // (menu_sound_events.h), the host's sound thread takes them (vk_api.h HOS_OPT_MENU_SOUND) and plays them from the player's
@@ -13016,6 +13042,7 @@ int menu_bench_option(int id) {
 
 extern std::recursive_mutex menu_mu;
 void menu_option_set(int id, int value) {
+    if (id == HOS_OPT_RANDO_SAID) return rando_said.store(value, std::memory_order_release);   // ((Triforce) host/rando_seed.c's word
     if (id == HOS_OPT_DYE_BYTE || id == HOS_OPT_DYE_SAID) return char_dye::option(id, value, HOS_OPT_DYE_BYTE, HOS_OPT_DYE_SAID);
     if (id == HOS_OPT_OCARINA_CLASSIC) {
         ocarina_keys_classic.store(value != 0, std::memory_order_relaxed);
@@ -13893,6 +13920,29 @@ void menu_tick() {
                  open_now.load() ? "the menu is open" : "the game's list was last told of too long ago");
         }
     }
+    // ((Triforce) the host's word on a Randomizer seed: made and kept as the next start's file, the game restarts on it; or why not)
+    if (modes_making) {
+        const int said = rando_said.load(std::memory_order_acquire);
+        if (said == HOS_RANDO_DONE) {
+            modes_making = false, rando_said.store(0), menu_refresh = true;
+            save();
+            pipeline_cache_save(true);
+            memory_trial_orderly_end();
+            logf("menu: restart (a Randomizer seed made)");
+            open_now = false, page = 0;
+            if (const HWND window = app_window()) PostMessageA(window, WM_APP + 9, 0, 0);
+        } else if (said > HOS_RANDO_DONE) {
+            static const char* const why[] = {
+                "OOTRR is not in this game folder: install Rust (rustup.rs) and build the game again.",
+                "Your Randomizer settings were not found.",
+                "OOTRR could not make a seed from these settings (its words: randomizer\\.making\\generate.log).",
+                "OOTRR could not build the seed's game files (its words: randomizer\\.making\\build.log).",
+                "The seed's save file could not be made."};
+            modes_making = false, rando_said.store(0), menu_refresh = true;
+            modes_note = why[std::clamp(said - HOS_RANDO_NO_TOOL, 0, 4)];
+            logf("menu: Game Mode: the Randomizer seed was not made (%d)", said);
+        }
+    }
     // (Triforce) the host's word on a file chosen at the file select: kept as the next start's, the game restarts as Restart now does; or not kept)
     if (const int said = save_files.take_said()) {
         files_wait = -1, menu_refresh = true;
@@ -14761,7 +14811,7 @@ void menu_tick() {
         }
     } else if (open_now.load() && page == kGameModePage) {   // ((Triforce) the title's Game Mode tab: a mode chosen, Randomizer's question
         static const bool still_modes = getenv("RX_VK_UI_STILL") != nullptr;
-        if (!files_screen.ready(prof_now()) && ease_live && !still_modes) {
+        if (modes_making || (!files_screen.ready(prof_now()) && ease_live && !still_modes)) {   // (and nothing while a seed is made)
             for (int i = 0; i < K_N; i++) press[i] = false;
             ptr.pressed = 0;
         }
@@ -14781,10 +14831,14 @@ void menu_tick() {
             if (press[1] && modes_ask_sel > 0) modes_ask_sel--, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
             else if (press[2] && modes_ask_sel < 1) modes_ask_sel++, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
             else if (press[5] || (press[7] && modes_ask_sel == 1)) modes_ask = false, mods_sound(HOS_MENU_SOUND_PAUSE_BACK), changed = true;
-            else if (press[7]) {   // (the seed's making comes with the Randomizer settings: said, nothing made yet)
-                modes_ask = false, modes_note = "Making a seed is not in this build yet: it comes with the Randomizer settings.";
-                mods_sound(HOS_MENU_SOUND_SYS_DECIDE), changed = true;
-                logf("menu: Game Mode: Randomizer's seed asked for (not made yet: no generator in this build)");
+            else if (press[7]) {   // (Generate: the settings written for OOTRR, the seed asked of the host: host/rando_seed.c)
+                modes_ask = false, changed = true;
+                mods_sound(HOS_MENU_SOUND_SYS_DECIDE);
+                if (rando_settings_write()) {
+                    rando_said.store(0), rando_ask.store(1), modes_making = true;
+                    modes_note = "Making your seed with OOTRR (about 15 seconds)...";
+                    logf("menu: Game Mode: a Randomizer seed asked for");
+                } else modes_note = "Your Randomizer settings could not be written for OOTRR.";
             }
         } else if (press[5]) {   // (Back: the title's list again, the menu shut)
             open_now = false, page = 0, mods_sound(HOS_MENU_SOUND_SETTINGS_BACK), tick_sound_done = true, changed = true;

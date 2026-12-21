@@ -77,6 +77,11 @@ def row_of(setting, view):
     return None
 
 
+def json_type(setting):
+    """How OOTRR's settings file holds the setting's value: 'b' true or false, 's' a choice's id, 'n' a number"""
+    return {"toggle": "b", "number": "n"}.get(setting["kind"], "s")
+
+
 def rows_of(schema):
     settings = {s["id"]: s for s in schema["settings"]}
     out = []   # (heading or None, row or None, id)
@@ -92,7 +97,7 @@ def rows_of(schema):
                     continue
                 r = row_of(s, views.get(sid))
                 if r:
-                    made.append((sid, r))
+                    made.append((sid, r + (json_type(s),)))
             if not made:
                 continue
             title = page["label"] if sec["label"] in ("", page["label"]) else "%s: %s" % (page["label"], sec["label"])
@@ -115,8 +120,9 @@ def header(schema, version):
          "enum Kind { kChoice, kNumber };",
          "/// A row's setting: its id, how its value is kept (a choice: its index among `ours`, the setting's values as OOTRR writes them;",
          "/// a number: itself), its default",
-         "struct Setting { const char* id; Kind kind; int n; const char* const* ours; int fallback; };"]
-    for i, (sid, (label, tip, kind, opts, lo, hi, default)) in enumerate(settings):
+         "/// a number: itself), its default, and how OOTRR's settings file writes its value: 'b' true or false, 's' text, 'n' a number",
+         "struct Setting { const char* id; Kind kind; int n; const char* const* ours; int fallback; char json; };"]
+    for i, (sid, (label, tip, kind, opts, lo, hi, default, jt)) in enumerate(settings):
         if kind == "choice":
             h.append("inline const char* const ours%d[] = {%s};" % (i, ", ".join(c_str(o[1]) for o in opts)))
             h.append("inline const char* tx%d(int v) { static const char* const t[] = {%s}; return t[v < 0 ? 0 : v > %d ? %d : v]; }"
@@ -127,9 +133,9 @@ def header(schema, version):
     h.append("inline const char* tx_number(int v) { static thread_local char b[16]; snprintf(b, sizeof b, \"%d\", v); return b; }")
     h.append("inline int values[kCount > 0 ? kCount : 1] = {%s};" % ", ".join(str(r[6]) for _, r in settings))
     h.append("inline const Setting kSettings[kCount > 0 ? kCount : 1] = {")
-    for i, (sid, (label, tip, kind, opts, lo, hi, default)) in enumerate(settings):
-        h.append("    {%s, %s, %d, %s, %d}," % (c_str(sid), "kChoice" if kind == "choice" else "kNumber", len(opts),
-                                             "ours%d" % i if kind == "choice" else "nullptr", default))
+    for i, (sid, (label, tip, kind, opts, lo, hi, default, jt)) in enumerate(settings):
+        h.append("    {%s, %s, %d, %s, %d, '%s'}," % (c_str(sid), "kChoice" if kind == "choice" else "kNumber", len(opts),
+                                                  "ours%d" % i if kind == "choice" else "nullptr", default, jt))
     h += ["};", "}   // namespace rando_rows", "",
           "// (the rows themselves, vk_menu.cpp's rows[]: its MENU_HEADING, tx_onoff, TAB_RANDO)", "#define RANDO_ROWS \\"]
     i = 0
@@ -137,7 +143,7 @@ def header(schema, version):
         if title:
             h.append("    MENU_HEADING(TAB_RANDO, %s), \\" % c_str(title))
             continue
-        label, tip, kind, opts, lo, hi, default = r
+        label, tip, kind, opts, lo, hi, default, jt = r
         if kind == "number":
             text, hint = "rando_rows::tx_number", "nullptr"
         else:
