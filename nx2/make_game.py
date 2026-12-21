@@ -2978,6 +2978,24 @@ def prepare_renodx(work):
     return folder
 
 
+def place_ootrr(work, out):
+    """((Triforce) game modes) OOTRR, the randomizer Game Mode makes seeds with, built for this folder (scripts/rando/ootrr_tool.py:
+    its release, our patches, Rust's cargo) into <out>/randomizer-tool. Never stops the build: without Rust, or its source,
+    the game is built all the same and the Game Mode screen says the randomizer is missing. Not for a build of the other
+    system's game (a Windows game built on Linux): the program would be this system's"""
+    import importlib.util
+    path = os.path.join(ROOT, "scripts", "rando", "ootrr_tool.py")
+    if not os.path.isfile(path):   # (a builder that carries no scripts/)
+        return False
+    if (os.name == "nt") == LINUX:
+        print("OOTRR: the randomizer is built on the system the game is for: not in this build", flush=True)
+        return False
+    spec = importlib.util.spec_from_file_location("ootrr_tool", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.build(work, out, say=lambda line: print(line, flush=True))
+
+
 def place_ngx_runtime(out):
     """(NVIDIA DLSS) a game built with NVIDIA's SDK (HOOKSHOT_NGX_SDK, as nx2/build.py takes it) gets DLSS's runtime in its ngx
     folder, where gpu/vk/vk_dlss.cpp looks first: nvngx_dlss.dll on Windows, libnvidia-ngx-dlss.so.<version> on Linux. Never
@@ -3704,6 +3722,7 @@ def main(a=None):
     place_ngx_runtime(out)
     place_dlssg_runtime(out)
     place_fsr_runtime(out, work, os.environ.get("HOOKSHOT_FSR") == "1")
+    place_ootrr(work, out)   # ((Triforce) game modes: the randomizer, scripts/rando/ootrr_tool.py
     # every shader of the game, for its first start to translate (gpu/vk/vk_shader.cpp seed_open). Without it the game still runs, compiling them
     # as it meets them: not worth stopping a finished build for
     # ((Triforce) made again only when the game's shader files, the census or the list itself changed: SHADER_LIST_NOTE)

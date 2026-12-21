@@ -152,7 +152,7 @@ def header(schema, version):
 
 def main():
     schema = json.loads((HERE / "ootrr_settings.json").read_text(encoding="utf-8"))
-    version = (HERE / "ootrr_version.txt").read_text(encoding="utf-8").strip()
+    version = (HERE / "ootrr_version.txt").read_text(encoding="utf-8").split()[0]   # (its tag; the commit after it: ootrr_tool.py)
     text, n = header(schema, version)
     out = ROOT / "gpu" / "vk" / "rando_rows.h"
     out.write_text(text, encoding="utf-8")
