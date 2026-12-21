@@ -17,7 +17,7 @@
 
 namespace mkwvk::title_tabs {
 
-constexpr int kTabs = 2;          // (Mods, Save Select)
+constexpr int kTabs = 3;          // (Mods, Save Select, (Triforce) Game Mode)
 constexpr float kLeft = 112;      // (the first label's left edge from the picture's left edge, units)
 constexpr float kTop = 108;       // (the labels' middle under the picture's top edge)
 constexpr float kText = 52;       // (the labels' size: the title's own entries', vk_menu.cpp kTitleText)

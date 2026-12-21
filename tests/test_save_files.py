@@ -148,12 +148,14 @@ def check_sources():
     # button, a click or the host's word 7 (a test's scripted Y): the file select opens at once, and Back gives the game its
     # list again. It was an entry under Mods on the title's list, where Quit Game is now)
     go = block(menu, "bool title_tab_go(int tab) {")
-    check("files_offered" not in menu and "files_open(true)" not in tick and go.count("files_open(true)") == 1
-          and "(tab == 1 && !files_tab_shown())" in go, "the file select opens by itself, or not from Save Select's tab alone")
+    # ((Triforce) game modes: and Vanilla chosen on the Game Mode page (its tab's), nowhere else in the tick)
+    modes = tick[tick.index("} else if (open_now.load() && page == kGameModePage) {"):tick.index("} else if (open_now.load() && page == kCosPage) {")]
+    check("files_offered" not in menu and tick.count("files_open(true)") == 1 and modes.count("files_open(true)") == 1 and go.count("files_open(true)") == 1
+          and "(tab >= 1 && !files_tab_shown())" in go, "the file select opens by itself, or not from Save Select's tab or Game Mode's Vanilla alone")
     shown = block(menu, "bool files_tab_shown(")
     check("save_files.shown() > 0" in shown and "HOS_MODS_LIST_TITLE" in shown, "Save Select shows off the title, or before the host named the files")
     tabs = block(menu, "void draw_title_tabs(ui::Ctx& c, bool decide) {")
-    check('static const char* const labels[title_tabs::kTabs] = {"Mods", "Save Select"};' in tabs and "const int n = files_tab_shown() ? 2 : 1;" in tabs
+    check('static const char* const labels[title_tabs::kTabs] = {"Mods", "Save Select", "Game Mode"};' in tabs and "const int n = files_tab_shown() ? 3 : 1;" in tabs
           and tabs.index("std::swap(title_anim, title_tab_anim[i]);") < tabs.index("title_label = labels[i], title_entry = 1, title_corner = true;")
           < tabs.index("draw_title_mods(c, sel,") < tabs.index('title_label = "Quit Game", title_entry = 0, title_corner = false;')
           and tabs.count("std::swap(title_anim, title_tab_anim[i]);") == 2,
@@ -177,7 +179,7 @@ def check_sources():
           and "files_open" not in enter and "!(mods_title_list() && (enter == 3 || enter == 4))" in enter,
           "the host's word for Save Select's tab is not taken, or a click under the title's entry opens something")
     pad = tick[tick.index("if (title_tabs_live()) {"):tick.index("auto later = [&] {")]
-    check("host->binding(HOS_BIND_PAD, i ? HOS_SW_Y : HOS_SW_X, 0)" in pad and "(pad_press >> p & 1)" in pad
+    check("host->binding(HOS_BIND_PAD, kTitleTabButtons[i], 0)" in pad and "(pad_press >> p & 1)" in pad
           and "title_tabs::at(title_tab_layout, title_tab_map.back_x((float)ix), title_tab_map.back_y((float)iy))" in pad
           and "if (go >= 0 && title_tab_go(go)) {" in pad and "if (!title_tab_read) tp.pressed = 0;" in pad,
           "Save Select's tab is not opened by the pad's own button bound to Y or by a click on it, or takes a click from before it came")
