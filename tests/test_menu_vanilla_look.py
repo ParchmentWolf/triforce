@@ -115,7 +115,7 @@ def main():
     draw = function(menu, "void draw_menu(ui::Ctx& c, bool perf_under) {")
     # ((Triforce) not the tuning bar; (11-26) not Save Select over the title either, whose picture behind is out of focus)
     check("if (!embed_open && !row && !tuning && !blurred && !ui::system_bg(c)) c.d->AddRectFilled(" in draw and
-          "const bool blurred = files_blur.load(std::memory_order_relaxed) && page == kFilesPage;" in draw,
+          "const bool blurred = files_blur.load(std::memory_order_relaxed) && (page == kFilesPage || page == kGameModePage);" in draw,
           "draw_menu dims the game's own Options screen, or not the System screens' way over play")
     check(draw.count("AddRectFilled(ImVec2(0, 0), ImVec2(c.w, c.h)") == 1, "draw_menu dims the window more than once")
     check("ui::column_bg(k, cx0, cx1, k.over_game);" in draw and "k.over_game = embed_open;" in draw,
