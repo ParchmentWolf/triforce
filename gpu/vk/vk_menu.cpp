@@ -2505,6 +2505,18 @@ int files_choice = 0;                       // (the card chosen: its place in th
 int files_tab = 0;                          // ((Triforce) the game mode whose files are shown (save_file_rows.h kModes): L and R
 int files_top = 0;                          // ((Triforce) the first of its files shown (three at once), the chosen one kept in sight
 constexpr const char* kFileModes[save_file_rows::kModes] = {"Vanilla", "Rando"};
+// ((Triforce) the title's Game Mode tab (its button the one + is bound to): a card for each game mode, as the file select's, its
+// picture, its name where a save's place is and what it is under it. Vanilla opens Save Select on its files; Randomizer asks
+// whether to make a seed from the Randomizer settings (a file of its own, the game started again in it)
+constexpr int kGameModePage = 13;           // (page: see kModsPage)
+struct GameMode { const char* name; const char* about; };
+constexpr GameMode kGameModes[save_file_rows::kModes] = {
+    {"Vanilla", "The game as it is: your three save files, as they always were."},
+    {"Randomizer", "The items and checks shuffled by your Randomizer settings\n(Options > Gameplay > Game Modes).\nEach seed is a save file of its own."}};
+int modes_choice = 0;                       // (the card chosen)
+bool modes_ask = false;                     // (Randomizer's question: make a seed?)
+int modes_ask_sel = 0;                      // (its choice: 0 Generate, 1 Cancel)
+const char* modes_note = nullptr;           // (a word under the cards: what became of the last choice)
 bool files_at_title = false;                // (the page was opened by the title, not by its row: Back and Play give the game its list)
 int files_wait = -1;                        // (the file asked of the host, until it answers)
 bool files_failed = false;                  // (the host could not keep the last choice)
@@ -3818,6 +3830,8 @@ bool mods_decided = false;     // (its Decide ended this tick: the Mods screen o
 // and the left face button: Y and X on an Xbox pad, Triangle and Square on a PlayStation one, and the icons under the tabs
 // are the game's own of those bindings), or a click; the mouse over one lights it. They never take the cursor)
 int title_decide = 0;                         // (what the Decide playing on the title ends in: 0 the Mods screen, its tab's; 1 Quit Game, the entry's)
+// ((Triforce) the tabs' buttons: the Switch's top face button, its left one, and + (Game Mode)
+constexpr int kTitleTabButtons[title_tabs::kTabs] = {HOS_SW_X, HOS_SW_Y, HOS_SW_PLUS};
 title_tabs::Layout title_tab_layout;          // (the tabs as last drawn, the pixels of the column they were drawn on)
 game_grid::Map title_tab_map;                 // (...and where that column is in the window)
 int64_t title_tab_ns = 0;                     // (prof_now when they were last drawn: 0 never)
@@ -8282,12 +8296,12 @@ void draw_title_mods(ui::Ctx& c, bool sel, float cx, float cy, float k, float pi
 bool game_prompts_pad();   // (below: the prompts are a controller's)
 game_grid::Place title_grid;   // (the grid the title's entry is drawn on now: draw_mods_row's callers say)
 void draw_title_tabs(ui::Ctx& c, bool decide) {
-    static const char* const labels[title_tabs::kTabs] = {"Mods", "Save Select"};
-    static const int buttons[title_tabs::kTabs] = {HOS_SW_X, HOS_SW_Y};   // (the Switch's top face button and its left one)
+    static const char* const labels[title_tabs::kTabs] = {"Mods", "Save Select", "Game Mode"};
+    const int* const buttons = kTitleTabButtons;
     static_assert(title_tabs::kFaceCodes * HOS_PROMPT_KEYBOARD + title_tabs::kFaceBase <= 0x10000 && HOS_PAD_N <= (int)title_tabs::kFaceCodes,
                   "title_tabs.h icon_codes: the controller faces' icons as host/prompts.c has them");
     const game_grid::Map m = game_grid::map_of(title_grid);
-    const int n = files_tab_shown() ? 2 : 1;
+    const int n = files_tab_shown() ? 3 : 1;   // ((Triforce) Save Select and Game Mode with the save files on
     const bool pad = game_prompts_pad();
     const int face = host && host->prompt_face ? host->prompt_face() : -1;   // (the face the game shows now)
     const float unit = ui::lu(c, 1), px = ui::lu(c, kTitleText * ui::kType), ipx = ui::lu(c, title_tabs::kIcon);
@@ -8917,6 +8931,73 @@ void draw_files(ui::Ctx& c) {
     ui::prompt_bar(c, prompts, (int)(sizeof prompts / sizeof prompts[0]));
 }
 
+/// ((Triforce) the title's Game Mode tab opened: the cursor on the mode this run plays)
+focus_anim::Focus modes_focus[save_file_rows::kModes], modes_ask_focus[2];
+void modes_open() {
+    page = kGameModePage, files_at_title = true, modes_ask = false, modes_ask_sel = 0, modes_note = nullptr;
+    modes_choice = std::clamp(save_files.mode_of(save_files.current()), 0, save_file_rows::kModes - 1);
+}
+/// (Triforce) The Game Mode page: the file select's cards, a game mode on each (save_file_rows.h kModes)
+void draw_game_modes(ui::Ctx& c) {
+    title_banner(c, "Game Mode", nullptr);
+    const ui::Prompt prompts[] = {{ui::kUpDown, "Move"}, {ui::kConfirm, modes_choice ? "Generate a seed" : "Save Select"}, {ui::kBack, "Back"}};
+    const float tx = ui::lu(c, 1.5f);
+    const ui::Art* card = ui::art("file_card");
+    const ui::Art *cursor_line = ui::art("file_cursor_line"), *cursor_glow = ui::art("file_cursor_glow");
+    static const bool still = getenv("RX_VK_UI_STILL") != nullptr;
+    const int64_t now = prof_now();
+    const bool settle = !ease_live || still || now - files_screen.since_ns < mods_page::kInNs;
+    float bottom = ui::at(c, 0, kFilesCardTop).y;
+    if (!modes_ask) hits.clear(0, 0, c.w, c.h);
+    for (int i = 0; i < save_file_rows::kModes; ++i) {
+        const ImVec2 a = ui::at(c, kFilesCardLeft, kFilesCardTop - i * kFilesPitch), b = a + ImVec2(kFileCardW * tx, kFileCardH * tx);
+        const ImVec2 o = a - ImVec2(kFileCardInX * tx, kFileCardInY * tx);
+        const auto P = [&](float x, float y) { return o + ImVec2(x * tx, y * tx); };
+        bottom = b.y;
+        if (card) ui::image(c, card, o, o + ImVec2(card->w * tx, card->h * tx));
+        else ui::plate(c, a, b, i == modes_choice);
+        // (its picture's place at the left, cut as a save's picture is: the mode's own picture to come, its name there now)
+        const ImVec2 pa = P(16, 24), pb = P(440, 261);
+        const float cut = 28 * tx;
+        const ImVec2 poly[6] = {ImVec2(pa.x + cut, pa.y), ImVec2(pb.x, pa.y), pb, ImVec2(pa.x + cut, pb.y), ImVec2(pa.x, pb.y - cut), ImVec2(pa.x, pa.y + cut)};
+        c.d->AddConvexPolyFilled(poly, 6, i ? ui::rgba(30, 18, 40, 255) : ui::rgba(18, 26, 14, 255));
+        ui::text_mid_centre(c, c.f.strong, ui::lu(c, 46), (pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f, ui::kGoldHi, kFileModes[i]);
+        // (its name where a save's place is, what it is under it where the hearts are)
+        const float text_x = 482, text_right = 1440 * tx + o.x;
+        c.d->PushClipRect(P(text_x, 30), ImVec2(text_right, P(0, 150).y), true);
+        ui::text_mid(c, c.f.strong, ui::lu(c, 75), P(text_x, 100).x, P(0, 100).y, ui::kInkBright, kGameModes[i].name);
+        c.d->PopClipRect();
+        ui::para(c, c.f.body, ui::lu(c, 40), P(text_x, 158), ui::kSoft, kGameModes[i].about, text_right - P(text_x, 0).x);
+        modes_focus[i].step(now, i == modes_choice, settle);
+        if (const float k = modes_focus[i].shown; k > 0) {
+            if (cursor_line && cursor_glow) {
+                const ImVec2 m(59.5f * tx, 63.5f * tx);
+                ui::glow_layers(c, cursor_glow, a - m, b + m, 150, 120, ui::kCursorGlow, ui::kCursorGlowBase, ui::kCursorGlowHdr, k);
+                ui::nine(c, cursor_line, a - m, b + m, 150, 120, ui::alpha(ui::kCursor, k));
+            } else ui::cursor(c, a, b, k);
+        }
+        if (!modes_ask) hits.add(a.x, a.y, b.x, b.y, menu_hit::kListLine, i);
+    }
+    if (modes_note) ui::text_mid_centre(c, c.f.body, ui::lu(c, 48), ui::at(c, 0, 0).x, bottom + ui::lu(c, 110), ui::kGoldHi, modes_note);
+    ui::prompt_bar(c, prompts, (int)(sizeof prompts / sizeof prompts[0]));
+    if (!modes_ask) return;
+    // (Randomizer's question, as Quit's: the page dimmed, the question, its two buttons)
+    dim_window(c.d, menu_map, menu_grid(menu_window_w, menu_window_h), menu_window_w, menu_window_h, ui::rgba(8, 5, 2, 220));
+    ui::text_mid_centre(c, c.f.body, ui::lu(c, 54 * ui::kType), c.w * 0.5f, ui::at(c, 0, 300).y, ui::kInk, "Generate a seed from your Randomizer settings?");
+    ui::text_mid_centre(c, c.f.body, ui::lu(c, 52), c.w * 0.5f, ui::at(c, 0, 200).y, ui::kSoft,
+                        "It gets a save file of its own, and the game starts again in it.");
+    const float bw = ui::lu(c, 336), bh = ui::lu(c, 72);
+    static const char* const labels[2] = {"Generate", "Cancel"};
+    hits.clear(0, 0, c.w, c.h);
+    for (int i = 0; i < 2; i++) {
+        const float my = ui::at(c, 0, -10.0f - 188.0f * i).y;
+        const ImVec2 a(c.w * 0.5f - bw, my - bh), b(c.w * 0.5f + bw, my + bh);
+        modes_ask_focus[i].step(now, i == modes_ask_sel, settle);
+        ui::button(c, a, b, labels[i], modes_ask_focus[i].shown);
+        hits.add(a.x, a.y, b.x, b.y, menu_hit::kButton, 10 + i);
+    }
+}
+
 /// (Triforce) The notice of an achievement earned: a plate at the top of the screen, its icon, "Achievement earned" and its
 /// name, slid in from above and out again (achievement_rows.h notice_in). Over the game and over the options alike.
 /// ((Triforce) 11-23: and under the name where the list is, kAchWhere: the moment a player wants to know)
@@ -9138,7 +9219,7 @@ void draw_menu(ui::Ctx& c, bool perf_under) {
     // ((Triforce, 11-26) Save Select over the title: none of it. The owner: "remove the black. Shadow behind the save select
     // and replace it with blur": the title behind it is out of focus, as behind the game's own Options there (vk_framegen.cpp
     // wide_sides, asked by files_blur), and the System screens' shade on it was the black)
-    const bool blurred = files_blur.load(std::memory_order_relaxed) && page == kFilesPage;
+    const bool blurred = files_blur.load(std::memory_order_relaxed) && (page == kFilesPage || page == kGameModePage);
     if (!embed_open && !row && !tuning && !blurred && !ui::system_bg(c)) c.d->AddRectFilled(ImVec2(0, 0), ImVec2(c.w, c.h), ui::rgba(8, 5, 2, ui::kDimAlpha));
     // ((Triforce, 11-19) inside the game's own Options screen the Full panel between our page and our header, as on the game's
     // own tab it is over the game's panes and under our header (menu_record: draw_perf, then draw_game_tab): the lab's "our
@@ -9180,7 +9261,7 @@ void draw_menu(ui::Ctx& c, bool perf_under) {
         float cx0, cx1, hx0, hx1;
         bool narrow;
         columns(k, &cx0, &cx1, &hx0, &hx1, &narrow);
-        if (page == kFilesPage) files_columns(k, &cx0, &cx1);   // ((Triforce, 11-25) the game's Load list: one column, in the middle)
+        if (page == kFilesPage || page == kGameModePage) files_columns(k, &cx0, &cx1);   // ((Triforce, 11-25) the game's Load list: one column, in the middle)
         // (over the game's own Options screen its column is under ours: only our opaque middle, over its list, so its soft
         // edges stay as the game draws them, once)
         ui::column_bg(k, cx0, cx1, k.over_game);
@@ -9198,6 +9279,7 @@ void draw_menu(ui::Ctx& c, bool perf_under) {
     else if (page == kCosPage) draw_cosmetics(k);   // ((Triforce) Link's colours)
     else if (page == kAchPage) draw_achievements(k);   // ((Triforce) the System tab's Achievements)
     else if (page == kFilesPage) draw_files(k);        // ((Triforce) the title's file select, and the System tab's Save files)
+    else if (page == kGameModePage) draw_game_modes(k);   // ((Triforce) the title's Game Mode tab
     else if (tuning) draw_tune_bar(k);
     else draw_options(k);
     if (on_game) c.d->PopClipRect();
@@ -9211,7 +9293,7 @@ void draw_menu(ui::Ctx& c, bool perf_under) {
     // ((Triforce, 11-26) and Save Select the same way: the owner's "add animation when you open the save select ... instead of
     // it popping up instantly")
     static const bool still_in = getenv("RX_VK_UI_STILL") != nullptr;
-    const float page_in = page == kFilesPage ? files_screen.alpha(prof_now(), !ease_live || still_in) : mods_in;
+    const float page_in = page == kFilesPage || page == kGameModePage ? files_screen.alpha(prof_now(), !ease_live || still_in) : mods_in;
     for (int i = vtx_page; page_in < 1 && i < c.d->VtxBuffer.Size; i++)
         if (i < perf0 || i >= perf1) c.d->VtxBuffer[i].col = ui::alpha(c.d->VtxBuffer[i].col, page_in);
     if (menu_map.ox <= 0 && menu_map.oy <= 0 && menu_map.kx == 1) return;
@@ -12959,6 +13041,8 @@ static menu_sound::State sound_state() {
         s.cursor = ach_view.choice, s.group = ach_view.page;
     } else if (page == kFilesPage) {
         s.cursor = files_choice, s.mode = files_wait >= 0 ? menu_sound::kModeConfirm : menu_sound::kModeNone;
+    } else if (page == kGameModePage) {
+        s.cursor = modes_ask ? 10 + modes_ask_sel : modes_choice;
     }
     return s;
 }
@@ -12978,7 +13062,7 @@ void mods_sound(int id) { if (opts.menu_sounds > 0) sound_queue.put(id, prof_now
 /// mods_back gives the title its list again, or from the tab strip)
 int mods_back_sound() { return mods_list_fresh() && !mods_title_list() ? HOS_MENU_SOUND_PAUSE_BACK : HOS_MENU_SOUND_MODS_BACK; }
 int menu_mods_selected() {   // ((Triforce) and the file select opened from Save Select, the entry under Mods on the title)
-    return open_now.load(std::memory_order_relaxed) && (page == kModsRowPage || page == kModsPage || (page == kFilesPage && files_at_title));
+    return open_now.load(std::memory_order_relaxed) && (page == kModsRowPage || page == kModsPage || (page == kFilesPage && files_at_title) || page == kGameModePage);
 }
 /// ((Triforce, 11-20) the owner: "have the in game mods menu in the title screen play the shop theme quietly in the
 /// background ... it mutes the title screen music's audio while in the mod menu and fades in/out". What the host's sound
@@ -13912,15 +13996,16 @@ bool title_tabs_live() {
 /// game's Decide on its tab first, then its screen (menu_tick, as A on the entry did); 1 Save Select: the file select at
 /// once. With the system menu's "decide", as the title's own entries. false: not there to choose)
 bool title_tab_go(int tab) {
-    if (!title_tabs_live() || tab < 0 || tab > 1 || (tab == 1 && !files_tab_shown())) return false;
+    if (!title_tabs_live() || tab < 0 || tab >= title_tabs::kTabs || (tab >= 1 && !files_tab_shown())) return false;
     open_now = true, embed_open = false, listening = 0, mods_btn = 0, mods_follow = true;
     page = kModsRowPage, mods_row_sel = 0, quit_gone(), quit_sel = 0, title_tab_hover = -1;
     if (tab == 0) title_decide = 0, mods_decide_ns = prof_now();
-    else files_open(true);
+    else if (tab == 1) files_open(true);
+    else modes_open();
     auto_pad = pad_last;
     ui::want_glyphs();
     mods_sound(HOS_MENU_SOUND_SYS_DECIDE), tick_sound_done = true;
-    logf("menu: the title's %s tab chosen", tab ? "Save Select" : "Mods");
+    logf("menu: the title's %s tab chosen", tab == 2 ? "Game Mode" : tab ? "Save Select" : "Mods");
     menu_refresh = true;
     return true;
 }
@@ -14763,7 +14848,7 @@ void menu_tick() {
         ui::want_glyphs();   // (the game's button icons, for the prompts under them)
         int go = -1;
         for (int i = 0; i < title_tabs::kTabs && go < 0 && host && host->binding; i++) {
-            const int p = host->binding(HOS_BIND_PAD, i ? HOS_SW_Y : HOS_SW_X, 0);
+            const int p = host->binding(HOS_BIND_PAD, kTitleTabButtons[i], 0);
             if (hos_pad_bindable(p) && (pad_press >> p & 1)) go = i, pad_last = true;
         }
         MkwVkPointer tp = ptr;
@@ -15142,6 +15227,48 @@ void menu_tick() {
             if (save_file_rows::move(at, press[2] - press[1], press[15], press[16], save_files.count_in(files_tab)))
                 files_choice = save_files.nth(files_tab, at), changed = true;
         }
+    } else if (open_now.load() && page == kGameModePage) {   // ((Triforce) the title's Game Mode tab: a mode chosen, Randomizer's question
+        static const bool still_modes = getenv("RX_VK_UI_STILL") != nullptr;
+        if (!files_screen.ready(prof_now()) && ease_live && !still_modes) {
+            for (int i = 0; i < K_N; i++) press[i] = false;
+            ptr.pressed = 0;
+        }
+        if (mouse) {   // (a card under the mouse chosen, a click on it decides; the question's buttons alike)
+            const menu_hit::Hit hit = hits.at((float)mx, (float)my);
+            if (modes_ask) {
+                if (hit.part == menu_hit::kButton && hit.index >= 10 && hit.index < 12 && hit.index - 10 != modes_ask_sel && (moved || ptr.pressed))
+                    modes_ask_sel = hit.index - 10, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+                else if (hit.part == menu_hit::kButton && hit.index >= 10 && (ptr.pressed & HOS_MOUSE_LEFT)) press[7] = true;
+            } else if (hit.part == menu_hit::kListLine && hit.index >= 0 && hit.index < save_file_rows::kModes) {
+                if ((moved || ptr.pressed) && modes_choice != hit.index) modes_choice = hit.index, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+                else if (ptr.pressed & HOS_MOUSE_LEFT) press[7] = true;
+            }
+            if (ptr.pressed & HOS_MOUSE_RIGHT) press[5] = true;
+        }
+        if (modes_ask) {   // (Up and Down its buttons, A chooses, B is Cancel)
+            if (press[1] && modes_ask_sel > 0) modes_ask_sel--, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+            else if (press[2] && modes_ask_sel < 1) modes_ask_sel++, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+            else if (press[5] || (press[7] && modes_ask_sel == 1)) modes_ask = false, mods_sound(HOS_MENU_SOUND_PAUSE_BACK), changed = true;
+            else if (press[7]) {   // (the seed's making comes with the Randomizer settings: said, nothing made yet)
+                modes_ask = false, modes_note = "Making a seed is not in this build yet: it comes with the Randomizer settings.";
+                mods_sound(HOS_MENU_SOUND_SYS_DECIDE), changed = true;
+                logf("menu: Game Mode: Randomizer's seed asked for (not made yet: no generator in this build)");
+            }
+        } else if (press[5]) {   // (Back: the title's list again, the menu shut)
+            open_now = false, page = 0, mods_sound(HOS_MENU_SOUND_SETTINGS_BACK), tick_sound_done = true, changed = true;
+        } else if (press[7]) {
+            mods_sound(HOS_MENU_SOUND_SYS_DECIDE), modes_note = nullptr, changed = true;
+            if (modes_choice == 0) {   // (Vanilla: Save Select, on its files)
+                files_open(true);
+                files_tab = 0;
+                files_choice = save_files.mode_of(save_files.current()) == 0 ? save_files.current() : save_files.nth(0, 0);
+            } else modes_ask = true, modes_ask_sel = 0;
+            logf("menu: Game Mode: %s chosen", kGameModes[modes_choice].name);
+        } else if (press[1] || press[2]) {
+            const int was = modes_choice;
+            modes_choice = std::clamp(modes_choice + (press[2] ? 1 : -1), 0, save_file_rows::kModes - 1);
+            if (modes_choice != was) mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+        }
     } else if (open_now.load() && page == kCosPage) {   // ((Triforce) Link's colours: drawn each tick, he moves)
         const auto sw = [&](int b) {   // (by what each does in the game: the icons the page shows)
             const int p = host && host->binding ? host->binding(HOS_BIND_PAD, b, 0) : -1;
@@ -15487,8 +15614,8 @@ void menu_tick() {
     salesman::show(open_now.load() && page == kModsPage && mods::available() && mods::accepted(), salesman_w, salesman_h);
     if (open_now.load() && page == kModsPage) changed = true;   // (he moves: drawn again)
     mods_screen.step(prof_now(), open_now.load() && page == kModsPage);   // ((Triforce, 11-20) its In from the tick it came at)
-    files_screen.step(prof_now(), open_now.load() && page == kFilesPage);  // ((Triforce, 11-26) and Save Select's
-    files_blur.store(open_now.load() && page == kFilesPage && files_at_title, std::memory_order_relaxed);
+    files_screen.step(prof_now(), open_now.load() && (page == kFilesPage || page == kGameModePage));  // ((Triforce, 11-26) and Save Select's
+    files_blur.store(open_now.load() && (page == kFilesPage || page == kGameModePage) && files_at_title, std::memory_order_relaxed);
     {   // (hookshot) the window lets the mouse go while the menu is open, and takes it back after (host/display.c)
         static bool told = false;
         const bool now_open = open_now.load();

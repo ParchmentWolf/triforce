@@ -84,16 +84,17 @@ static void one(const Case& c) {
     const game_grid::Map m = game_grid::map_of(g);
     const float unit = g.h / 2160.0f;
     // (the labels at the title's size: "Mods" about 150 units wide, "Save Select" about 330; the icons 84)
-    const float lw[2] = {150 * unit, 330 * unit}, iw[2] = {84 * unit, 84 * unit};
+    // ((Triforce) game modes: "Game Mode" about 310)
+    const float lw[3] = {150 * unit, 330 * unit, 310 * unit}, iw[3] = {84 * unit, 84 * unit, 84 * unit};
     const float left = title_tabs::picture_left(g, m), top = title_tabs::picture_top(g, m);
     // (the picture in the window: the grid itself while none is known)
     const float px0 = g.picture ? g.pic_x : g.x, py0 = g.picture ? g.pic_y : g.y;
     const float pw = g.picture ? g.pic_w : g.w, ph = g.picture ? g.pic_h : g.h;
     for (int icons = 0; icons < 2; icons++) {
-        const title_tabs::Layout l = title_tabs::place(left, top, unit, lw, iw, 2, icons != 0);
-        CHECK(l.n == 2);
-        Win w[2] = {to_window(l.tab[0], m), to_window(l.tab[1], m)};
-        for (int i = 0; i < 2; i++) {
+        const title_tabs::Layout l = title_tabs::place(left, top, unit, lw, iw, 3, icons != 0);
+        CHECK(l.n == 3);
+        Win w[3] = {to_window(l.tab[0], m), to_window(l.tab[1], m), to_window(l.tab[2], m)};
+        for (int i = 0; i < 3; i++) {
             CHECK(w[i].x0 >= px0 + 1 && w[i].y0 >= py0 + 1);                              // (a margin in from the picture's corner)
             CHECK(w[i].x1 <= px0 + pw / 3 && w[i].y1 <= py0 + ph / 5);                    // (its left third, its top fifth)
             CHECK(w[i].x0 >= 0 && w[i].y0 >= 0 && w[i].x1 <= (float)c.ww && w[i].y1 <= (float)c.wh);
@@ -110,7 +111,7 @@ static void one(const Case& c) {
                 CHECK(title_tabs::at(l, l.tab[i].icon_x, l.tab[i].icon_y + title_tabs::kIcon * 0.5f * unit) == -1);
             }
         }
-        CHECK(w[0].x1 < w[1].x0);                                                         // (side by side, a gap between)
+        CHECK(w[0].x1 < w[1].x0 && w[1].x1 < w[2].x0);                                   // (side by side, a gap between)
         CHECK(title_tabs::at(l, (l.tab[0].x1 + l.tab[1].x0) * 0.5f, l.tab[0].label_y) == -1);
         CHECK(title_tabs::at(l, m.back_x(px0 + pw * 0.5f), m.back_y(py0 + ph * 0.5f)) == -1);
         CHECK(std::fabs((w[0].x0 - px0) - (title_tabs::kLeft - title_tabs::kPadX) * unit * m.kx) < 1.5f);
@@ -118,7 +119,7 @@ static void one(const Case& c) {
         float cx0, cy0, cx1, cy1;
         title_tabs::picture_clip(g, m, &cx0, &cy0, &cx1, &cy1);
         CHECK(std::fabs(m.x(cx0) - px0) < 0.5f && std::fabs(m.y(cy0) - py0) < 0.5f && std::fabs(m.x(cx1) - (px0 + pw)) < 0.5f && std::fabs(m.y(cy1) - (py0 + ph)) < 0.5f);
-        for (int i = 0; i < 2; i++) CHECK(l.tab[i].x0 >= cx0 && l.tab[i].x1 <= cx1 && l.tab[i].y0 >= cy0 && l.tab[i].y1 <= cy1);
+        for (int i = 0; i < 3; i++) CHECK(l.tab[i].x0 >= cx0 && l.tab[i].x1 <= cx1 && l.tab[i].y0 >= cy0 && l.tab[i].y1 <= cy1);
         // (the save files off: Mods alone, where it was)
         const title_tabs::Layout one_tab = title_tabs::place(left, top, unit, lw, iw, 1, icons != 0);
         CHECK(one_tab.n == 1 && one_tab.tab[0].x0 == l.tab[0].x0 && one_tab.tab[0].x1 == l.tab[0].x1);
@@ -210,9 +211,11 @@ def main():
     check("title_tabs::place(title_tabs::picture_left(title_grid, m), title_tabs::picture_top(title_grid, m), unit, lw, iw, n, pad);" in tabs
           and "const game_grid::Map m = game_grid::map_of(title_grid);" in tabs,
           "the tabs are not placed from the picture's top left corner on the game's grid")
-    check('static const char* const labels[title_tabs::kTabs] = {"Mods", "Save Select"};' in tabs
-          and "static const int buttons[title_tabs::kTabs] = {HOS_SW_X, HOS_SW_Y};" in tabs,
-          "Mods is not the Switch's X (the top face button) and Save Select its Y (the left one)")
+    # ((Triforce) game modes: Game Mode a third tab, on +)
+    check('static const char* const labels[title_tabs::kTabs] = {"Mods", "Save Select", "Game Mode"};' in tabs
+          and "const int* const buttons = kTitleTabButtons;" in tabs
+          and "constexpr int kTitleTabButtons[title_tabs::kTabs] = {HOS_SW_X, HOS_SW_Y, HOS_SW_PLUS};" in menu,
+          "Mods is not the Switch's X (the top face button), Save Select its Y (the left one) and Game Mode its +")
     check("const bool pad = game_prompts_pad();" in tabs and "if (!pad || !bound[i] || show <= 0) continue;" in tabs
           and "c.d->AddText(c.f.glyph, ipx, at, ui::alpha(ui::kInk, show), icons[i]);" in tabs,
           "the prompts under the tabs are not the game's icons, shown with a controller and fading with the list")
@@ -256,8 +259,8 @@ def main():
     # the input: the pad's own buttons bound to X and Y, the mouse over them and its click, the first read's click left out
     tick = block(menu, "void menu_tick() {")
     live = tick[tick.index("if (title_tabs_live()) {"):tick.index("auto later = [&] {")]
-    check("host->binding(HOS_BIND_PAD, i ? HOS_SW_Y : HOS_SW_X, 0)" in live and "if (hos_pad_bindable(p) && (pad_press >> p & 1)) go = i, pad_last = true;" in live,
-          "the tabs are not opened by the pad's own buttons the Switch's X and Y are bound to")
+    check("host->binding(HOS_BIND_PAD, kTitleTabButtons[i], 0)" in live and "if (hos_pad_bindable(p) && (pad_press >> p & 1)) go = i, pad_last = true;" in live,
+          "the tabs are not opened by the pad's own buttons the Switch's X, Y and + are bound to")
     check("HOS_BIND_KEY" not in live, "a key or a mouse button bound to X or Y opens a tab (the left mouse button is Y by default)")
     check("if (pad_press || under < 0) hover = -1;" in live and "else if (tab_moved || (tp.pressed & HOS_MOUSE_LEFT)) hover = under;" in live
           and "if (go < 0 && on && (tp.pressed & HOS_MOUSE_LEFT) && under >= 0) go = under, pad_last = false;" in live,
