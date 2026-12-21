@@ -311,7 +311,7 @@ static void radial_run(Ctx *c) {
 }
 
 /* the sequence's item bar: its screen opened (hos_radial_screen) and not closed since; the radial menu its L or R asked for
-   (the last of the two pressed: 1 the D-pad's, 2 the items') */
+   (the last of the two pressed: 1 L, 2 R) */
 static volatile int bar_open;
 static int last_kind = 2;
 
