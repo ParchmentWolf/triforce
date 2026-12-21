@@ -2583,6 +2583,8 @@ TIMELESS_LIFT = "    c->x[9]=hos_oot_timeless_lift((uint32_t)c->x[9]);   /* (nx2
 TIMELESS_BOOTS = "    if (hos_oot_timeless_boots()) c->x[0] = 0;   /* (nx2/oot_patches.py: Timeless Equipment) */\n"
 SUPER_TUNIC = "    hos_oot_super_tunic(c);   /* (nx2/oot_patches.py: Super Tunic) */\n"
 TIMELESS_DRAW = "    c->x[0]=hos_oot_timeless_draw(c, c->x[0], (uint32_t)c->x[24], c->x[21]);   /* (nx2/oot_patches.py: Timeless Equipment) */\n"
+# (whether the piece's bones are bound to its wearer's (x8, its setting; x19 the bind): the boots are on young Link, as the tunics are)
+TIMELESS_BIND_ON = "    c->x[8]=hos_oot_timeless_bind_on(c, c->x[8]);   /* (nx2/oot_patches.py: Timeless Equipment) */\n"
 # ((Triforce) Playable Linkle: the place where a piece's actor is made, whatever led there. Young Linkle is made no tunic, her mod's
 # being the grown one whole: the function's own answer for a piece it does not make)
 LINKLE_TUNIC = "    if (hos_oot_linkle_tunic(c)) { c->x[0] = 0; goto L_81034a64; }   /* (nx2/oot_patches.py: young Linkle's tunic) */\n"
@@ -2595,10 +2597,12 @@ TIMELESS_PLACES = (   # (the function's head, the call, the hook, 1 when it goes
     ("void f_804d6eb0(Ctx *__restrict A64_NOESC c) {\n", "c->x[30] = 0x804d6ed8ULL; f_804d6db0(c);\n", TIMELESS_BOOTS, 0),
     ("void f_830350a0(Ctx *__restrict A64_NOESC c) {\n", "c->x[30] = 0x83035360ULL; f_82dd7f60(c);\n", TIMELESS_DRAW, 0),
     ("void f_80398360(Ctx *__restrict A64_NOESC c) {\n", "    recomp_store8(c,(c->x[19] + c->x[24]),(uint64_t)0);\n", SUPER_TUNIC, 0),
+    ("void f_82ec2050(Ctx *__restrict A64_NOESC c) {\n", "    c->x[8]=recomp_load8(c,c->x[0] + 0);\n", TIMELESS_BIND_ON, 0),
 )
 TIMELESS_DECL = ("extern int hos_oot_timeless_slot(uint32_t slot);\nextern void hos_oot_timeless_bone(Ctx *c);\n"
                  "extern uint32_t hos_oot_timeless_lift(uint32_t most);\nextern int hos_oot_timeless_boots(void);\n"
-                 "extern uint64_t hos_oot_timeless_draw(Ctx *c, uint64_t found, uint32_t key, uint64_t holder);\nextern void hos_oot_super_tunic(Ctx *c);\nextern int hos_oot_linkle_tunic(Ctx *c);\n")
+                 "extern uint64_t hos_oot_timeless_draw(Ctx *c, uint64_t found, uint32_t key, uint64_t holder);\nextern void hos_oot_super_tunic(Ctx *c);\nextern int hos_oot_linkle_tunic(Ctx *c);\n"
+                 "extern uint64_t hos_oot_timeless_bind_on(Ctx *c, uint64_t on);\n")
 
 
 def patch_timeless(s):
