@@ -53,6 +53,8 @@ void vk_xr_second_eye(VkCommandBuffer cb, int phase);
 void vk_xr_scene_camera(const float rows[12]);
 // The head's view is on now (the session running, the menu closed): vr_game.c's first person applies
 int vk_xr_head_active(void);
+// ((Triforce VR) the left eye's part of the game's frame in 10000ths, 0 before a frame has gone to the headset: Output per eye
+int vk_xr_eye_share(uint32_t* w, uint32_t* h);
 int vk_xr_pad_buttons(void);   /* ((Triforce VR) the controllers have a pad's buttons (the Steam Frame's) */
 // vr_game.c, the gameplay camera's update: 1 when the head's view applies now, the camera's position, target and up
 // (game units) then turned and moved by the head (its yaw kept, the horizon level); the pose is kept for the picture

@@ -76,6 +76,30 @@ static void vr_start_switch(void) {
     setenv("HOS_VR", "0", 0);
 #endif
 }
+/* ((Triforce) the Graphics tab's Experimental rows (oot_visual=, oot_fog= and oot_exposure= in hundredths): RX_VK_OOT_VISUAL,
+   RX_VK_OOT_FOG and RX_VK_OOT_EXPOSURE for the shaders (gpu/vk/vk_shader.cpp oot_visual), set before anything reads them; a
+   switch of the player's own (the environment, triforce_env.txt) kept. Fog and exposure only with Visual on: they change no
+   shader without it, and every RX_VK_OOT switch is in the program cache's stamp */
+static void oot_visual_switch(void) {
+    int hos_ini_option(const char *key, int otherwise);
+    if (!getenv("RX_VK_OOT_VISUAL") && hos_ini_option("oot_visual", 0) != 1) return;
+    char v[16];
+    const struct { const char *name, *key; int otherwise; } t[] = {
+        {"RX_VK_OOT_VISUAL", "oot_visual", 0}, {"RX_VK_OOT_FOG", "oot_fog", 8}, {"RX_VK_OOT_EXPOSURE", "oot_exposure", 100}};
+    for (int i = 0; i < 3; i++) {
+        if (getenv(t[i].name)) continue;
+        const int n = hos_ini_option(t[i].key, t[i].otherwise);
+        if (i) snprintf(v, sizeof v, "%d.%02d", n / 100, n % 100);
+        else snprintf(v, sizeof v, "%d", n);
+#ifdef _WIN32
+        char s[48];
+        snprintf(s, sizeof s, "%s=%s", t[i].name, v);
+        _putenv(s);
+#else
+        setenv(t[i].name, v, 0);
+#endif
+    }
+}
 /* (linux) the separator of the paths the executable's folder is joined with */
 #ifdef _WIN32
 #define SEP 92
@@ -3506,6 +3530,7 @@ static int game_main(int argc, char **argv) {
     if (!narrow_paths_ok(argc, argv)) return 1;
     load_hookshot_env();
     vr_start_switch();
+    oot_visual_switch();
 #endif
     occlusion_switch();
     {   /* (the heap retry's test switches, read once the environment file is in: host/oot_heap_retry.c) */
@@ -4074,6 +4099,7 @@ int main(int argc, char **argv) {
     void hos_display_loop(void);
     load_hookshot_env();
     vr_start_switch();
+    oot_visual_switch();
     steam_shader_cache_drop();   /* ((Triforce, 12-04) Steam's pre-caching folder out first: see above */
     nv_own_cache_folder();   /* ((Triforce, 11-27) before the driver loads: see above (and before driver_cache_folder makes it) */
 #ifdef __linux__
