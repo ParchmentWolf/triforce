@@ -348,6 +348,10 @@ enum { HOS_OPT_SHORT_GETS = 371 };
 /* ((Triforce) FasterQuest's Big Chests Open Like Small Ones, HOS_OPT_BIG_CHESTS, option: 1 a big chest opens with the small chest's
    scene (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py; its event tables are read as the game starts) */
 enum { HOS_OPT_BIG_CHESTS = 372 };
+/* ((Triforce) FasterQuest's Story Scenes, HOS_OPT_SKIP_STORY, option: 1 the story cutscenes cut, each reward given by its own
+   scene's grant (host/mods.c fasterquest_romfs, scripts/add_anims/story_skip.py; the Temple of Time's and the owls' played flags
+   host/oot_skips.c) */
+enum { HOS_OPT_SKIP_STORY = 373 };
 enum { HOS_OPT_HUD_PLACEMENT = 343, HOS_OPT_HUD_HEALTH, HOS_OPT_HUD_BUTTONS, HOS_OPT_HUD_MINIMAP };
 enum { HOS_HUD_DEFAULT_PLACEMENT = 16 | (16 << 6) | (100 << 12) };
 /* ((Triforce) 380 to 389: Threaded rendering's. HOS_OPT_RENDER_THREAD, option: 1 when the replay runs on a thread of its own

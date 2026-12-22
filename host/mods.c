@@ -445,6 +445,18 @@ static const struct { const char *key; int option[3]; const char *ini[3]; } fast
     {"event/eventflow/defeat_ganon.bfevfl.zs", {HOS_OPT_SKIP_TOWER}, {"skip_tower"}},
     {"banc/insideganoncastle/insideganoncastle_dynamic.bcett.byml.zs", {HOS_OPT_SKIP_TOWER}, {"skip_tower"}},
     {"event/eventflow/npc_skullkid_child_02.bfevfl.zs", {HOS_OPT_FAST_SKULL_KIDS}, {"fast_skull_kids"}},
+    {"event/eventflow/goto_hyrulecastle.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_kokiri_0155.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/get_stoneofwater.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_sy_bancchangearrive.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dooroftime.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/allsage.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_forest.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_fire.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_water.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_shadow.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_spilit.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_shine.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
 };
 /* (the file of ours for a RomFS path's key, whatever its rows: its index, -1 none) */
 static int fasterquest_file(const char *key) {
