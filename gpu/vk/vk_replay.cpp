@@ -11731,7 +11731,11 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_SKIP_TUTORIALS) return opts.skip_tutorials != 0;
         if (id == HOS_OPT_SKIP_FIRST_PICKUP) return opts.skip_first_pickup != 0;
         if (id == HOS_OPT_SKIP_UNLOCK) return opts.skip_unlock != 0;
-        if (id == HOS_OPT_FAST_PICKUPS) return opts.fast_pickups != 0;   // ((Triforce) the Skip opening row, host/oot_opening.c)
+        if (id == HOS_OPT_FAST_PICKUPS) return opts.fast_pickups != 0;
+        if (id == HOS_OPT_SKIP_TOWER) return opts.skip_tower != 0;
+        if (id == HOS_OPT_FAST_SKULL_KIDS) return opts.fast_skull_kids != 0;
+        if (id == HOS_OPT_SHORT_GETS) return opts.short_gets != 0;
+        if (id == HOS_OPT_BIG_CHESTS) return opts.big_chests != 0;   // ((Triforce) the Skip opening row, host/oot_opening.c)
         if (id == HOS_OPT_SKIP_TITLE) return opts.skip_title != 0;   // ((Triforce) the Skip title screen row, host/oot_autoload.c)
         if (id == HOS_OPT_AUTOSAVE) return opts.autosave != 0;   // ((Triforce) the Autosave row, host/oot_autosave.c)
         if (id == HOS_OPT_CHEAT_SPEED) return menu_link_speed();   // ((Triforce) FasterQuest's Movement speed, host/hos_main.c)
