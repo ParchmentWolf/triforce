@@ -7,7 +7,7 @@
 
 namespace rando_rows {
 constexpr char kOotrrVersion[] = "v0.9.1";
-constexpr int kCount = 113;   // (the rows below; HOS_OPT_RANDO_BASE + 0 to kCount - 1)
+constexpr int kCount = 107;   // (the rows below; HOS_OPT_RANDO_BASE + 0 to kCount - 1)
 enum Kind { kChoice, kNumber };
 /// A row's setting: its id, how its value is kept (a choice: its index among `ours`, the setting's values as OOTRR writes them;
 /// a number: itself), its default
@@ -133,9 +133,8 @@ inline const char* tx63(int v) { static const char* const t[] = {"No reward", "A
 inline const char* hn63(int v, int variant) { static const char* const t[] = {"None.", "A Spiritual Stone.", "A Medallion.", "Either one."}; return variant <= 0 && v >= 0 && v < 4 && t[v][0] ? t[v] : nullptr; }
 inline const char* const ours64[] = {"false", "true"};
 inline const char* tx64(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours65[] = {"off", "story", "all"};
-inline const char* tx65(int v) { static const char* const t[] = {"Vanilla", "Opening and credits", "All locks, fewer talks"}; return t[v < 0 ? 0 : v > 2 ? 2 : v]; }
-inline const char* hn65(int v, int variant) { static const char* const t[] = {"Locked cutscenes stay locked.", "Also skip the opening and credits movies.", "Unlock them all, and cut a few long talks."}; return variant <= 0 && v >= 0 && v < 3 && t[v][0] ? t[v] : nullptr; }
+inline const char* const ours65[] = {"false", "true"};
+inline const char* tx65(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours66[] = {"false", "true"};
 inline const char* tx66(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours67[] = {"false", "true"};
@@ -148,10 +147,12 @@ inline const char* const ours70[] = {"false", "true"};
 inline const char* tx70(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours71[] = {"false", "true"};
 inline const char* tx71(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours72[] = {"false", "true"};
-inline const char* tx72(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours73[] = {"false", "true"};
-inline const char* tx73(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
+inline const char* const ours72[] = {"off", "dungeons", "everywhere"};
+inline const char* tx72(int v) { static const char* const t[] = {"Off", "Dungeons", "Dungeons and overworld"}; return t[v < 0 ? 0 : v > 2 ? 2 : v]; }
+inline const char* hn72(int v, int variant) { static const char* const t[] = {"Off.", "Back to the dungeon entrance.", "Also Kokiri Forest as a child, or the Temple of Time as an adult."}; return variant <= 0 && v >= 0 && v < 3 && t[v][0] ? t[v] : nullptr; }
+inline const char* const ours73[] = {"off", "speed", "jump"};
+inline const char* tx73(int v) { static const char* const t[] = {"No effect", "Faster running", "Faster running and longer jumps"}; return t[v < 0 ? 0 : v > 2 ? 2 : v]; }
+inline const char* hn73(int v, int variant) { static const char* const t[] = {"No effect.", "Run 1.5x faster.", "Run faster and jump further."}; return variant <= 0 && v >= 0 && v < 3 && t[v][0] ? t[v] : nullptr; }
 inline const char* const ours74[] = {"false", "true"};
 inline const char* tx74(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours75[] = {"false", "true"};
@@ -160,40 +161,39 @@ inline const char* const ours76[] = {"false", "true"};
 inline const char* tx76(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours77[] = {"false", "true"};
 inline const char* tx77(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours78[] = {"off", "dungeons", "everywhere"};
-inline const char* tx78(int v) { static const char* const t[] = {"Off", "Dungeons", "Dungeons and overworld"}; return t[v < 0 ? 0 : v > 2 ? 2 : v]; }
-inline const char* hn78(int v, int variant) { static const char* const t[] = {"Off.", "Back to the dungeon entrance.", "Also Kokiri Forest as a child, or the Temple of Time as an adult."}; return variant <= 0 && v >= 0 && v < 3 && t[v][0] ? t[v] : nullptr; }
-inline const char* const ours79[] = {"off", "speed", "jump"};
-inline const char* tx79(int v) { static const char* const t[] = {"No effect", "Faster running", "Faster running and longer jumps"}; return t[v < 0 ? 0 : v > 2 ? 2 : v]; }
-inline const char* hn79(int v, int variant) { static const char* const t[] = {"No effect.", "Run 1.5x faster.", "Run faster and jump further."}; return variant <= 0 && v >= 0 && v < 3 && t[v][0] ? t[v] : nullptr; }
-inline const char* const ours80[] = {"false", "true"};
-inline const char* tx80(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours81[] = {"false", "true"};
-inline const char* tx81(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
+inline const char* const ours80[] = {"normal", "double", "quadruple", "one_hit"};
+inline const char* tx80(int v) { static const char* const t[] = {"Normal", "Double", "Quadruple", "One hit kills"}; return t[v < 0 ? 0 : v > 3 ? 3 : v]; }
+inline const char* hn80(int v, int variant) { static const char* const t[] = {"Usual damage.", "Twice the damage.", "Four times the damage.", "Any hit kills. A bottled fairy still saves you."}; return variant <= 0 && v >= 0 && v < 4 && t[v][0] ? t[v] : nullptr; }
 inline const char* const ours82[] = {"false", "true"};
 inline const char* tx82(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours83[] = {"false", "true"};
 inline const char* tx83(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours86[] = {"normal", "double", "quadruple", "one_hit"};
-inline const char* tx86(int v) { static const char* const t[] = {"Normal", "Double", "Quadruple", "One hit kills"}; return t[v < 0 ? 0 : v > 3 ? 3 : v]; }
-inline const char* hn86(int v, int variant) { static const char* const t[] = {"Usual damage.", "Twice the damage.", "Four times the damage.", "Any hit kills. A bottled fairy still saves you."}; return variant <= 0 && v >= 0 && v < 4 && t[v][0] ? t[v] : nullptr; }
+inline const char* const ours85[] = {"false", "true"};
+inline const char* tx85(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
+inline const char* const ours86[] = {"off", "mild", "wild"};
+inline const char* tx86(int v) { static const char* const t[] = {"Off", "Mild", "Wild"}; return t[v < 0 ? 0 : v > 2 ? 2 : v]; }
+inline const char* hn86(int v, int variant) { static const char* const t[] = {"Usual size.", "0.75x to 1.5x.", "0.5x to 2.5x."}; return variant <= 0 && v >= 0 && v < 3 && t[v][0] ? t[v] : nullptr; }
+inline const char* const ours87[] = {"false", "true"};
+inline const char* tx87(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours88[] = {"false", "true"};
 inline const char* tx88(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours89[] = {"false", "true"};
 inline const char* tx89(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
+inline const char* const ours90[] = {"false", "true"};
+inline const char* tx90(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours91[] = {"false", "true"};
 inline const char* tx91(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours92[] = {"off", "mild", "wild"};
-inline const char* tx92(int v) { static const char* const t[] = {"Off", "Mild", "Wild"}; return t[v < 0 ? 0 : v > 2 ? 2 : v]; }
-inline const char* hn92(int v, int variant) { static const char* const t[] = {"Usual size.", "0.75x to 1.5x.", "0.5x to 2.5x."}; return variant <= 0 && v >= 0 && v < 3 && t[v][0] ? t[v] : nullptr; }
+inline const char* const ours92[] = {"false", "true"};
+inline const char* tx92(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours93[] = {"false", "true"};
 inline const char* tx93(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours94[] = {"false", "true"};
 inline const char* tx94(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours95[] = {"false", "true"};
 inline const char* tx95(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours96[] = {"false", "true"};
-inline const char* tx96(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
+inline const char* const ours96[] = {"off", "three_quarters", "half"};
+inline const char* tx96(int v) { static const char* const t[] = {"Off", "75%", "50%"}; return t[v < 0 ? 0 : v > 2 ? 2 : v]; }
+inline const char* hn96(int v, int variant) { static const char* const t[] = {"Usual time.", "Three quarters of the time.", "Half the time."}; return variant <= 0 && v >= 0 && v < 3 && t[v][0] ? t[v] : nullptr; }
 inline const char* const ours97[] = {"false", "true"};
 inline const char* tx97(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours98[] = {"false", "true"};
@@ -204,9 +204,8 @@ inline const char* const ours100[] = {"false", "true"};
 inline const char* tx100(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours101[] = {"false", "true"};
 inline const char* tx101(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours102[] = {"off", "three_quarters", "half"};
-inline const char* tx102(int v) { static const char* const t[] = {"Off", "75%", "50%"}; return t[v < 0 ? 0 : v > 2 ? 2 : v]; }
-inline const char* hn102(int v, int variant) { static const char* const t[] = {"Usual time.", "Three quarters of the time.", "Half the time."}; return variant <= 0 && v >= 0 && v < 3 && t[v][0] ? t[v] : nullptr; }
+inline const char* const ours102[] = {"false", "true"};
+inline const char* tx102(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours103[] = {"false", "true"};
 inline const char* tx103(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours104[] = {"false", "true"};
@@ -215,20 +214,8 @@ inline const char* const ours105[] = {"false", "true"};
 inline const char* tx105(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* const ours106[] = {"false", "true"};
 inline const char* tx106(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours107[] = {"false", "true"};
-inline const char* tx107(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours108[] = {"false", "true"};
-inline const char* tx108(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours109[] = {"false", "true"};
-inline const char* tx109(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours110[] = {"false", "true"};
-inline const char* tx110(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours111[] = {"false", "true"};
-inline const char* tx111(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
-inline const char* const ours112[] = {"false", "true"};
-inline const char* tx112(int v) { static const char* const t[] = {"Off", "On"}; return t[v < 0 ? 0 : v > 1 ? 1 : v]; }
 inline const char* tx_number(int v) { static thread_local char b[16]; snprintf(b, sizeof b, "%d", v); return b; }
-inline int values[kCount > 0 ? kCount : 1] = {0, 0, 1, 0, 0, 0, 1, 9, 6, 1, 0, 1, 0, 2, 1, 0, 0, 0, 0, 0, 9, 6, 1, 6, 0, 2, 1, 2, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 6, 0, 1, 0, 0, 10, 0, 0, 10, 0, 10, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 100, 100, 0, 100, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+inline int values[kCount > 0 ? kCount : 1] = {0, 0, 1, 0, 0, 0, 1, 9, 6, 1, 0, 1, 0, 2, 1, 0, 0, 0, 0, 0, 9, 6, 1, 6, 0, 2, 1, 2, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 6, 0, 1, 0, 0, 10, 0, 0, 10, 0, 10, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 100, 100, 0, 100, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 inline const Setting kSettings[kCount > 0 ? kCount : 1] = {
     {"full_wallets", kChoice, 2, ours0, 0, 'b'},
     {"plant_beans", kChoice, 2, ours1, 0, 'b'},
@@ -294,56 +281,53 @@ inline const Setting kSettings[kCount > 0 ? kCount : 1] = {
     {"shuffle_beehives", kChoice, 2, ours61, 0, 'b'},
     {"starting_hearts", kNumber, 0, nullptr, 3, 'n'},
     {"start_reward", kChoice, 4, ours63, 0, 's'},
-    {"skip_intro", kChoice, 2, ours64, 1, 'b'},
-    {"skip_cutscenes", kChoice, 3, ours65, 0, 's'},
-    {"faster_chests", kChoice, 2, ours66, 0, 'b'},
-    {"skip_first_pickup_text", kChoice, 2, ours67, 0, 'b'},
-    {"skip_area_intros", kChoice, 2, ours68, 0, 'b'},
-    {"skip_mask_quest", kChoice, 2, ours69, 0, 'b'},
-    {"anju_one_cucco", kChoice, 2, ours70, 0, 'b'},
-    {"skulls_by_day", kChoice, 2, ours71, 0, 'b'},
-    {"free_scarecrow", kChoice, 2, ours72, 0, 'b'},
-    {"deku_bridge_safe", kChoice, 2, ours73, 0, 'b'},
-    {"skip_tower_escape", kChoice, 2, ours74, 0, 'b'},
-    {"owl_warps", kChoice, 2, ours75, 0, 'b'},
-    {"faster_blocks", kChoice, 2, ours76, 0, 'b'},
-    {"early_beds", kChoice, 2, ours77, 0, 'b'},
-    {"navi_return", kChoice, 3, ours78, 2, 's'},
-    {"bunny_hood", kChoice, 3, ours79, 0, 's'},
-    {"disable_low_health_warnings", kChoice, 2, ours80, 0, 'b'},
-    {"gossip_hints", kChoice, 2, ours81, 0, 'b'},
-    {"chests_match_contents", kChoice, 2, ours82, 0, 'b'},
-    {"scrub_hint_text", kChoice, 2, ours83, 0, 'b'},
+    {"skip_mask_quest", kChoice, 2, ours64, 0, 'b'},
+    {"anju_one_cucco", kChoice, 2, ours65, 0, 'b'},
+    {"skulls_by_day", kChoice, 2, ours66, 0, 'b'},
+    {"free_scarecrow", kChoice, 2, ours67, 0, 'b'},
+    {"deku_bridge_safe", kChoice, 2, ours68, 0, 'b'},
+    {"owl_warps", kChoice, 2, ours69, 0, 'b'},
+    {"faster_blocks", kChoice, 2, ours70, 0, 'b'},
+    {"early_beds", kChoice, 2, ours71, 0, 'b'},
+    {"navi_return", kChoice, 3, ours72, 2, 's'},
+    {"bunny_hood", kChoice, 3, ours73, 0, 's'},
+    {"disable_low_health_warnings", kChoice, 2, ours74, 0, 'b'},
+    {"gossip_hints", kChoice, 2, ours75, 0, 'b'},
+    {"chests_match_contents", kChoice, 2, ours76, 0, 'b'},
+    {"scrub_hint_text", kChoice, 2, ours77, 0, 'b'},
     {"enemy_health", kNumber, 0, nullptr, 100, 'n'},
     {"enemy_damage", kNumber, 0, nullptr, 100, 'n'},
-    {"damage_taken", kChoice, 4, ours86, 0, 's'},
+    {"damage_taken", kChoice, 4, ours80, 0, 's'},
     {"enemy_speed", kNumber, 0, nullptr, 100, 'n'},
-    {"enemy_regen", kChoice, 2, ours88, 0, 'b'},
-    {"enemy_backup", kChoice, 2, ours89, 0, 'b'},
+    {"enemy_regen", kChoice, 2, ours82, 0, 'b'},
+    {"enemy_backup", kChoice, 2, ours83, 0, 'b'},
     {"more_enemies", kNumber, 0, nullptr, 100, 'n'},
-    {"enemy_randomizer", kChoice, 2, ours91, 0, 'b'},
-    {"enemy_sizes", kChoice, 3, ours92, 0, 's'},
-    {"enemy_sizes_health", kChoice, 2, ours93, 0, 'b'},
-    {"enemies_respawn_sooner", kChoice, 2, ours94, 0, 'b'},
-    {"enemy_gates", kChoice, 2, ours95, 0, 'b'},
-    {"volvagia_roams", kChoice, 2, ours96, 0, 'b'},
-    {"no_z_targeting", kChoice, 2, ours97, 0, 'b'},
-    {"lose_heart_on_death", kChoice, 2, ours98, 0, 'b'},
-    {"random_fuses", kChoice, 2, ours99, 0, 'b'},
-    {"cucco_revenge", kChoice, 2, ours100, 0, 'b'},
-    {"fireball_storms", kChoice, 2, ours101, 0, 'b'},
-    {"shorter_timers", kChoice, 3, ours102, 0, 's'},
-    {"no_heart_drops", kChoice, 2, ours103, 0, 'b'},
-    {"no_ammo_drops", kChoice, 2, ours104, 0, 'b'},
-    {"no_gossip_fairies", kChoice, 2, ours105, 0, 'b'},
-    {"no_bottles_in_combat", kChoice, 2, ours106, 0, 'b'},
-    {"no_dupe_items", kChoice, 2, ours107, 0, 'b'},
-    {"fairy_helps_enemies", kChoice, 2, ours108, 0, 'b'},
-    {"boss_minibosses", kChoice, 2, ours109, 0, 'b'},
-    {"boss_minions", kChoice, 2, ours110, 0, 'b'},
-    {"unbreakable_bowling_grass", kChoice, 2, ours111, 0, 'b'},
-    {"harder_talon_cuccos", kChoice, 2, ours112, 0, 'b'},
+    {"enemy_randomizer", kChoice, 2, ours85, 0, 'b'},
+    {"enemy_sizes", kChoice, 3, ours86, 0, 's'},
+    {"enemy_sizes_health", kChoice, 2, ours87, 0, 'b'},
+    {"enemies_respawn_sooner", kChoice, 2, ours88, 0, 'b'},
+    {"enemy_gates", kChoice, 2, ours89, 0, 'b'},
+    {"volvagia_roams", kChoice, 2, ours90, 0, 'b'},
+    {"no_z_targeting", kChoice, 2, ours91, 0, 'b'},
+    {"lose_heart_on_death", kChoice, 2, ours92, 0, 'b'},
+    {"random_fuses", kChoice, 2, ours93, 0, 'b'},
+    {"cucco_revenge", kChoice, 2, ours94, 0, 'b'},
+    {"fireball_storms", kChoice, 2, ours95, 0, 'b'},
+    {"shorter_timers", kChoice, 3, ours96, 0, 's'},
+    {"no_heart_drops", kChoice, 2, ours97, 0, 'b'},
+    {"no_ammo_drops", kChoice, 2, ours98, 0, 'b'},
+    {"no_gossip_fairies", kChoice, 2, ours99, 0, 'b'},
+    {"no_bottles_in_combat", kChoice, 2, ours100, 0, 'b'},
+    {"no_dupe_items", kChoice, 2, ours101, 0, 'b'},
+    {"fairy_helps_enemies", kChoice, 2, ours102, 0, 'b'},
+    {"boss_minibosses", kChoice, 2, ours103, 0, 'b'},
+    {"boss_minions", kChoice, 2, ours104, 0, 'b'},
+    {"unbreakable_bowling_grass", kChoice, 2, ours105, 0, 'b'},
+    {"harder_talon_cuccos", kChoice, 2, ours106, 0, 'b'},
 };
+/// ((Triforce) OOTRR's skips the game has rows of its own for (FasterQuest's): each seed's settings say them off, OOTRR's text
+inline const char* const kGameOwn[][2] = {{"skip_intro", "false"}, {"skip_cutscenes", "\"off\""}, {"faster_chests", "false"}, {"skip_first_pickup_text", "false"}, {"skip_area_intros", "false"}, {"skip_tower_escape", "false"}};
+constexpr int kGameOwnCount = 6;
 }   // namespace rando_rows
 
 // (the rows themselves, vk_menu.cpp's rows[]: its MENU_HEADING, tx_onoff, TAB_RANDO)
@@ -423,67 +407,60 @@ inline const Setting kSettings[kCount > 0 ? kCount : 1] = {
     MENU_HEADING(TAB_RANDO, "Starting inventory: Start"), \
     {TAB_RANDO, "Starting hearts", &rando_rows::values[62], 1, 20, 1, rando_rows::tx_number, "How many hearts you start with.", nullptr, false, true, -1, false, "rr_starting_hearts"}, \
     {TAB_RANDO, "Start with a reward", &rando_rows::values[63], 0, 3, 1, rando_rows::tx63, "Start with one random Spiritual Stone or Medallion. Its usual copy still exists.", rando_rows::hn63, false, true, -1, false, "rr_start_reward"}, \
-    MENU_HEADING(TAB_RANDO, "Time savers: Cutscenes"), \
-    {TAB_RANDO, "Skip the opening cutscenes", &rando_rows::values[64], 0, 1, 1, tx_onoff, "Skip the opening movie and the wake-up scene.", nullptr, false, true, -1, false, "rr_skip_intro"}, \
-    {TAB_RANDO, "Skippable cutscenes", &rando_rows::values[65], 0, 2, 1, rando_rows::tx65, "Lets you skip cutscenes that are normally locked.", rando_rows::hn65, false, true, -1, false, "rr_skip_cutscenes"}, \
-    {TAB_RANDO, "Faster item pickups", &rando_rows::values[66], 0, 1, 1, tx_onoff, "Shorter chest and item-get scenes. Big chests open like small ones.", nullptr, false, true, -1, false, "rr_faster_chests"}, \
-    {TAB_RANDO, "Skip first pickup text", &rando_rows::values[67], 0, 1, 1, tx_onoff, "No \"You got X!\" box the first time you pick up rupees, hearts, ammo and the like.", nullptr, false, true, -1, false, "rr_skip_first_pickup_text"}, \
-    {TAB_RANDO, "Skip area intros", &rando_rows::values[68], 0, 1, 1, tx_onoff, "Skip the scene that shows off an area the first time you enter it.", nullptr, false, true, -1, false, "rr_skip_area_intros"}, \
     MENU_HEADING(TAB_RANDO, "Time savers: Side quests"), \
-    {TAB_RANDO, "Skip the mask trading quest", &rando_rows::values[69], 0, 1, 1, tx_onoff, "Every mask can be borrowed as soon as the Happy Mask Shop opens. Untested in game.", nullptr, false, true, -1, false, "rr_skip_mask_quest"}, \
-    {TAB_RANDO, "Anju needs one cucco", &rando_rows::values[70], 0, 1, 1, tx_onoff, "Anju only needs one cucco in the pen.", nullptr, false, true, -1, false, "rr_anju_one_cucco"}, \
-    {TAB_RANDO, "Skulltulas by day", &rando_rows::values[71], 0, 1, 1, tx_onoff, "Night-only Gold Skulltulas are out at any time.", nullptr, false, true, -1, false, "rr_skulls_by_day"}, \
-    {TAB_RANDO, "Free Scarecrow's Song", &rando_rows::values[72], 0, 1, 1, tx_onoff, "Start with Scarecrow's Song. Take out the Ocarina at a scarecrow spot and Pierre appears.", nullptr, false, true, -1, false, "rr_free_scarecrow"}, \
+    {TAB_RANDO, "Skip the mask trading quest", &rando_rows::values[64], 0, 1, 1, tx_onoff, "Every mask can be borrowed as soon as the Happy Mask Shop opens. Untested in game.", nullptr, false, true, -1, false, "rr_skip_mask_quest"}, \
+    {TAB_RANDO, "Anju needs one cucco", &rando_rows::values[65], 0, 1, 1, tx_onoff, "Anju only needs one cucco in the pen.", nullptr, false, true, -1, false, "rr_anju_one_cucco"}, \
+    {TAB_RANDO, "Skulltulas by day", &rando_rows::values[66], 0, 1, 1, tx_onoff, "Night-only Gold Skulltulas are out at any time.", nullptr, false, true, -1, false, "rr_skulls_by_day"}, \
+    {TAB_RANDO, "Free Scarecrow's Song", &rando_rows::values[67], 0, 1, 1, tx_onoff, "Start with Scarecrow's Song. Take out the Ocarina at a scarecrow spot and Pierre appears.", nullptr, false, true, -1, false, "rr_free_scarecrow"}, \
     MENU_HEADING(TAB_RANDO, "Time savers: Dungeons"), \
-    {TAB_RANDO, "Deku Tree bridge never breaks", &rando_rows::values[73], 0, 1, 1, tx_onoff, "The Deku Tree's wooden bridge never breaks. Untested in game.", nullptr, false, true, -1, false, "rr_deku_bridge_safe"}, \
-    {TAB_RANDO, "Skip the tower escape", &rando_rows::values[74], 0, 1, 1, tx_onoff, "Skip the escape down Ganon's Tower and go straight to the Ganon fight. The Longshot isn't needed to finish.", nullptr, false, true, -1, false, "rr_skip_tower_escape"}, \
+    {TAB_RANDO, "Deku Tree bridge never breaks", &rando_rows::values[68], 0, 1, 1, tx_onoff, "The Deku Tree's wooden bridge never breaks. Untested in game.", nullptr, false, true, -1, false, "rr_deku_bridge_safe"}, \
     MENU_HEADING(TAB_RANDO, "Time savers: Travel"), \
-    {TAB_RANDO, "More owl rides", &rando_rows::values[75], 0, 1, 1, tx_onoff, "The Death Mountain and Lake Hylia owls fly you every time, and a new Kakariko owl flies you to Kokiri Forest. Child only.", nullptr, false, true, -1, false, "rr_owl_warps"}, \
+    {TAB_RANDO, "More owl rides", &rando_rows::values[69], 0, 1, 1, tx_onoff, "The Death Mountain and Lake Hylia owls fly you every time, and a new Kakariko owl flies you to Kokiri Forest. Child only.", nullptr, false, true, -1, false, "rr_owl_warps"}, \
     MENU_HEADING(TAB_RANDO, "Time savers: Puzzles"), \
-    {TAB_RANDO, "Faster sliding blocks", &rando_rows::values[76], 0, 1, 1, tx_onoff, "Blocks slide twice as fast.", nullptr, false, true, -1, false, "rr_faster_blocks"}, \
+    {TAB_RANDO, "Faster sliding blocks", &rando_rows::values[70], 0, 1, 1, tx_onoff, "Blocks slide twice as fast.", nullptr, false, true, -1, false, "rr_faster_blocks"}, \
     MENU_HEADING(TAB_RANDO, "Tweaks: Time of day"), \
-    {TAB_RANDO, "Beds before Zelda", &rando_rows::values[77], 0, 1, 1, tx_onoff, "Beds let you sleep until morning or night before you meet Zelda.", nullptr, false, true, -1, false, "rr_early_beds"}, \
+    {TAB_RANDO, "Beds before Zelda", &rando_rows::values[71], 0, 1, 1, tx_onoff, "Beds let you sleep until morning or night before you meet Zelda.", nullptr, false, true, -1, false, "rr_early_beds"}, \
     MENU_HEADING(TAB_RANDO, "Tweaks: Link and Navi"), \
-    {TAB_RANDO, "Return with Navi", &rando_rows::values[78], 0, 2, 1, rando_rows::tx78, "Call Navi with the D-pad to warp back to the dungeon entrance, Kokiri Forest as a child or the Temple of Time as an adult. Untested in game.", rando_rows::hn78, false, true, -1, false, "rr_navi_return"}, \
-    {TAB_RANDO, "Bunny Hood effect", &rando_rows::values[79], 0, 2, 1, rando_rows::tx79, "The Bunny Hood makes Link faster, like in Majora's Mask.", rando_rows::hn79, false, true, -1, false, "rr_bunny_hood"}, \
-    {TAB_RANDO, "Disable low-health warnings", &rando_rows::values[80], 0, 1, 1, tx_onoff, "Turn off the low-health beep, the flashing hearts and Link's tired look.", nullptr, false, true, -1, false, "rr_disable_low_health_warnings"}, \
+    {TAB_RANDO, "Return with Navi", &rando_rows::values[72], 0, 2, 1, rando_rows::tx72, "Call Navi with the D-pad to warp back to the dungeon entrance, Kokiri Forest as a child or the Temple of Time as an adult. Untested in game.", rando_rows::hn72, false, true, -1, false, "rr_navi_return"}, \
+    {TAB_RANDO, "Bunny Hood effect", &rando_rows::values[73], 0, 2, 1, rando_rows::tx73, "The Bunny Hood makes Link faster, like in Majora's Mask.", rando_rows::hn73, false, true, -1, false, "rr_bunny_hood"}, \
+    {TAB_RANDO, "Disable low-health warnings", &rando_rows::values[74], 0, 1, 1, tx_onoff, "Turn off the low-health beep, the flashing hearts and Link's tired look.", nullptr, false, true, -1, false, "rr_disable_low_health_warnings"}, \
     MENU_HEADING(TAB_RANDO, "Hints"), \
-    {TAB_RANDO, "Gossip stone hints", &rando_rows::values[81], 0, 1, 1, tx_onoff, "Gossip stones tell you where important items are. No Mask of Truth needed.", nullptr, false, true, -1, false, "rr_gossip_hints"}, \
-    {TAB_RANDO, "Chest size matches contents", &rando_rows::values[82], 0, 1, 1, tx_onoff, "Big chests hold important items, small chests hold the rest. Untested in game.", nullptr, false, true, -1, false, "rr_chests_match_contents"}, \
-    {TAB_RANDO, "Scrub Hint Text", &rando_rows::values[83], 0, 1, 1, tx_onoff, "Shuffled scrubs say what they really sell, not Mystery Item.", nullptr, false, true, -1, false, "rr_scrub_hint_text"}, \
+    {TAB_RANDO, "Gossip stone hints", &rando_rows::values[75], 0, 1, 1, tx_onoff, "Gossip stones tell you where important items are. No Mask of Truth needed.", nullptr, false, true, -1, false, "rr_gossip_hints"}, \
+    {TAB_RANDO, "Chest size matches contents", &rando_rows::values[76], 0, 1, 1, tx_onoff, "Big chests hold important items, small chests hold the rest. Untested in game.", nullptr, false, true, -1, false, "rr_chests_match_contents"}, \
+    {TAB_RANDO, "Scrub Hint Text", &rando_rows::values[77], 0, 1, 1, tx_onoff, "Shuffled scrubs say what they really sell, not Mystery Item.", nullptr, false, true, -1, false, "rr_scrub_hint_text"}, \
     MENU_HEADING(TAB_RANDO, "Difficulty: Enemies"), \
-    {TAB_RANDO, "Enemy health", &rando_rows::values[84], 50, 500, 1, rando_rows::tx_number, "Enemy and boss health, from 0.5x to 5x.", nullptr, false, true, -1, false, "rr_enemy_health"}, \
-    {TAB_RANDO, "Enemy damage", &rando_rows::values[85], 50, 500, 1, rando_rows::tx_number, "How hard enemies hit, from 0.5x to 5x.", nullptr, false, true, -1, false, "rr_enemy_damage"}, \
-    {TAB_RANDO, "Damage Link takes", &rando_rows::values[86], 0, 3, 1, rando_rows::tx86, "How much damage Link takes. Stacks with Enemy damage.", rando_rows::hn86, false, true, -1, false, "rr_damage_taken"}, \
-    {TAB_RANDO, "Enemy speed", &rando_rows::values[87], 75, 200, 1, rando_rows::tx_number, "How fast enemies move, from 0.75x to 2x. Most enemies ignore it so far.", nullptr, false, true, -1, false, "rr_enemy_speed"}, \
-    {TAB_RANDO, "Enemies regen health", &rando_rows::values[88], 0, 1, 1, tx_onoff, "Enemies heal if you stop hitting them.", nullptr, false, true, -1, false, "rr_enemy_regen"}, \
-    {TAB_RANDO, "Enemies call for backup", &rando_rows::values[89], 0, 1, 1, tx_onoff, "An enemy you fight too long calls in one weaker helper.", nullptr, false, true, -1, false, "rr_enemy_backup"}, \
-    {TAB_RANDO, "More enemies", &rando_rows::values[90], 100, 1000, 1, rando_rows::tx_number, "More enemies in each area, up to 10x, with new kinds from 5x. Towns and boss rooms are left alone.", nullptr, false, true, -1, false, "rr_more_enemies"}, \
-    {TAB_RANDO, "Enemy randomizer", &rando_rows::values[91], 0, 1, 1, tx_onoff, "Enemies are swapped for other kinds.", nullptr, false, true, -1, false, "rr_enemy_randomizer"}, \
-    {TAB_RANDO, "Random enemy sizes (not working yet)", &rando_rows::values[92], 0, 2, 1, rando_rows::tx92, "Enemies get random sizes. Not working yet.", rando_rows::hn92, false, true, -1, false, "rr_enemy_sizes"}, \
-    {TAB_RANDO, "Health follows size (not working yet)", &rando_rows::values[93], 0, 1, 1, tx_onoff, "Bigger enemies get more health. Not working yet.", nullptr, false, true, -1, false, "rr_enemy_sizes_health"}, \
-    {TAB_RANDO, "Enemies respawn sooner", &rando_rows::values[94], 0, 1, 1, tx_onoff, "Beaten enemies come back when you leave a room and return. Untested in game.", nullptr, false, true, -1, false, "rr_enemies_respawn_sooner"}, \
-    {TAB_RANDO, "Enemies block the way", &rando_rows::values[95], 0, 1, 1, tx_onoff, "Barriers block ten narrow paths until you beat their guards. Off with shuffled entrances.", nullptr, false, true, -1, false, "rr_enemy_gates"}, \
-    {TAB_RANDO, "Volvagia roams Hyrule Field (Functional WIP)", &rando_rows::values[96], 0, 1, 1, tx_onoff, "As an adult, Volvagia flies around Hyrule Field and breathes fire at you. Work in progress. Untested in game.", nullptr, false, true, -1, false, "rr_volvagia_roams"}, \
+    {TAB_RANDO, "Enemy health", &rando_rows::values[78], 50, 500, 1, rando_rows::tx_number, "Enemy and boss health, from 0.5x to 5x.", nullptr, false, true, -1, false, "rr_enemy_health"}, \
+    {TAB_RANDO, "Enemy damage", &rando_rows::values[79], 50, 500, 1, rando_rows::tx_number, "How hard enemies hit, from 0.5x to 5x.", nullptr, false, true, -1, false, "rr_enemy_damage"}, \
+    {TAB_RANDO, "Damage Link takes", &rando_rows::values[80], 0, 3, 1, rando_rows::tx80, "How much damage Link takes. Stacks with Enemy damage.", rando_rows::hn80, false, true, -1, false, "rr_damage_taken"}, \
+    {TAB_RANDO, "Enemy speed", &rando_rows::values[81], 75, 200, 1, rando_rows::tx_number, "How fast enemies move, from 0.75x to 2x. Most enemies ignore it so far.", nullptr, false, true, -1, false, "rr_enemy_speed"}, \
+    {TAB_RANDO, "Enemies regen health", &rando_rows::values[82], 0, 1, 1, tx_onoff, "Enemies heal if you stop hitting them.", nullptr, false, true, -1, false, "rr_enemy_regen"}, \
+    {TAB_RANDO, "Enemies call for backup", &rando_rows::values[83], 0, 1, 1, tx_onoff, "An enemy you fight too long calls in one weaker helper.", nullptr, false, true, -1, false, "rr_enemy_backup"}, \
+    {TAB_RANDO, "More enemies", &rando_rows::values[84], 100, 1000, 1, rando_rows::tx_number, "More enemies in each area, up to 10x, with new kinds from 5x. Towns and boss rooms are left alone.", nullptr, false, true, -1, false, "rr_more_enemies"}, \
+    {TAB_RANDO, "Enemy randomizer", &rando_rows::values[85], 0, 1, 1, tx_onoff, "Enemies are swapped for other kinds.", nullptr, false, true, -1, false, "rr_enemy_randomizer"}, \
+    {TAB_RANDO, "Random enemy sizes (not working yet)", &rando_rows::values[86], 0, 2, 1, rando_rows::tx86, "Enemies get random sizes. Not working yet.", rando_rows::hn86, false, true, -1, false, "rr_enemy_sizes"}, \
+    {TAB_RANDO, "Health follows size (not working yet)", &rando_rows::values[87], 0, 1, 1, tx_onoff, "Bigger enemies get more health. Not working yet.", nullptr, false, true, -1, false, "rr_enemy_sizes_health"}, \
+    {TAB_RANDO, "Enemies respawn sooner", &rando_rows::values[88], 0, 1, 1, tx_onoff, "Beaten enemies come back when you leave a room and return. Untested in game.", nullptr, false, true, -1, false, "rr_enemies_respawn_sooner"}, \
+    {TAB_RANDO, "Enemies block the way", &rando_rows::values[89], 0, 1, 1, tx_onoff, "Barriers block ten narrow paths until you beat their guards. Off with shuffled entrances.", nullptr, false, true, -1, false, "rr_enemy_gates"}, \
+    {TAB_RANDO, "Volvagia roams Hyrule Field (Functional WIP)", &rando_rows::values[90], 0, 1, 1, tx_onoff, "As an adult, Volvagia flies around Hyrule Field and breathes fire at you. Work in progress. Untested in game.", nullptr, false, true, -1, false, "rr_volvagia_roams"}, \
     MENU_HEADING(TAB_RANDO, "Difficulty: Player"), \
-    {TAB_RANDO, "No Z-targeting", &rando_rows::values[97], 0, 1, 1, tx_onoff, "You can't lock on to enemies.", nullptr, false, true, -1, false, "rr_no_z_targeting"}, \
-    {TAB_RANDO, "Lose heart on death", &rando_rows::values[98], 0, 1, 1, tx_onoff, "Each game over costs a heart container, down to three.", nullptr, false, true, -1, false, "rr_lose_heart_on_death"}, \
-    {TAB_RANDO, "Random fuses", &rando_rows::values[99], 0, 1, 1, tx_onoff, "Bombs, Bombchus and lit Deku Sticks get random fuse times.", nullptr, false, true, -1, false, "rr_random_fuses"}, \
+    {TAB_RANDO, "No Z-targeting", &rando_rows::values[91], 0, 1, 1, tx_onoff, "You can't lock on to enemies.", nullptr, false, true, -1, false, "rr_no_z_targeting"}, \
+    {TAB_RANDO, "Lose heart on death", &rando_rows::values[92], 0, 1, 1, tx_onoff, "Each game over costs a heart container, down to three.", nullptr, false, true, -1, false, "rr_lose_heart_on_death"}, \
+    {TAB_RANDO, "Random fuses", &rando_rows::values[93], 0, 1, 1, tx_onoff, "Bombs, Bombchus and lit Deku Sticks get random fuse times.", nullptr, false, true, -1, false, "rr_random_fuses"}, \
     MENU_HEADING(TAB_RANDO, "Difficulty: Environment"), \
-    {TAB_RANDO, "Short-Tempered Cuccos", &rando_rows::values[100], 0, 1, 1, tx_onoff, "Hit a Cucco once and the whole flock attacks.", nullptr, false, true, -1, false, "rr_cucco_revenge"}, \
-    {TAB_RANDO, "Fireball storms", &rando_rows::values[101], 0, 1, 1, tx_onoff, "Fireballs rain down in parts of Hyrule Field, the desert, Death Mountain Trail and the castle garden.", nullptr, false, true, -1, false, "rr_fireball_storms"}, \
-    {TAB_RANDO, "Shorter timers", &rando_rows::values[102], 0, 2, 1, rando_rows::tx102, "Timed switches and torches give you less time. Eye switches are untested.", rando_rows::hn102, false, true, -1, false, "rr_shorter_timers"}, \
+    {TAB_RANDO, "Short-Tempered Cuccos", &rando_rows::values[94], 0, 1, 1, tx_onoff, "Hit a Cucco once and the whole flock attacks.", nullptr, false, true, -1, false, "rr_cucco_revenge"}, \
+    {TAB_RANDO, "Fireball storms", &rando_rows::values[95], 0, 1, 1, tx_onoff, "Fireballs rain down in parts of Hyrule Field, the desert, Death Mountain Trail and the castle garden.", nullptr, false, true, -1, false, "rr_fireball_storms"}, \
+    {TAB_RANDO, "Shorter timers", &rando_rows::values[96], 0, 2, 1, rando_rows::tx96, "Timed switches and torches give you less time. Eye switches are untested.", rando_rows::hn96, false, true, -1, false, "rr_shorter_timers"}, \
     MENU_HEADING(TAB_RANDO, "Difficulty: Drops and healing"), \
-    {TAB_RANDO, "No heart drops", &rando_rows::values[103], 0, 1, 1, tx_onoff, "Enemies, pots and grass never drop hearts.", nullptr, false, true, -1, false, "rr_no_heart_drops"}, \
-    {TAB_RANDO, "Limited ammo", &rando_rows::values[104], 0, 1, 1, tx_onoff, "Enemies, pots and grass never drop ammo, except in some boss fights. Untested in game.", nullptr, false, true, -1, false, "rr_no_ammo_drops"}, \
-    {TAB_RANDO, "No gossip fairies", &rando_rows::values[105], 0, 1, 1, tx_onoff, "Gossip stones don't give fairies.", nullptr, false, true, -1, false, "rr_no_gossip_fairies"}, \
-    {TAB_RANDO, "No bottles during combat", &rando_rows::values[106], 0, 1, 1, tx_onoff, "No bottles during battles or boss fights. A bottled fairy still revives you.", nullptr, false, true, -1, false, "rr_no_bottles_in_combat"}, \
-    {TAB_RANDO, "No dupe items", &rando_rows::values[107], 0, 1, 1, tx_onoff, "Two bottles can't hold the same thing.", nullptr, false, true, -1, false, "rr_no_dupe_items"}, \
-    {TAB_RANDO, "Fairies help enemies too", &rando_rows::values[108], 0, 1, 1, tx_onoff, "Using a fairy heals every awake enemy and boss too.", nullptr, false, true, -1, false, "rr_fairy_helps_enemies"}, \
+    {TAB_RANDO, "No heart drops", &rando_rows::values[97], 0, 1, 1, tx_onoff, "Enemies, pots and grass never drop hearts.", nullptr, false, true, -1, false, "rr_no_heart_drops"}, \
+    {TAB_RANDO, "Limited ammo", &rando_rows::values[98], 0, 1, 1, tx_onoff, "Enemies, pots and grass never drop ammo, except in some boss fights. Untested in game.", nullptr, false, true, -1, false, "rr_no_ammo_drops"}, \
+    {TAB_RANDO, "No gossip fairies", &rando_rows::values[99], 0, 1, 1, tx_onoff, "Gossip stones don't give fairies.", nullptr, false, true, -1, false, "rr_no_gossip_fairies"}, \
+    {TAB_RANDO, "No bottles during combat", &rando_rows::values[100], 0, 1, 1, tx_onoff, "No bottles during battles or boss fights. A bottled fairy still revives you.", nullptr, false, true, -1, false, "rr_no_bottles_in_combat"}, \
+    {TAB_RANDO, "No dupe items", &rando_rows::values[101], 0, 1, 1, tx_onoff, "Two bottles can't hold the same thing.", nullptr, false, true, -1, false, "rr_no_dupe_items"}, \
+    {TAB_RANDO, "Fairies help enemies too", &rando_rows::values[102], 0, 1, 1, tx_onoff, "Using a fairy heals every awake enemy and boss too.", nullptr, false, true, -1, false, "rr_fairy_helps_enemies"}, \
     MENU_HEADING(TAB_RANDO, "Difficulty: Boss fights"), \
-    {TAB_RANDO, "Bosses spawn minibosses", &rando_rows::values[109], 0, 1, 1, tx_onoff, "A Stalfos or Dinolfos joins some boss fights. Only tested with Gohma and Phantom Ganon.", nullptr, false, true, -1, false, "rr_boss_minibosses"}, \
-    {TAB_RANDO, "Bosses spawn minions", &rando_rows::values[110], 0, 1, 1, tx_onoff, "Bosses bring Keese, Biri or Baby Dodongos. Only tested with Gohma and Phantom Ganon.", nullptr, false, true, -1, false, "rr_boss_minions"}, \
+    {TAB_RANDO, "Bosses spawn minibosses", &rando_rows::values[103], 0, 1, 1, tx_onoff, "A Stalfos or Dinolfos joins some boss fights. Only tested with Gohma and Phantom Ganon.", nullptr, false, true, -1, false, "rr_boss_minibosses"}, \
+    {TAB_RANDO, "Bosses spawn minions", &rando_rows::values[104], 0, 1, 1, tx_onoff, "Bosses bring Keese, Biri or Baby Dodongos. Only tested with Gohma and Phantom Ganon.", nullptr, false, true, -1, false, "rr_boss_minions"}, \
     MENU_HEADING(TAB_RANDO, "Difficulty: Minigames"), \
-    {TAB_RANDO, "Unbreakable Bombchu Bowling grass", &rando_rows::values[111], 0, 1, 1, tx_onoff, "Bombchu Bowling grass can't be broken.", nullptr, false, true, -1, false, "rr_unbreakable_bowling_grass"}, \
-    {TAB_RANDO, "Harder cucco game at Lon Lon Ranch", &rando_rows::values[112], 0, 1, 1, tx_onoff, "Talon's cucco game has more cuccos and only 20 seconds.", nullptr, false, true, -1, false, "rr_harder_talon_cuccos"}, \
+    {TAB_RANDO, "Unbreakable Bombchu Bowling grass", &rando_rows::values[105], 0, 1, 1, tx_onoff, "Bombchu Bowling grass can't be broken.", nullptr, false, true, -1, false, "rr_unbreakable_bowling_grass"}, \
+    {TAB_RANDO, "Harder cucco game at Lon Lon Ranch", &rando_rows::values[106], 0, 1, 1, tx_onoff, "Talon's cucco game has more cuccos and only 20 seconds.", nullptr, false, true, -1, false, "rr_harder_talon_cuccos"}, \
 

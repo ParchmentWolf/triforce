@@ -49,6 +49,11 @@ def main():
           "the Randomizer page's rows are not kept in their own file")
     replay = (ROOT / "gpu" / "vk" / "vk_replay.cpp").read_text(encoding="utf-8")
     check("if (id >= HOS_OPT_RANDO_BASE && id < HOS_OPT_RANDO_BASE + rando_rows::kCount)" in replay, "the host is not told the Randomizer's settings")
+    # ((Triforce) the skips the game has rows of its own for (FasterQuest's): no rows here, and each seed says them off
+    check(not any(k[3:] in rando_rows.GAME_OWN for k in keys), "a skip FasterQuest does is a Randomizer row again")
+    check(all(k in ids for k in rando_rows.GAME_OWN), "a skip FasterQuest does is no longer one of OOTRR's settings")
+    check("rando_rows::kGameOwn[i][0]" in menu and "for (int i = 0; i < rando_rows::kGameOwnCount; i++)" in menu,
+          "the seed's settings do not say FasterQuest's skips off")
     print("PASS: the Randomizer page: %d rows from OOTRR %s's settings, their own keys, file and ids" % (n, version))
 
 
