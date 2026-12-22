@@ -70,9 +70,6 @@ int hos_oot_timeless_tunic(void) {
 }
 /* f_804d6eb0, which finds what the boots he wears do (the Iron Boots' weight, the Hover Boots' float): 1 when it goes on for the child */
 int hos_oot_timeless_boots(void) { return timeless_on(); }
-/* f_82b025d0, the big shields' query whether young Link holds one, at its ask whether the holder is the child: 1 to answer no,
-   Mechanics > Items' Child holds big shields (the shield held as the Deku Shield, not posed for his crouch) */
-int hos_oot_big_shield_held(void) { return rx_option(HOS_OPT_CHILD_BIG_SHIELD, 0) > 0; }
 /* f_82ea78d0: the most Link can lift (0 nothing more, 1 the bracelet's, 2 the silver gauntlets', 3 the golden ones') */
 uint32_t hos_oot_timeless_lift(uint32_t most) { return timeless_on() ? 3 : most; }
 

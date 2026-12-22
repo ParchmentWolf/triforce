@@ -475,6 +475,13 @@ static void shield_clip(int on) {
         }
 }
 
+/* f_82b025d0, the big shields' query whether young Link holds one, at its ask whether the holder is the child: 1 to answer no,
+   Mechanics > Items' Child holds big shields (the shield held as the Deku Shield, not posed for his crouch) */
+int hos_oot_big_shield_held(void) {
+    int rx_option(int id, int otherwise);
+    return rx_option(HOS_OPT_CHILD_BIG_SHIELD, 0) > 0;
+}
+
 void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) {
     static uint64_t last;
     static int zr_kept, zl_mine;   /* (ZR's press the shield's; ZL's the lock-on's alone) */

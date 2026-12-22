@@ -326,6 +326,16 @@ enum { HOS_OPT_CROSS_RANGED = 362 };
    standing, as with the Deku Shield, not crouched behind it: their packs without the tag that crouches him (host/mods.c
    big_shields_romfs), as the game loads one */
 enum { HOS_OPT_CHILD_BIG_SHIELD = 363 };
+/* ((Triforce) FasterQuest's Skips (host/oot_skips.c), each option 1 on: HOS_OPT_SKIP_AREA_INTROS the first visit's look round an
+   area or a dungeon's entrance; HOS_OPT_SKIP_TUTORIALS the action guides and Navi's shield hints; HOS_OPT_SKIP_FIRST_PICKUP the
+   first time "You got X!" box of rupees, hearts, magic and the ammunition whose bag Link has */
+enum { HOS_OPT_SKIP_AREA_INTROS = 364, HOS_OPT_SKIP_TUTORIALS, HOS_OPT_SKIP_FIRST_PICKUP };
+/* ((Triforce) FasterQuest's Unlock Cutscene Skips, HOS_OPT_SKIP_UNLOCK, option: 1 the game's skip lock (the opening movie, the
+   first credits movie, the title screen demos) served unlocked (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_SKIP_UNLOCK = 367 };
+/* ((Triforce) FasterQuest's Faster Item Pickups, HOS_OPT_FAST_PICKUPS, option: 1 the item get and chest scenes served with their
+   waits shortened (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_FAST_PICKUPS = 368 };
 enum { HOS_OPT_HUD_PLACEMENT = 343, HOS_OPT_HUD_HEALTH, HOS_OPT_HUD_BUTTONS, HOS_OPT_HUD_MINIMAP };
 enum { HOS_HUD_DEFAULT_PLACEMENT = 16 | (16 << 6) | (100 << 12) };
 /* ((Triforce) 380 to 389: Threaded rendering's. HOS_OPT_RENDER_THREAD, option: 1 when the replay runs on a thread of its own
