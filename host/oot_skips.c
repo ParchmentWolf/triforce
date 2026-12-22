@@ -1,5 +1,5 @@
 /* (Triforce) FasterQuest's Skips that are the game's own "already seen" flags (gpu/vk/vk_api.h HOS_OPT_SKIP_AREA_INTROS,
-   HOS_OPT_SKIP_TUTORIALS, HOS_OPT_SKIP_FIRST_PICKUP). The scenes they skip give nothing: each is played only while its flag is
+   HOS_OPT_SKIP_TUTORIALS, HOS_OPT_SKIP_FIRST_PICKUP, and HOS_OPT_SKIP_STORY's plain cuts). The scenes they skip give nothing: each is played only while its flag is
    clear, so with a row on its flags are set twice a second while a save plays (host/hos_main.c oot_inventory_refresh), through
    the game's own SetBool (hos_oot_flag_named_set): saved with the save, as the scene would have left them. A row switched off
    sets nothing more; what it set stays set, as the scenes themselves would have. The lists are the ones OOTRR's settings set at
@@ -46,6 +46,14 @@ static const char *const kGuides[] = {
     "ScrubBusinessSeed", "SideJump", "SinkingLure", "SlingShot", "SystemMinus", "Thrust", "TimeTrail", "VerticalSlash",
     "Weapon_Shield_Hylian", "Weapon_Shield_Mirror", "ZeldaLetter",
 };
+/* (Story Scenes' plain cuts: the child Temple of Time's first visit and altar, and the owls the maps start on their own (Hyrule
+   Field's three, Zora's River after Saria's Song): their scenes write nothing but these, OOTRR's story_skip.rs TEMPLE_FLAGS and
+   OWL_FLAGS; the owls in story flows are cut there, scripts/add_anims/story_skip.py) */
+static const char *const kStory[] = {
+    "HavePlayedEvent.Dm_TimeTemple_0000", "HavePlayedEvent.Dm_TimeTemple_0020", "Market_Child_TimeTemple_DeleteLightShaft_FirstTime_00",
+    "Market_Child_FoundMasterSword", "HavePlayedEvent.Dm_HrlField_0030", "HavePlayedEvent.Dm_HrlField_0040",
+    "HavePlayedEvent.Dm_HrlField_0050", "HavePlayedEvent.Dm_ZoraRiver_0005",
+};
 static const char *const kShieldHints[] = {"HavePlayedEvent.NaviHint_Shield_Hylian", "HavePlayedEvent.NaviHint_Shield_Hylian_BuyShop"};
 /* (each pickup and the bag it needs, NULL none) */
 static const struct { const char *item, *bag; } kPickups[] = {
@@ -76,8 +84,8 @@ static int set2(Ctx *c, const char *a, const char *b) {
 
 void hos_oot_skips_tick(Ctx *c) {
     const int intros = rx_option(HOS_OPT_SKIP_AREA_INTROS, 0) > 0, guides = rx_option(HOS_OPT_SKIP_TUTORIALS, 0) > 0;
-    const int pickups = rx_option(HOS_OPT_SKIP_FIRST_PICKUP, 0) > 0;
-    if (!intros && !guides && !pickups) return;
+    const int pickups = rx_option(HOS_OPT_SKIP_FIRST_PICKUP, 0) > 0, story = rx_option(HOS_OPT_SKIP_STORY, 0) > 0;
+    if (!intros && !guides && !pickups && !story) return;
     int set = 0;
     if (intros) {
         char here[96] = "";
@@ -91,9 +99,11 @@ void hos_oot_skips_tick(Ctx *c) {
         for (size_t i = 0; i < sizeof kGuides / sizeof kGuides[0]; i++) set += set2(c, "ActionGuide_IsEnd.", kGuides[i]);
         for (size_t i = 0; i < sizeof kShieldHints / sizeof kShieldHints[0]; i++) set += set2(c, kShieldHints[i], "");
     }
+    if (story)
+        for (size_t i = 0; i < sizeof kStory / sizeof kStory[0]; i++) set += set2(c, kStory[i], "");
     if (pickups)
         for (size_t i = 0; i < sizeof kPickups / sizeof kPickups[0]; i++)
             if (!kPickups[i].bag || has_bag(c, kPickups[i].bag)) set += set2(c, "HavePlayedGetEvent.", kPickups[i].item);
-    if (set) hos_log("skips: %d of the game's \"already seen\" flags set (area intros %d, tutorials %d, first pickup text %d)", set,
-                     intros, guides, pickups);
+    if (set) hos_log("skips: %d of the game's \"already seen\" flags set (area intros %d, tutorials %d, first pickup text %d, story %d)",
+                     set, intros, guides, pickups, story);
 }
