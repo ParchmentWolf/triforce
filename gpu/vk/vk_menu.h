@@ -202,7 +202,7 @@ struct Options {
     int damage_taken = 1; // (Triforce) Damage taken: what a hit takes off Link's life, 0 Half, 1 Normal (the game's own), 2 Double,
                           // 3 Quadruple (host/oot_damage.c, nx2/oot_patches.py)
     int skip_area_intros = 0, skip_tutorials = 0, skip_first_pickup = 0;   // (Triforce) FasterQuest's Skips (host/oot_skips.c)
-    int skip_unlock = 0, fast_pickups = 0, skip_tower = 0, fast_skull_kids = 0, short_gets = 0, big_chests = 0;   // (Triforce) FasterQuest's Unlock Cutscene Skips (host/mods.c fasterquest_romfs)
+    int skip_unlock = 0, fast_pickups = 0, skip_tower = 0, fast_skull_kids = 0, short_gets = 0, big_chests = 0, skip_story = 0;   // (Triforce) FasterQuest's Unlock Cutscene Skips (host/mods.c fasterquest_romfs)
     int skip_opening = 0; // (Triforce) Skip opening: 1 a new game starts without its opening, the story movie and Navi waking Link
                           // (host/oot_opening.c, nx2/oot_patches.py)
     int skip_title = 0;   // (Triforce) Skip title screen: 1 the game's start is pressed through to the newest save, Continue and Load

@@ -3526,6 +3526,13 @@ Row rows[] = {
     {TAB_FASTQ, "Tower Escape", &opts.skip_tower, 0, 1, 1, tx_onoff,
      "After Ganondorf falls, Link goes straight to the field below his tower for the last battle, without the escape from the collapsing castle.",
      nullptr, false, true, -1, false, "skip_tower"},
+    // ((Triforce) host/mods.c fasterquest_romfs (the story flows, scripts/add_anims/story_skip.py) and host/oot_skips.c (the Temple
+    // of Time's and the owls' played flags)
+    {TAB_FASTQ, "Story Scenes", &opts.skip_story, 0, 1, 1, tx_onoff,
+     "Story cutscenes are cut short and you still get what each one gives: Saria's gift, the Master Sword and Rauru's medallion, "
+     "the Light Arrows and Sheik's songs. Zelda's escape, the owls that stop you, the Temple of Time's first visit and the burning "
+     "of Kakariko are skipped too.",
+     nullptr, false, true, -1, false, "skip_story"},
     MENU_HEADING(TAB_FASTQ, "Speedups"),
     {TAB_FASTQ, "Text speed", &opts.text_speed, 0, 3, 1, tx_text_speed,
      "How fast dialogue and messages appear.", hn_text_speed, false, true, -1, false, "text_speed"},
@@ -3901,6 +3908,7 @@ int tabs_shown() { return debug_shown() ? TAB_COUNT : TAB_COUNT - 1; }
 // caption and guides are under the same plates, ours, which are opaque. Back on one of ours is the game's Back too
 // (host/nn_hid.c). TRIFORCE_OPTIONS_TABS=0: off (the game's Options as it is, ours through F1 alone)
 std::atomic<int64_t> game_options_ns{0};   // (prof_now at the last frame the host said so; 0 never)
+std::atomic<int64_t> game_options_frame{0};   // ((Triforce) and game_frames then: a slow game frame is not the screen gone)
 // ((Triforce, 11-20) that screen chosen from the pause menu (the host's word 2): its guides band may end sooner, game_grid.h
 // kPauseGuideBandRight)
 std::atomic<bool> game_options_from_pause{false};
@@ -4124,10 +4132,14 @@ bool overlay_allowed() {
     static const bool on = (getenv("TRIFORCE_INGAME_MENU") && atoi(getenv("TRIFORCE_INGAME_MENU")) != 0) || !embed_allowed();
     return on;
 }
-/// The game's Options screen ran within the last quarter second
+/// The game's Options screen ran within the last quarter second, or at the game's last frame or the one before however long
+/// ago that was ((Triforce) a slow game frame, a setting's apply, a shader's compile or the window behind another, is no
+/// screen gone: it was, and our tabs over it closed, the game's own list back in front of a page of ours, mods_list_age's way)
 bool game_options_shown() {
     const int64_t t = game_options_ns.load(std::memory_order_relaxed);
-    return embed_allowed() && t && prof_now() - t < 250000000LL;
+    if (!embed_allowed() || !t) return false;
+    const int64_t frames = game_frames.load(std::memory_order_relaxed) - game_options_frame.load(std::memory_order_relaxed);
+    return (frames >= 0 && frames <= 2) || prof_now() - t < 250000000LL;
 }
 // (a line shown for a moment at the foot of the screen: the Debug tab unlocked or locked while the options are closed)
 char notice_text[64] = "";
@@ -14637,6 +14649,7 @@ void menu_option_set(int id, int value) {
     }
     if (id == HOS_OPT_GAME_OPTIONS) {   // (Triforce: the game's own Options screen runs: each frame it does)
         game_options_ns.store(value ? prof_now() : 0, std::memory_order_relaxed);
+        game_options_frame.store(game_frames.load(std::memory_order_relaxed), std::memory_order_relaxed);
         game_options_from_pause.store(value == 2, std::memory_order_relaxed);
         return;
     }

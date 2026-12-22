@@ -25,6 +25,7 @@ python fasterquest.py <out> --romfs <romfs>
   dungeon map, compass or boss key as before; every event that runs the big chest flow is given the small chest's event settings
   (RSDB/EventSetting) and may load the small chest flow (RSDB/GameAnalyzedEventInfo). As OOTRR's (qol/chest_anim.rs). Those two
   tables are read as the game starts: the row is the next start's.
+- Story Scenes: the story cutscenes cut, each one's reward still given by its own scene's grant (scripts/add_anims/story_skip.py).
 
 A file more than one row changes (the get and chest scenes: Faster Item Pickups and Short Item Gets) is made for each of its rows'
 combinations, its rows' changes made in FILES' order.
@@ -43,6 +44,7 @@ import add_anims as a  # noqa: E402
 import bfevfl  # noqa: E402
 import byml  # noqa: E402
 import evfl_params  # noqa: E402
+import story_skip  # noqa: E402
 
 SKIP_LOCK = "Event/EventSetting/EventSettingComponent/SkipSetting/DisableSkip.engine__event__SkipSetting.bgyml"
 FAST = ["Event/EventFlow/%s.bfevfl.zs" % f for f in ("Dm_SY_Get", "Dm_SY_Treasurebox", "Dm_SY_TreasureboxSmall")]
@@ -433,6 +435,32 @@ def tower_anchors_only(raw):
     return new
 
 
+def murmur3(text):
+    """a GameData name's hash (MurmurHash3, seed 0)"""
+    d = text.encode("utf-8")
+    h, n = 0, len(d)
+    for i in range(0, n // 4 * 4, 4):
+        k = struct.unpack_from("<I", d, i)[0]
+        k = (k * 0xCC9E2D51) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        h ^= (k * 0x1B873593) & 0xFFFFFFFF
+        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
+        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
+    k = 0
+    for j, c in enumerate(d[n // 4 * 4:]):
+        k |= c << (8 * j)
+    if n & 3:
+        k = (k * 0xCC9E2D51) & 0xFFFFFFFF
+        k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
+        h ^= (k * 0x1B873593) & 0xFFFFFFFF
+    h ^= n
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+    h ^= h >> 13
+    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
+    return h ^ (h >> 16)
+
+
 def put(out, mask, rel, data):
     path = os.path.join(out, "fasterquest", str(mask), "romfs", *rel.split("/"))
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -520,6 +548,12 @@ def main():
                     data = change(data) if change else chest_analyzed(data, rom.read(SETTING_TABLE, dic))
             put(args.out, mask, rel, a.pack(data) if dic else data)
         print("fasterquest: %s (%s)" % (rel.split("/")[-1], ", ".join(r for r, _ in rows)))
+    root = byml.parse(rom.read("GameData/GameDataList.Product.110.byml.zs"))[0]
+    bools = {byml.get(x, "Hash")[1] & 0xFFFFFFFF for x in byml.get(byml.get(root, "Data"), "Bool")[1]}
+    story, medal = story_skip.files(rom.read("Event/EventFlow/Dm_SageRoom_0005.bfevfl.zs"), lambda n: murmur3(n) in bools)
+    for rel, change in story.items():
+        put(args.out, 1, rel, a.pack(change(rom.read(rel))))
+    print("fasterquest: %d story flows (Rauru's gift %s)" % (len(story), medal))
 
 
 if __name__ == "__main__":
