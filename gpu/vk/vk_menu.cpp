@@ -10791,6 +10791,8 @@ void wheel_slot_icon(ui::Ctx& c, const RadialMenuSlot& s, ImVec2 p, float size) 
         if (i == s.mini_selected) c.d->AddRect(ImVec2(x - 1, y - 1), ImVec2(x + m + 1, y + m + 1), ui::rgba(255, 255, 255), 0, 0, 2.0f);
     }
 }
+/// ((Triforce) the items' radial menu's icons: three quarters, inside their slices)
+static float radial_icon_scale(int kind) { return kind == RADIAL_MENU_ITEMS ? 0.75f : 1.0f; }
 void draw_radial_menu(ui::Ctx& c, int kind, int picked) {
     const int n = radial_menu_slots(kind);
     if (n <= 0) return;
@@ -10803,7 +10805,7 @@ void draw_radial_menu(ui::Ctx& c, int kind, int picked) {
     const auto at = [&](float a, float rad) { return ImVec2(mid.x + std::sin(a) * rad, mid.y - std::cos(a) * rad); };
     // (each slot's icon as large as fits between its lines and the rings)
     const float ring = 0.5f * (R + r), chord = 2 * ring * std::sin(step * 0.5f);
-    const float icon = 0.92f * std::min(chord, R - r);
+    const float icon = 0.92f * std::min(chord, R - r) * radial_icon_scale(kind);
     RadialMenuSlot s;
     int fly_dir, fly_kind = 0, fly_slot = -1, fly_layout;
     float fly_x, fly_y, fly_t;
@@ -10831,7 +10833,9 @@ void draw_radial_menu(ui::Ctx& c, int kind, int picked) {
             Placed now_at[4];
             int now_n = 0;
             const bool minis_out = s.minis && s.mini_selected < 0;
-            const float m = icon * 0.42f, out = 0.5f * (ring + icon * 0.5f + R), spread = m * 1.1f / out;
+            // ((Triforce) the items' and the gear's pulled in, each just inside the outer ring)
+            const float m = icon * 0.42f, out = kind == RADIAL_MENU_ITEMS || kind == RADIAL_MENU_GEAR ? R - m * 0.75f : 0.5f * (ring + icon * 0.5f + R),
+                        spread = m * 1.1f / out;
             if (i == picked && minis_out) {
                 now_at[now_n++] = {s.main, spot, icon};
                 for (int k = 0; k < s.minis && now_n < 4; k++) now_at[now_n++] = {s.mini[k], at(ai + (k - 0.5f * (s.minis - 1)) * spread, out), m};
@@ -10867,7 +10871,7 @@ void draw_radial_menu(ui::Ctx& c, int kind, int picked) {
                 if (s.minis && s.mini_selected >= 0) {
                     // ((Triforce) the adult's arrows in a column by the slice's outer edge, along it (top to bottom whichever side
                     // the slice is on: L and R step the frame up and down), the icon a little smaller and further in
-                    const float mm = icon * 0.3f, edge = R - mm * 0.7f, sp = mm * 1.12f / edge, big = icon * 0.82f;
+                    const float mm = icon * 0.3f, edge = R - mm * 1.1f, sp = mm * 1.12f / edge, big = icon * 0.82f;
                     RadialMenuSlot only = s;
                     only.minis = 0;
                     wheel_slot_icon(c, only, at(ai, ring - icon * 0.12f), big);
@@ -12590,7 +12594,7 @@ static ImVec2 radial_slot_at(const ui::Ctx& c, int kind, int slot, float* icon) 
     const int n = std::max(1, radial_menu_slots(kind));
     const float R = 0.36f * std::min(c.w, c.h), r = 0.34f * R, step = 2 * 3.14159265f / n, ring = 0.5f * (R + r);
     const float a = slot * step;
-    *icon = 0.92f * std::min(2 * ring * std::sin(step * 0.5f), R - r);
+    *icon = 0.92f * std::min(2 * ring * std::sin(step * 0.5f), R - r) * radial_icon_scale(kind);
     return ImVec2(c.w * 0.5f + std::sin(a) * ring, c.h * 0.5f - std::cos(a) * ring);
 }
 
