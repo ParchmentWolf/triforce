@@ -163,18 +163,16 @@ static bool usable_value(const char *value) {
     static const char *const kAdult[] = {"Hammer", "Hookshot", "Longshot", "Bow", "FireArrow", "IceArrow", "LightArrow",
                                          "Armor_Adult_HeavyBoot", "Armor_Adult_HoverBoot"},
                              *const kAdultQuest[] = {ADULT_QUEST};
-    const auto in = [&](const char *const *list, size_t n) {
-        for (size_t i = 0; i < n; i++)
-            if (!strcmp(list[i], value)) return true;
+    const auto listed = [&](const auto &list) {
+        for (const char *name : list)
+            if (!strcmp(name, value)) return true;
         return false;
     };
-#define IN(l) in(l, sizeof l / sizeof *l)
     const bool child = radial_menu_child() != 0, timeless = mkwvk::menu_timeless_equipment() != 0;
-    if (IN(kChildQuest)) return child;
-    if (IN(kAdultQuest)) return !child;
-    if (IN(kChild)) return child || timeless;
-    if (IN(kAdult)) return !child || timeless;
-#undef IN
+    if (listed(kChildQuest)) return child;
+    if (listed(kAdultQuest)) return !child;
+    if (listed(kChild)) return child || timeless;
+    if (listed(kAdult)) return !child || timeless;
     return true;
 }
 #undef CHILD_QUEST
