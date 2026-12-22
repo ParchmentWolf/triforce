@@ -353,6 +353,18 @@ enum { HOS_OPT_SKIP_UNLOCK = 367 };
 /* ((Triforce) FasterQuest's Faster Item Pickups, HOS_OPT_FAST_PICKUPS, option: 1 the item get and chest scenes served with their
    waits shortened (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
 enum { HOS_OPT_FAST_PICKUPS = 368 };
+/* ((Triforce) FasterQuest's Skip Tower Escape, HOS_OPT_SKIP_TOWER, option: 1 after Ganondorf falls Link goes to the field below his
+   tower, not the collapsing tower (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_SKIP_TOWER = 369 };
+/* ((Triforce) FasterQuest's Faster Ocarina Minigame, HOS_OPT_FAST_SKULL_KIDS, option: 1 the Lost Woods Skull Kids' game one turn of
+   6 notes that gives the Heart Piece (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_FAST_SKULL_KIDS = 370 };
+/* ((Triforce) FasterQuest's Short Item Gets, HOS_OPT_SHORT_GETS, option: 1 an item get says only "You got X!", without its
+   description or the pickup window (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_SHORT_GETS = 371 };
+/* ((Triforce) FasterQuest's Big Chests Open Like Small Ones, HOS_OPT_BIG_CHESTS, option: 1 a big chest opens with the small chest's
+   scene (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py; its event tables are read as the game starts) */
+enum { HOS_OPT_BIG_CHESTS = 372 };
 enum { HOS_OPT_HUD_PLACEMENT = 343, HOS_OPT_HUD_HEALTH, HOS_OPT_HUD_BUTTONS, HOS_OPT_HUD_MINIMAP };
 enum { HOS_HUD_DEFAULT_PLACEMENT = 16 | (16 << 6) | (100 << 12) };
 /* ((Triforce) 380 to 389: Threaded rendering's. HOS_OPT_RENDER_THREAD, option: 1 when the replay runs on a thread of its own
