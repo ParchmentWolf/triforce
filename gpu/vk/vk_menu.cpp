@@ -3440,9 +3440,10 @@ Row rows[] = {
     {TAB_FASTQ, "Unlock Cutscene Skips", &opts.skip_unlock, 0, 1, 1, tx_onoff,
      "The cutscenes the game won't let you skip can be skipped with the button too: the opening movie, the credits movie and the title screen demos.",
      nullptr, false, true, -1, false, "skip_unlock"},
-    // ((Triforce) host/mods.c fasterquest_romfs: the item get and chest scenes with their waits shortened
-    {TAB_FASTQ, "Faster Item Pickups", &opts.fast_pickups, 0, 1, 1, tx_onoff,
-     "Getting an item and opening a chest play their pauses faster.", nullptr, false, true, -1, false, "fast_pickups"},
+    // ((Triforce) host/mods.c fasterquest_romfs: Defeat_Ganon's map change and the tower's anchor to the field below it
+    {TAB_FASTQ, "Tower Escape", &opts.skip_tower, 0, 1, 1, tx_onoff,
+     "After Ganondorf falls, Link goes straight to the field below his tower for the last battle, without the escape from the collapsing castle.",
+     nullptr, false, true, -1, false, "skip_tower"},
     MENU_HEADING(TAB_FASTQ, "Speedups"),
     {TAB_FASTQ, "Text speed", &opts.text_speed, 0, 3, 1, tx_text_speed,
      "How fast dialogue and messages appear.", hn_text_speed, false, true, -1, false, "text_speed"},
@@ -3450,6 +3451,22 @@ Row rows[] = {
     // player steers him)
     {TAB_FASTQ, "Movement speed", &opts.move_speed, 0, kLinkSpeeds - 1, 1, tx_move_speed,
      "How fast Link walks, runs and swims, as a multiple of his own speed.", nullptr, false, true, -1, false, "movement_speed"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the item get and chest scenes with their waits shortened
+    {TAB_FASTQ, "Item Pickups", &opts.fast_pickups, 0, 1, 1, tx_onoff,
+     "Getting an item and opening a chest play their pauses faster.", nullptr, false, true, -1, false, "fast_pickups"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the get flow's description lines and the pickup window cut
+    {TAB_FASTQ, "Item Gets", &opts.short_gets, 0, 1, 1, tx_onoff,
+     "Getting an item says only \"You got\" it, without the item's description or the pickup window after it. Gold Skulltula tokens still say how many you have.",
+     nullptr, false, true, -1, false, "short_gets"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the big chest's Success_ calls a copy of the small one's; its event tables are read
+    // as the game starts
+    {TAB_FASTQ, "Big Chests", &opts.big_chests, 0, 1, 1, tx_onoff,
+     "Link opens a big chest the way he opens a small one, without the long big chest scene. From the next start.",
+     nullptr, true, true, -1, false, "big_chests"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the Skull Kids' flow of one 6-note turn
+    {TAB_FASTQ, "Ocarina Minigame", &opts.fast_skull_kids, 0, 1, 1, tx_onoff,
+     "The Skull Kids' song game in the Lost Woods is one round of 6 notes, and winning it gives the Piece of Heart. The rupee prizes of the shorter rounds are gone.",
+     nullptr, false, true, -1, false, "fast_skull_kids"},
     MENU_HEADING(TAB_1998, "1998 Features"),
     {TAB_1998, "N64 Menu", &opts.menu_1998, 0, 1, 1, tx_onoff,   // ((Triforce) radial_menu.cpp: the N64 menu on Start
      "Replaces the in-game menu with a recreation of the N64 Start menu.", hn_menu_1998, false, true, -1, false, "menu_1998"},

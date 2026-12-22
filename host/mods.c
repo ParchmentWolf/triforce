@@ -440,34 +440,51 @@ static int big_shields_romfs(const char *rel, const char *key, const Entry *e, c
     snprintf(out, cap, "%s\\%s", big_shields_root, rel);
     return 1;
 }
-/* ((Triforce) fasterquest/romfs: FasterQuest's Skips that are copies of the game's own files (scripts/add_anims/fasterquest.py),
-   each given while its row is on, as the game loads it (a mod's own file is left as it is) */
+/* ((Triforce) fasterquest/<mask>/romfs: FasterQuest's Skips that are copies of the game's own files (scripts/add_anims/fasterquest.py,
+   its FILES: the rows of each file in the same order), each given while a row that changes it is on, as the game loads it: the copy
+   made for the rows on now (mask: bit 0 its first row's). A mod's own file is left as it is */
 static char fasterquest_root[MAX_PATH];
 static void fasterquest_scan(void) {
     char root[MAX_PATH];
     hos_game_path_a(root, sizeof root);
     char *slash = (char *)last_sep(root);
     if (!slash) return;
-    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "fasterquest\\romfs");
+    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "fasterquest");
     if (GetFileAttributesA(root) != INVALID_FILE_ATTRIBUTES) snprintf(fasterquest_root, sizeof fasterquest_root, "%s", root);
+}
+static const struct { const char *key; int option[3]; const char *ini[3]; } fasterquest_files[] = {
+    {"event/eventsetting/eventsettingcomponent/skipsetting/disableskip.engine__event__skipsetting.bgyml", {HOS_OPT_SKIP_UNLOCK}, {"skip_unlock"}},
+    {"event/eventflow/dm_sy_get.bfevfl.zs", {HOS_OPT_FAST_PICKUPS, HOS_OPT_SHORT_GETS}, {"fast_pickups", "short_gets"}},
+    {"event/eventflow/dm_sy_treasurebox.bfevfl.zs", {HOS_OPT_FAST_PICKUPS, HOS_OPT_SHORT_GETS, HOS_OPT_BIG_CHESTS},
+     {"fast_pickups", "short_gets", "big_chests"}},
+    {"event/eventflow/dm_sy_treasureboxsmall.bfevfl.zs", {HOS_OPT_FAST_PICKUPS, HOS_OPT_SHORT_GETS, HOS_OPT_BIG_CHESTS},
+     {"fast_pickups", "short_gets", "big_chests"}},
+    {"rsdb/eventsetting.product.111.rstbl.byml.zs", {HOS_OPT_BIG_CHESTS}, {"big_chests"}},
+    {"rsdb/gameanalyzedeventinfo.product.111.rstbl.byml.zs", {HOS_OPT_BIG_CHESTS}, {"big_chests"}},
+    {"event/eventflow/dm_sy_get_withoutplayer.bfevfl.zs", {HOS_OPT_SHORT_GETS}, {"short_gets"}},
+    {"event/eventflow/getpouchcontent.bfevfl.zs", {HOS_OPT_SHORT_GETS}, {"short_gets"}},
+    {"event/eventflow/defeat_ganon.bfevfl.zs", {HOS_OPT_SKIP_TOWER}, {"skip_tower"}},
+    {"banc/insideganoncastle/insideganoncastle_dynamic.bcett.byml.zs", {HOS_OPT_SKIP_TOWER}, {"skip_tower"}},
+    {"event/eventflow/npc_skullkid_child_02.bfevfl.zs", {HOS_OPT_FAST_SKULL_KIDS}, {"fast_skull_kids"}},
+};
+/* (the file of ours for a RomFS path's key, whatever its rows: its index, -1 none) */
+static int fasterquest_file(const char *key) {
+    if (!fasterquest_root[0]) return -1;
+    for (size_t i = 0; i < sizeof fasterquest_files / sizeof fasterquest_files[0]; i++)
+        if (!strcmp(key, fasterquest_files[i].key)) return (int)i;
+    return -1;
 }
 static int fasterquest_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
     int rx_option(int id, int otherwise);
     int hos_ini_option(const char *name, int otherwise);
-    static const struct { const char *key; int option; const char *ini; } files[] = {
-        {"event/eventsetting/eventsettingcomponent/skipsetting/disableskip.engine__event__skipsetting.bgyml", HOS_OPT_SKIP_UNLOCK, "skip_unlock"},
-        {"event/eventflow/dm_sy_get.bfevfl.zs", HOS_OPT_FAST_PICKUPS, "fast_pickups"},
-        {"event/eventflow/dm_sy_treasurebox.bfevfl.zs", HOS_OPT_FAST_PICKUPS, "fast_pickups"},
-        {"event/eventflow/dm_sy_treasureboxsmall.bfevfl.zs", HOS_OPT_FAST_PICKUPS, "fast_pickups"},
-    };
-    if (!fasterquest_root[0] || e) return 0;
-    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++)
-        if (!strcmp(key, files[i].key)) {
-            if (rx_option(files[i].option, hos_ini_option(files[i].ini, 0)) <= 0) return 0;
-            snprintf(out, cap, "%s\\%s", fasterquest_root, rel);
-            return 1;
-        }
-    return 0;
+    const int i = e ? -1 : fasterquest_file(key);
+    if (i < 0) return 0;
+    int mask = 0;
+    for (int k = 0; k < 3 && fasterquest_files[i].option[k]; k++)
+        if (rx_option(fasterquest_files[i].option[k], hos_ini_option(fasterquest_files[i].ini[k], 0)) > 0) mask |= 1 << k;
+    if (!mask) return 0;
+    snprintf(out, cap, "%s\\%d\\romfs\\%s", fasterquest_root, mask, rel);
+    return 1;
 }
 static char linkle_packs[2][MAX_PATH];   /* (linkle_packs_make: the adult's, the child's) */
 static int timeless_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
@@ -828,6 +845,20 @@ uint64_t hos_mods_table_size(uint64_t size, uint64_t path) {
                 hos_log("mods: the button prompts' font gets %llu bytes to load in (the size table's %llu; the font %llu unpacked)",
                         (unsigned long long)need, (unsigned long long)(uint32_t)size, (unsigned long long)real);
             return need > (uint32_t)size ? need : size;
+        }
+        {   /* ((Triforce) FasterQuest's files (fasterquest_romfs), some larger than the game's: room for each, its row on or not */
+            const int fq = fasterquest_file(key);
+            if (fq >= 0) {
+                char host[MAX_PATH];
+                uint64_t real = 0;   /* (the largest of its copies) */
+                for (int mask = 1; mask < 8; mask++) {
+                    snprintf(host, sizeof host, "%s\\%d\\romfs\\%s.zs", fasterquest_root, mask, rel);   /* (the game's path, its own case) */
+                    const uint64_t one = GetFileAttributesA(host) != INVALID_FILE_ATTRIBUTES ? zs_content_size(host) : 0;
+                    if (one > real) real = one;
+                }
+                const uint64_t need = real ? (real + (64u << 10) + 0xfff) & ~(uint64_t)0xfff : 0;
+                return need > (uint32_t)size ? need : size;
+            }
         }
         snprintf(key, sizeof key, "%s", rel);
         lower_slash(key);
