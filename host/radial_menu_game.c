@@ -169,6 +169,10 @@ static void worn_set(Ctx *c, const OotDataMem *m, uint32_t hash, int on) {
 /* a gear on the D-pad put on (radial_menu.h radial_menu_dpad_gear): the boots, a mask or the Lens of Truth already on are
    taken off (their flag cleared, the piece kept, as the game's own D-pad does) */
 static void agony_switch(Ctx *c, const OotDataMem *m);
+/* ((Triforce) Mechanics > Items' Equipment Toggle on, and the member one it takes off: the sword's or the shield's */
+static int equip_toggles(const char *member) {
+    return (!strcmp(member, "EquipWeapon") || !strcmp(member, "EquipShield")) && rx_option(HOS_OPT_EQUIP_TOGGLE, 0) > 0;
+}
 static void gear_put_on(Ctx *c, const OotDataMem *m, const char *member, const char *gear) {
     if (!strcmp(member, AGONY_MEMBER)) {   /* (the Stone of Agony: switched, not put on) */
         agony_switch(c, m);
@@ -179,6 +183,14 @@ static void gear_put_on(Ctx *c, const OotDataMem *m, const char *member, const c
     oot_data_text(m, key, now);
     const uint32_t worn = !strcmp(member, "EquipBoot") ? WORN_BOOT : !strcmp(member, "EquipHeadArmor") ? WORN_HEAD : 0;
     const int on = !strcmp(now, gear) && (!worn || worn_flag(m, worn));
+    /* ((Triforce) Mechanics > Items' Equipment Toggle: the sword or shield worn, chosen again, taken off: the member's empty value,
+       as a new game's (nothing in hand) */
+    if (on && !worn && equip_toggles(member)) {
+        oot_text_member_set(c, m, "PlayerStatus", member, "");
+        snprintf(sync_key, sizeof sync_key, "%s", key), sync_value[0] = 0;
+        sync_until = hos_now_ns() + 1000000000LL;
+        return;
+    }
     if (on && !worn) return;
     if (!on) oot_text_member_set(c, m, "PlayerStatus", member, gear);
     if (worn) worn_set(c, m, worn, !on);
@@ -299,7 +311,7 @@ static void radial_run(Ctx *c) {
 }
 
 /* the sequence's item bar: its screen opened (hos_radial_screen) and not closed since; the radial menu its L or R asked for
-   (the last of the two pressed: 1 the D-pad's, 2 the items') */
+   (the last of the two pressed: 1 L, 2 R) */
 static volatile int bar_open;
 static int last_kind = 2;
 
@@ -504,6 +516,8 @@ static int game_dpad_bit = -1, game_dpad_reads;
 const char *timeless_ranged(const char *value) {
     static const char *const bows[] = {"Bow", "FireArrow", "IceArrow", "LightArrow"};
     if (!value || rx_option(HOS_OPT_TIMELESS, 0) <= 0) return value;
+    if (rx_option(HOS_OPT_CROSS_RANGED, 0) > 0) return value;   /* ((Triforce) Mechanics > Items' Bow as Child, Slingshot as Adult:
+                                                                     each age wields the other's (scripts/add_anims/lend_anims.py) */
     const OotDataMem m = mem_now();
     int child = 1, got = 0, bow = 0;
     oot_data_flag(&m, "Sequence_IsChildhood", &child);
@@ -678,6 +692,22 @@ void hos_radial_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) {
                     }
                 }
             *buttons &= ~(0xfull << 12);
+        }
+        /* ((Triforce) Equipment Toggle on the game's own Equipment page: A on the sword or the shield worn takes it off (gear_put_on,
+           at the screen's next update), and that A is not the game's (it would put it on again) until it is let go */
+        {
+            static int held_a;
+            if (!(*buttons & 1)) held_a = 0;
+            if (page == 1 && (pressed & 1) && rx_option(HOS_OPT_EQUIP_TOGGLE, 0) > 0) {
+                char name[64], now[64] = "";
+                const char *member = NULL;
+                if (menu_slot_name(&mem, 1, name, sizeof name)) member = !strncmp(name, "Weapon_Sword_", 13) ? "EquipWeapon"
+                                                                     : !strncmp(name, "Weapon_Shield_", 14) ? "EquipShield" : NULL;
+                char key[48];
+                if (member) snprintf(key, sizeof key, "PlayerStatus.%s", member);
+                if (member && oot_data_text(&mem, key, now) && !strcmp(now, name)) act_put(ACT_GEAR, member, name), held_a = 1;
+            }
+            if (held_a) *buttons &= ~1ull;
         }
         if (page >= 0 && rstick_c()) {
             static int flicked;   /* (the stick out past most of its way, until back near the middle) */

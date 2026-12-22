@@ -1032,6 +1032,8 @@ static void oot_inventory_refresh(Ctx *c, int64_t now) {
         char map[80] = "";
         if (loaded && oot_gamedata_string(c, 0x1d6189dau, map, sizeof map) && map[0])
             oot_first_night_fix(c, map), oot_adult_map_fix(c, map);   /* ((Triforce, 11-30) and the adult's maps, #1576602300313506086) */
+        void hos_oot_skips_tick(Ctx *c);   /* ((Triforce) FasterQuest's Skips: host/oot_skips.c */
+        if (loaded) hos_oot_skips_tick(c);
         /* ((Triforce) the map and Link's age, logged when either changes: the window after a crash says "while you were
            playing" from these lines (host/hos_crash_dialog.h), and a log's reader sees where a problem happened */
         static char logged[100];
@@ -1612,6 +1614,19 @@ static uint64_t oot_gd_bool(Ctx *c, uint64_t mgr, uint32_t hash) {
     const int64_t i = oot_gd_lookup(c, recomp_load64(c, mgr + 32), recomp_load32(c, mgr + 44), hash);
     const uint64_t entries = recomp_load64(c, mgr + 24);
     return i < 0 || !entries || (uint64_t)i >= recomp_load32(c, mgr + 16) ? 0 : entries + (uint64_t)i * 24;
+}
+
+/* ((Triforce) a Bool of GameData by its name, for host/oot_skips.c: hos_oot_flag_named reads it (1 set, 0 not, -1 the save data
+   has none); hos_oot_flag_named_set writes it through the game's own SetBool when it differs (1 written or already so) */
+int hos_oot_flag_named(Ctx *c, const char *name) {
+    const uint64_t mgr = oot_singleton(c, OOT_GAMEDATA_SLOT), entry = mgr ? oot_gd_bool(c, mgr, oot_murmur3(name)) : 0;
+    return entry ? recomp_load8(c, entry + 22) & 1 : -1;
+}
+int hos_oot_flag_named_set(Ctx *c, const char *name, int on) {
+    const int now = hos_oot_flag_named(c, name);
+    if (now < 0) return 0;
+    if (now == (on != 0)) return 1;
+    return oot_gd_set(c, oot_singleton(c, OOT_GAMEDATA_SLOT), oot_murmur3(name), on != 0, 1);
 }
 
 /* An item's count as GameData has it: its Pouch struct's Stock, or 1 / 0 of its "got it once" flag where it has only

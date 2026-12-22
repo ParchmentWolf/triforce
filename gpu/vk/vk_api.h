@@ -332,6 +332,43 @@ enum { HOS_OPT_FPS_CAP_ROW = 342 };
 /* (HOS_OPT_HUD_PLACEMENT, option: the Display tab's HUD placement row, 0 the game's, 1 Custom; HOS_OPT_HUD_HEALTH,
    HOS_OPT_HUD_BUTTONS, HOS_OPT_HUD_MINIMAP: Custom's three groups, each packed as HOS_HUD_DEFAULT_PLACEMENT is (the hearts and
    magic; the action and item buttons; the minimap). host/hos_wide_ui.c reads them at each present) */
+/* ((Triforce) Gameplay > Mechanics > Items' Equipment rows. HOS_OPT_EQUIP_TOGGLE, option: 1 the sword or the shield worn, chosen
+   again, is taken off (host/radial_menu_game.c gear_put_on, and the pause menu's Equipment page). HOS_OPT_ALLOW_UNEQUIP, option:
+   1 an item put on the D-pad or a C button that already holds it empties it (gpu/vk/radial_menu.cpp dpad_put) */
+enum { HOS_OPT_EQUIP_TOGGLE = 360, HOS_OPT_ALLOW_UNEQUIP = 361 };
+/* ((Triforce) Mechanics > Items' Bow/Slingshot, HOS_OPT_CROSS_RANGED, option: 1 with Cheats' Timeless Equipment on, young Link
+   wields the Bow and the adult the Slingshot as their own (host/radial_menu_game.c timeless_ranged swaps them otherwise) */
+enum { HOS_OPT_CROSS_RANGED = 362 };
+/* ((Triforce) Mechanics > Items' Equipment, HOS_OPT_CHILD_BIG_SHIELD, option: 1 young Link guards with the Hylian or Mirror Shield
+   standing, as with the Deku Shield, not crouched behind it: their packs without the tag that crouches him (host/mods.c
+   big_shields_romfs), as the game loads one */
+enum { HOS_OPT_CHILD_BIG_SHIELD = 363 };
+/* ((Triforce) FasterQuest's Skips (host/oot_skips.c), each option 1 on: HOS_OPT_SKIP_AREA_INTROS the first visit's look round an
+   area or a dungeon's entrance; HOS_OPT_SKIP_TUTORIALS the action guides and Navi's shield hints; HOS_OPT_SKIP_FIRST_PICKUP the
+   first time "You got X!" box of rupees, hearts, magic and the ammunition whose bag Link has */
+enum { HOS_OPT_SKIP_AREA_INTROS = 364, HOS_OPT_SKIP_TUTORIALS, HOS_OPT_SKIP_FIRST_PICKUP };
+/* ((Triforce) FasterQuest's Unlock Cutscene Skips, HOS_OPT_SKIP_UNLOCK, option: 1 the game's skip lock (the opening movie, the
+   first credits movie, the title screen demos) served unlocked (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_SKIP_UNLOCK = 367 };
+/* ((Triforce) FasterQuest's Faster Item Pickups, HOS_OPT_FAST_PICKUPS, option: 1 the item get and chest scenes served with their
+   waits shortened (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_FAST_PICKUPS = 368 };
+/* ((Triforce) FasterQuest's Skip Tower Escape, HOS_OPT_SKIP_TOWER, option: 1 after Ganondorf falls Link goes to the field below his
+   tower, not the collapsing tower (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_SKIP_TOWER = 369 };
+/* ((Triforce) FasterQuest's Faster Ocarina Minigame, HOS_OPT_FAST_SKULL_KIDS, option: 1 the Lost Woods Skull Kids' game one turn of
+   6 notes that gives the Heart Piece (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_FAST_SKULL_KIDS = 370 };
+/* ((Triforce) FasterQuest's Short Item Gets, HOS_OPT_SHORT_GETS, option: 1 an item get says only "You got X!", without its
+   description or the pickup window (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py) */
+enum { HOS_OPT_SHORT_GETS = 371 };
+/* ((Triforce) FasterQuest's Big Chests Open Like Small Ones, HOS_OPT_BIG_CHESTS, option: 1 a big chest opens with the small chest's
+   scene (host/mods.c fasterquest_romfs, scripts/add_anims/fasterquest.py; its event tables are read as the game starts) */
+enum { HOS_OPT_BIG_CHESTS = 372 };
+/* ((Triforce) FasterQuest's Story Scenes, HOS_OPT_SKIP_STORY, option: 1 the story cutscenes cut, each reward given by its own
+   scene's grant (host/mods.c fasterquest_romfs, scripts/add_anims/story_skip.py; the Temple of Time's and the owls' played flags
+   host/oot_skips.c) */
+enum { HOS_OPT_SKIP_STORY = 373 };
 enum { HOS_OPT_HUD_PLACEMENT = 343, HOS_OPT_HUD_HEALTH, HOS_OPT_HUD_BUTTONS, HOS_OPT_HUD_MINIMAP };
 enum { HOS_HUD_DEFAULT_PLACEMENT = 16 | (16 << 6) | (100 << 12) };
 /* ((Triforce) 380 to 389: Threaded rendering's. HOS_OPT_RENDER_THREAD, option: 1 when the replay runs on a thread of its own

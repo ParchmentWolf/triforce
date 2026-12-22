@@ -30,8 +30,9 @@ import add_anims as a  # noqa: E402
 
 PARTS = ("01", "02", "02_H", "03", "04", "Cba")   # (02_H the adult's alone: the Hover Boots, the Hookshot, the hammer and riding)
 # (not lent: riding, songs, scenes, doors and stairs sized to one Link, and idling: nothing he wears or uses asks for them)
-KEPT = re.compile(r"Horse|Ocarina|^Evt_|^Demo_|^Dm_|^Door|^Stair_|^Wait_Service|^Fishing_|^Voice_|_Facial|^Pose_Ruto"
-                  r"|Bow|Sling")   # (nor the bow's and the slingshot's: each age draws his own for the other's, host/radial_menu_game.c)
+KEPT = re.compile(r"Horse|Ocarina|^Evt_|^Demo_|^Dm_|^Door|^Stair_|^Wait_Service|^Fishing_|^Voice_|_Facial|^Pose_Ruto")
+# ((Triforce) the bow's and the slingshot's are lent too: Mechanics > Items' Bow as Child, Slingshot as Adult has each age wield the
+# other's; with it off each draws his own for the other's as before (host/radial_menu_game.c timeless_ranged) and they go unplayed)
 # young Link holds the long sword as the N64's did a grown man's: upside down, turned over between his two hands on its handle (the N64
 # menu's figure has it so too: gpu/vk/link_preview.cpp)
 UPENDED = {"Child": ("LSword", "Weapon_L", -0.1)}
@@ -63,8 +64,10 @@ def rest_lengths(rom, age):
 
 # What Link keeps ready to draw (his ActorHolderParam) and what he throws or shoots (his ShooterParam), by age: an item whose actor is
 # not among them is never drawn. The other age's are put in: {borrower: (the holder's entries, the shooter's actors)}
-HELD = {"Child": (("Item_Hammer", "Item_Hookshot", "Item_Longshot"), ("Shootable_Hook", "Shootable_HookLong", "PlayerShockWave")),
-        "Adult": (("Item_DekuStick",), ("Weapon_Boomerang",))}
+# ((Triforce) and each age's ranged weapon and its shot: the bow and its arrow for young Link, the slingshot and its seed for the adult)
+HELD = {"Child": (("Item_Hammer", "Item_Hookshot", "Item_Longshot", "Weapon_Range_Bow"),
+                  ("Shootable_Hook", "Shootable_HookLong", "PlayerShockWave", "NormalArrow")),
+        "Adult": (("Item_DekuStick", "Weapon_Range_SlingShot"), ("Weapon_Boomerang", "Shootable_DekuSeed"))}
 HOLDER = "Component/ActorHolderParam/Player_%s.game__component__ActorHolderParam.bgyml"
 SHOOTER = {"Child": "Component/ShooterParam/Player_Child.game__component__ShooterParam.bgyml",
            "Adult": "Component/ShooterParam/Player.game__component__ShooterParam.bgyml"}
