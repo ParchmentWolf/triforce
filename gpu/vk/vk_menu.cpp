@@ -9438,7 +9438,7 @@ void draw_files(ui::Ctx& c) {
 }
 
 /// ((Triforce) the Randomizer page's settings as OOTRR's settings file, {"<id>": value, ...} (rando_rows.h kSettings: true or false,
-/// a choice's id, a number), beside triforce_options.ini as randomizer_seed.json for host/rando_seed.c. true when written
+/// a choice's id, a number; and kGameOwn, the skips the game's own rows do, off), beside triforce_options.ini as randomizer_seed.json for host/rando_seed.c. true when written
 bool rando_settings_write() {
     std::string j = "{";
     for (int i = 0; i < rando_rows::kCount; i++) {
@@ -9453,6 +9453,9 @@ bool rando_settings_write() {
             else j += ours;   // (true, false, or a number's text)
         }
     }
+    // ((Triforce) the skips the game has rows of its own for (FasterQuest's): off in the seed, the game's rows doing them
+    for (int i = 0; i < rando_rows::kGameOwnCount; i++)
+        j += rando_rows::kCount || i ? ",\n  \"" : "\n  \"", j += rando_rows::kGameOwn[i][0], j += "\": ", j += rando_rows::kGameOwn[i][1];
     j += "\n}\n";
     const std::string p = ini_path(), path = p.substr(0, p.find_last_of("\\/") + 1) + "randomizer_seed.json";
     FILE* f = fopen(path.c_str(), "wb");

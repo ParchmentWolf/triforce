@@ -12,7 +12,8 @@ The page follows OOTRR's app: its pages and their sections as headings, each set
 words and choices where the menu has one). Left out: the choices OOTRR marks as not working yet (and a setting left with
 one choice), its stubs (settings to come), a setting it marks unsupported, the settings that are lists (starting items and
 songs, character hints, excluded locations: pages of their own, later), and its Cosmetics and Debug pages (the game has its
-own). Each row's value is an index: an On/Off's 0 or 1, a choice's place among those shown, a number's own value; the
+own), and the skips the game has of its own (FasterQuest's: GAME_OWN, written to OOTRR as off, so a seed leaves them to the
+game's rows). Each row's value is an index: an On/Off's 0 or 1, a choice's place among those shown, a number's own value; the
 setting's value OOTRR takes for it is in kSettings, to write a seed's settings from. Saved in randomizer_options.ini as
 rr_<id> (vk_menu.cpp rando_row: an id of OOTRR's is a key of the game's too, damage_taken).
 """
@@ -24,6 +25,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SKIP_PAGES = {"cosmetics", "debug"}
 SKIP_KINDS = {"multi", "list"}
+# ((Triforce) OOTRR's skips the game has rows of its own for (Options > Gameplay > FasterQuest: Opening, Unlock Cutscene Skips, Item
+# Pickups and Big Chests, First Pickup Text, Area Intros, Tower Escape): not on the Randomizer page, and written to every seed's
+# settings as off (their value as OOTRR's settings file writes it), so the seed leaves them to the game's own rows
+GAME_OWN = {"skip_intro": "false", "skip_cutscenes": '"off"', "faster_chests": "false", "skip_first_pickup_text": "false",
+            "skip_area_intros": "false", "skip_tower_escape": "false"}
 
 
 def c_str(text):
@@ -93,7 +99,7 @@ def rows_of(schema):
             made = []
             for sid in sec.get("ids", []):
                 s = settings.get(sid)
-                if not s or s.get("unsupported") or s["kind"] in SKIP_KINDS:
+                if not s or s.get("unsupported") or s["kind"] in SKIP_KINDS or sid in GAME_OWN:
                     continue
                 r = row_of(s, views.get(sid))
                 if r:
@@ -136,7 +142,12 @@ def header(schema, version):
     for i, (sid, (label, tip, kind, opts, lo, hi, default, jt)) in enumerate(settings):
         h.append("    {%s, %s, %d, %s, %d, '%s'}," % (c_str(sid), "kChoice" if kind == "choice" else "kNumber", len(opts),
                                                   "ours%d" % i if kind == "choice" else "nullptr", default, jt))
-    h += ["};", "}   // namespace rando_rows", "",
+    h.append("};")
+    h.append("/// ((Triforce) OOTRR's skips the game has rows of its own for (FasterQuest's): each seed's settings say them off, OOTRR's text")
+    ids = [k for k in GAME_OWN if k in {s["id"] for s in schema["settings"]}]
+    h.append("inline const char* const kGameOwn[][2] = {%s};" % ", ".join("{%s, %s}" % (c_str(k), c_str(GAME_OWN[k])) for k in ids))
+    h.append("constexpr int kGameOwnCount = %d;" % len(ids))
+    h += ["}   // namespace rando_rows", "",
           "// (the rows themselves, vk_menu.cpp's rows[]: its MENU_HEADING, tx_onoff, TAB_RANDO)", "#define RANDO_ROWS \\"]
     i = 0
     for title, r, sid in rows:
