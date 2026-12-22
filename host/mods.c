@@ -440,6 +440,35 @@ static int big_shields_romfs(const char *rel, const char *key, const Entry *e, c
     snprintf(out, cap, "%s\\%s", big_shields_root, rel);
     return 1;
 }
+/* ((Triforce) fasterquest/romfs: FasterQuest's Skips that are copies of the game's own files (scripts/add_anims/fasterquest.py),
+   each given while its row is on, as the game loads it (a mod's own file is left as it is) */
+static char fasterquest_root[MAX_PATH];
+static void fasterquest_scan(void) {
+    char root[MAX_PATH];
+    hos_game_path_a(root, sizeof root);
+    char *slash = (char *)last_sep(root);
+    if (!slash) return;
+    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "fasterquest\\romfs");
+    if (GetFileAttributesA(root) != INVALID_FILE_ATTRIBUTES) snprintf(fasterquest_root, sizeof fasterquest_root, "%s", root);
+}
+static int fasterquest_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
+    int rx_option(int id, int otherwise);
+    int hos_ini_option(const char *name, int otherwise);
+    static const struct { const char *key; int option; const char *ini; } files[] = {
+        {"event/eventsetting/eventsettingcomponent/skipsetting/disableskip.engine__event__skipsetting.bgyml", HOS_OPT_SKIP_UNLOCK, "skip_unlock"},
+        {"event/eventflow/dm_sy_get.bfevfl.zs", HOS_OPT_FAST_PICKUPS, "fast_pickups"},
+        {"event/eventflow/dm_sy_treasurebox.bfevfl.zs", HOS_OPT_FAST_PICKUPS, "fast_pickups"},
+        {"event/eventflow/dm_sy_treasureboxsmall.bfevfl.zs", HOS_OPT_FAST_PICKUPS, "fast_pickups"},
+    };
+    if (!fasterquest_root[0] || e) return 0;
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++)
+        if (!strcmp(key, files[i].key)) {
+            if (rx_option(files[i].option, hos_ini_option(files[i].ini, 0)) <= 0) return 0;
+            snprintf(out, cap, "%s\\%s", fasterquest_root, rel);
+            return 1;
+        }
+    return 0;
+}
 static char linkle_packs[2][MAX_PATH];   /* (linkle_packs_make: the adult's, the child's) */
 static int timeless_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
     int rx_option(int id, int otherwise);
@@ -702,6 +731,7 @@ void hos_mods_init(const char *image_path) {
     add_anims_scan();
     timeless_scan();
     big_shields_scan();
+    fasterquest_scan();
     all_text_scan();
     mods_scan();
     rando_seed_scan();   /* ((Triforce) game modes: a randomizer seed's files over the mods' */
@@ -733,6 +763,7 @@ int hos_mods_romfs(const char *rel, char *out, size_t cap) {
     Entry *e = table_n ? find(key) : NULL;
     if (timeless_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
     if (big_shields_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Child holds big shields' */
+    if (fasterquest_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) FasterQuest's Skips' files */
     int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char *out, size_t cap);   /* ((Triforce) Link's parts' textures, marked for his colours: oot_cosmetics.c */
     if (hos_cosmetics_romfs(rel, key, e && !e->is_dir ? e->host : NULL, out, cap)) return 1;
     if (!e || e->is_dir) return hos_prompts_romfs(key, out, cap) || hos_scenes_romfs(key, out, cap);

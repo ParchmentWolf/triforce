@@ -2494,6 +2494,9 @@ TIMELESS_PLACES = (   # (the function's head, the call, the hook, 1 when it goes
     ("void f_830350a0(Ctx *__restrict A64_NOESC c) {\n", "c->x[30] = 0x83035360ULL; f_82dd7f60(c);\n", TIMELESS_DRAW, 0),
     ("void f_80398360(Ctx *__restrict A64_NOESC c) {\n", "    recomp_store8(c,(c->x[19] + c->x[24]),(uint64_t)0);\n", SUPER_TUNIC, 0),
     ("void f_82ec2050(Ctx *__restrict A64_NOESC c) {\n", "    c->x[8]=recomp_load8(c,c->x[0] + 0);\n", TIMELESS_BIND_ON, 0),
+)
+# ((Triforce) Mechanics > Items' Child holds big shields' own (host/oot_shield_button.c), made with Timeless Equipment's
+BIG_SHIELD_PLACES = (
     ("void f_82b025d0(Ctx *__restrict A64_NOESC c) {\n", "c->x[30] = 0x82b02864ULL; f_804d6db0(c);\n", BIG_SHIELD_CHILD, 0),
 )
 TIMELESS_DECL = ("extern int hos_oot_timeless_slot(uint32_t slot);\nextern void hos_oot_timeless_bone(Ctx *c);\n"
@@ -2505,7 +2508,7 @@ TIMELESS_DECL = ("extern int hos_oot_timeless_slot(uint32_t slot);\nextern void 
 def patch_timeless(s):
     """The Timeless Equipment row's calls: (s, how many of its places are in s, made now or before)"""
     done = 0
-    for head, call, hook, before in TIMELESS_PLACES:
+    for head, call, hook, before in TIMELESS_PLACES + BIG_SHIELD_PLACES:
         at = _function(s, head)
         if at is None:
             continue
@@ -3471,8 +3474,8 @@ def apply(gen, *, protect_hearts=False, required=False):
         print("oot_patches: WARNING: the save request for the Autosave row was found at %d of 1 place" % autosave_sites)
     if protect_hearts and amiibo_sites != 1:   # (without it the Unlimited amiibo uses row does nothing: host/oot_amiibo_uses.c)
         print("oot_patches: WARNING: the amiibo's once-a-day check for the Unlimited amiibo uses row was found at %d of 1 place" % amiibo_sites)
-    if protect_hearts and timeless_sites != len(TIMELESS_PLACES):   # (without them young Link wears no tunic or boots, or a giant's)
-        print("oot_patches: WARNING: the Timeless Equipment row's places were found %d times, not %d" % (timeless_sites, len(TIMELESS_PLACES)))
+    if protect_hearts and timeless_sites != len(TIMELESS_PLACES) + len(BIG_SHIELD_PLACES):   # (without them young Link wears no tunic or boots, or a giant's)
+        print("oot_patches: WARNING: the Timeless Equipment row's places were found %d times, not %d" % (timeless_sites, len(TIMELESS_PLACES) + len(BIG_SHIELD_PLACES)))
     if protect_hearts and no_clip_sites != 1:   # (without it Cheats' No Clip goes through nothing)
         print("oot_patches: WARNING: the No Clip row's place was found %d times, not 1" % no_clip_sites)
     if protect_hearts and boost_sites != 1:   # (without it Cheats' Epona Boost does nothing)

@@ -3426,6 +3426,23 @@ Row rows[] = {
     {TAB_FASTQ, "Opening", &opts.skip_opening, 0, 1, 1, tx_onoff,
      "A new game starts without the opening movie and Navi waking Link. Later cutscenes play as usual.",
      nullptr, false, true, -1, false, "skip_opening"},
+    // ((Triforce) host/oot_skips.c: the game's own "already seen" flags set while a save plays, so each scene never starts
+    {TAB_FASTQ, "Area Intros", &opts.skip_area_intros, 0, 1, 1, tx_onoff,
+     "The look round an area or a dungeon's entrance on your first visit is skipped. Scenes that move the story on still play.",
+     nullptr, false, true, -1, false, "skip_area_intros"},
+    {TAB_FASTQ, "Tutorials", &opts.skip_tutorials, 0, 1, 1, tx_onoff,
+     "The button guides that pop up the first time you get an item or a move, and Navi's shield hints, are skipped.",
+     nullptr, false, true, -1, false, "skip_tutorials"},
+    {TAB_FASTQ, "First Pickup Text", &opts.skip_first_pickup, 0, 1, 1, tx_onoff,
+     "Rupees, hearts, magic and ammunition you have the bag for are picked up without their first time \"You got\" box.",
+     nullptr, false, true, -1, false, "skip_first_pickup"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the game's skip lock served unlocked, as the game loads it
+    {TAB_FASTQ, "Unlock Cutscene Skips", &opts.skip_unlock, 0, 1, 1, tx_onoff,
+     "The cutscenes the game won't let you skip can be skipped with the button too: the opening movie, the credits movie and the title screen demos.",
+     nullptr, false, true, -1, false, "skip_unlock"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the item get and chest scenes with their waits shortened
+    {TAB_FASTQ, "Faster Item Pickups", &opts.fast_pickups, 0, 1, 1, tx_onoff,
+     "Getting an item and opening a chest play their pauses faster.", nullptr, false, true, -1, false, "fast_pickups"},
     MENU_HEADING(TAB_FASTQ, "Speedups"),
     {TAB_FASTQ, "Text speed", &opts.text_speed, 0, 3, 1, tx_text_speed,
      "How fast dialogue and messages appear.", hn_text_speed, false, true, -1, false, "text_speed"},

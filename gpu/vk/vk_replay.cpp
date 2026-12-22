@@ -11867,7 +11867,12 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_CAMERA_CENTERING) return opts.camera_centering != 0;   // ((Triforce) the Camera centering row, host/mouse_native.c)
         if (id == HOS_OPT_CAMERA_FOLLOW) return std::clamp(opts.camera_follow, 0, 4);   // ((Triforce, 12-04) the Camera follows again row, host/mouse_native.c)
         if (id == HOS_OPT_DAMAGE_TAKEN) return std::clamp(opts.damage_taken, 0, 3);   // ((Triforce) the Damage taken row, host/oot_damage.c)
-        if (id == HOS_OPT_SKIP_OPENING) return opts.skip_opening != 0;   // ((Triforce) the Skip opening row, host/oot_opening.c)
+        if (id == HOS_OPT_SKIP_OPENING) return opts.skip_opening != 0;
+        if (id == HOS_OPT_SKIP_AREA_INTROS) return opts.skip_area_intros != 0;   // ((Triforce) FasterQuest's Skips, host/oot_skips.c
+        if (id == HOS_OPT_SKIP_TUTORIALS) return opts.skip_tutorials != 0;
+        if (id == HOS_OPT_SKIP_FIRST_PICKUP) return opts.skip_first_pickup != 0;
+        if (id == HOS_OPT_SKIP_UNLOCK) return opts.skip_unlock != 0;
+        if (id == HOS_OPT_FAST_PICKUPS) return opts.fast_pickups != 0;   // ((Triforce) the Skip opening row, host/oot_opening.c)
         if (id == HOS_OPT_SKIP_TITLE) return opts.skip_title != 0;   // ((Triforce) the Skip title screen row, host/oot_autoload.c)
         if (id == HOS_OPT_AUTOSAVE) return opts.autosave != 0;   // ((Triforce) the Autosave row, host/oot_autosave.c)
         if (id == HOS_OPT_CHEAT_SPEED) return menu_link_speed();   // ((Triforce) FasterQuest's Movement speed, host/hos_main.c)

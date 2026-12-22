@@ -2353,6 +2353,21 @@ def big_shields(out, romfs):
         print("big shields' packs made (big_shields/)", flush=True)
 
 
+def fasterquest(out, romfs):
+    """((Triforce) FasterQuest's Skips that are copies of the game's own files (scripts/add_anims/fasterquest.py), made from this
+    game's own into <out>/fasterquest; host/mods.c serves each with its row on. Without them those rows do nothing"""
+    tool = os.path.join(ROOT, "scripts", "add_anims", "fasterquest.py")
+    folder = os.path.join(out, "fasterquest")
+    shutil.rmtree(folder, ignore_errors=True)
+    if not os.path.exists(tool) or importlib.util.find_spec("zstandard") is None:
+        return
+    if run(PY + [tool, out, "--romfs", romfs], check=False, output=sys.stderr):
+        shutil.rmtree(folder, ignore_errors=True)
+        print("FasterQuest's files were not made: its Unlock Cutscene Skips row does nothing", flush=True)
+    else:
+        print("FasterQuest's files made (fasterquest/)", flush=True)
+
+
 def text_tweaks(out, romfs):
     """((Triforce) the gameplay features' texts (scripts/text_tweak/texts: the team's wording alone, none of the game's): made
     from this game's own files into <out>/text_tweak, every language; host/mods.c serves them in every mode. Without them, or
@@ -3828,6 +3843,7 @@ def main(a=None):
     add_anims(out, romfs)   # (before VR's texts: their size tables are made over its)
     lend_anims(out, romfs)   # ((Triforce) after the added animations: its size table is made over theirs
     big_shields(out, romfs)   # ((Triforce) Mechanics > Items' Child holds big shields (the packs keep their sizes)
+    fasterquest(out, romfs)   # ((Triforce) FasterQuest's Skips' files (they keep their sizes)
     text_tweaks(out, romfs)   # ((Triforce) the gameplay features' texts, from the prompts' text archive: after them
     vr_texts(out, romfs)   # ((Triforce VR) VR's texts, from the prompts' text archive: after them
     # ((Triforce, 11-24) the Graphics page's Foliage and Rain rows: lighter copies of the game's own settings files, made from
