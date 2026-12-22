@@ -203,7 +203,8 @@ enum MenuTab {
     TAB_DF_BOSS = TAB_DF_MINI + 1,
     TAB_DF_ONE = TAB_DF_BOSS + 1,        // ((Triforce) one named enemy's or boss's own modifiers (df_one_open)
     TAB_RANDO = TAB_DF_ONE + 1,          // ((Triforce) Gameplay's Game Modes: the Randomizer page, OOTRR's settings (rando_rows.h)
-    TAB_HIDDEN = TAB_RANDO + 1    // ((Triforce, options_version 7) saved values a merged row stands for: never shown, merged_rows.h)
+    TAB_ITEMS = TAB_RANDO + 1,           // ((Triforce) the Mechanics page's Items page: Equipment's rows
+    TAB_HIDDEN = TAB_ITEMS + 1    // ((Triforce, options_version 7) saved values a merged row stands for: never shown, merged_rows.h)
 };
 /// (a slot for every tab and page that shows rows: tab_selected, and the rows' scrolling, scroll_at and its kin)
 constexpr int kTabSlots = TAB_HIDDEN;
@@ -254,6 +255,7 @@ constexpr char kCosRow[] = "Cosmetics";   // ((Triforce) it opens kCosPage: cos_
 constexpr int kCosPage = 12;   // (page: see kModsPage)
 constexpr char kDifficultyRow[] = "Difficulty";   // ((Triforce) the Mechanics page's row that opens the Difficulty page)
 constexpr char kRandoRow[] = "Randomizer";   // ((Triforce) Gameplay's Game Modes: the row that opens the Randomizer page
+constexpr char kItemsRow[] = "Items";   // ((Triforce) the Mechanics page's row that opens the Items page
 constexpr char kDfEnemyRow[] = "Lesser Enemies";   // ((Triforce) the Difficulty page's rows that open its three pages
 constexpr char kDfMiniRow[] = "Mini-Bosses";
 constexpr char kDfBossRow[] = "Bosses";
@@ -277,6 +279,7 @@ constexpr SubPage kSubPages[] = {
     {TAB_FASTQ, TAB_GAMEPLAY, kFastQRow, kFastQRow},
     {TAB_CHEATS, TAB_GAMEPLAY, kCheatsRow, kCheatsRow},
     {TAB_DIFFICULTY, TAB_MECH, kDifficultyRow, kDifficultyRow},
+    {TAB_ITEMS, TAB_MECH, kItemsRow, kItemsRow},
     {TAB_DF_ENEMY, TAB_DIFFICULTY, kDfEnemyRow, kDfEnemyRow},
     {TAB_DF_MINI, TAB_DIFFICULTY, kDfMiniRow, kDfMiniRow},
     {TAB_DF_BOSS, TAB_DIFFICULTY, kDfBossRow, kDfBossRow},
@@ -3111,8 +3114,29 @@ Row rows[] = {
      "The quick inventory menu on L and R.", hn_item_overlay, false, true, -1, false, "item_menu_overlay"},
     {TAB_MECH, "Right handed Link", &opts.right_handed, 0, 1, 1, tx_onoff,
      "Which hand Link holds his sword in.", hn_right_handed, false, true},
+    {TAB_MECH, kItemsRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_ITEMS page: kSubPages)
+     "What Link's items and equipment do when you put them on."},
     {TAB_MECH, kDifficultyRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_DIFFICULTY page: kSubPages; shown once it has rows)
      "How hard the game is."},
+    MENU_HEADING(TAB_ITEMS, "Equipment"),
+    // ((Triforce) radial_menu.cpp dpad_put: every put on the D-pad and the C buttons (the radial menus, the item bar, the pause
+    // and N64 menus); the item flies off back to where it was chosen
+    {TAB_ITEMS, "Allow unequipping items", &opts.allow_unequip, 0, 1, 1, tx_onoff,
+     "Putting an item on a D-pad direction or C button that already holds it empties that button.", nullptr, false, true, -1,
+     false, "allow_unequip"},
+    // ((Triforce) host/radial_menu_game.c gear_put_on and the pause menu's Equipment page: the empty value a new game starts with
+    {TAB_ITEMS, "Equipment Toggle", &opts.equip_toggle, 0, 1, 1, tx_onoff,
+     "Choosing the sword or shield Link already has equipped takes it off.", nullptr, false, true, -1, false, "equip_toggle"},
+    // ((Triforce) host/mods.c big_shields_romfs: the big shields' packs without their crouching tag, as the game loads one
+    {TAB_ITEMS, "Child holds big shields", &opts.child_big_shield, 0, 1, 1, tx_onoff,
+     "Young Link guards standing with the Hylian or Mirror Shield, as he does with the Deku Shield, instead of crouching behind it.",
+     nullptr, false, true, -1, false, "child_big_shield"},
+    MENU_HEADING(TAB_ITEMS, "Bow/Slingshot"),
+    // ((Triforce) Timeless Equipment's: each age's ranged weapon lent to the other (scripts/add_anims/lend_anims.py), the swap
+    // host/radial_menu_game.c timeless_ranged makes otherwise left off
+    {TAB_ITEMS, "Bow as Child, Slingshot as Adult", &opts.cross_ranged, 0, 1, 1, tx_onoff,
+     "With Timeless Equipment on, young Link shoots the Bow and adult Link the Slingshot, instead of each using his own.", nullptr,
+     false, true, -1, false, "cross_ranged"},
     MENU_HEADING(TAB_DIFFICULTY, "Difficulty"),
     // (Triforce: host/oot_damage.c, Link's life as the game writes it after a hit; taken at once)
     {TAB_DIFFICULTY, "Hurt Scaling", &opts.damage_taken, 0, 3, 1, tx_damage_taken,
@@ -3178,6 +3202,31 @@ Row rows[] = {
     {TAB_FASTQ, "Opening", &opts.skip_opening, 0, 1, 1, tx_onoff,
      "A new game starts without the opening movie and Navi waking Link. Later cutscenes play as usual.",
      nullptr, false, true, -1, false, "skip_opening"},
+    // ((Triforce) host/oot_skips.c: the game's own "already seen" flags set while a save plays, so each scene never starts
+    {TAB_FASTQ, "Area Intros", &opts.skip_area_intros, 0, 1, 1, tx_onoff,
+     "The look round an area or a dungeon's entrance on your first visit is skipped. Scenes that move the story on still play.",
+     nullptr, false, true, -1, false, "skip_area_intros"},
+    {TAB_FASTQ, "Tutorials", &opts.skip_tutorials, 0, 1, 1, tx_onoff,
+     "The button guides that pop up the first time you get an item or a move, and Navi's shield hints, are skipped.",
+     nullptr, false, true, -1, false, "skip_tutorials"},
+    {TAB_FASTQ, "First Pickup Text", &opts.skip_first_pickup, 0, 1, 1, tx_onoff,
+     "Rupees, hearts, magic and ammunition you have the bag for are picked up without their first time \"You got\" box.",
+     nullptr, false, true, -1, false, "skip_first_pickup"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the game's skip lock served unlocked, as the game loads it
+    {TAB_FASTQ, "Unlock Cutscene Skips", &opts.skip_unlock, 0, 1, 1, tx_onoff,
+     "The cutscenes the game won't let you skip can be skipped with the button too: the opening movie, the credits movie and the title screen demos.",
+     nullptr, false, true, -1, false, "skip_unlock"},
+    // ((Triforce) host/mods.c fasterquest_romfs: Defeat_Ganon's map change and the tower's anchor to the field below it
+    {TAB_FASTQ, "Tower Escape", &opts.skip_tower, 0, 1, 1, tx_onoff,
+     "After Ganondorf falls, Link goes straight to the field below his tower for the last battle, without the escape from the collapsing castle.",
+     nullptr, false, true, -1, false, "skip_tower"},
+    // ((Triforce) host/mods.c fasterquest_romfs (the story flows, scripts/add_anims/story_skip.py) and host/oot_skips.c (the Temple
+    // of Time's and the owls' played flags)
+    {TAB_FASTQ, "Story Scenes", &opts.skip_story, 0, 1, 1, tx_onoff,
+     "Story cutscenes are cut short and you still get what each one gives: Saria's gift, the Master Sword and Rauru's medallion, "
+     "the Light Arrows and Sheik's songs. Zelda's escape, the owls that stop you, the Temple of Time's first visit and the burning "
+     "of Kakariko are skipped too.",
+     nullptr, false, true, -1, false, "skip_story"},
     MENU_HEADING(TAB_FASTQ, "Speedups"),
     {TAB_FASTQ, "Text speed", &opts.text_speed, 0, 3, 1, tx_text_speed,
      "How fast dialogue and messages appear.", hn_text_speed, false, true, -1, false, "text_speed"},
@@ -3185,6 +3234,22 @@ Row rows[] = {
     // player steers him)
     {TAB_FASTQ, "Movement speed", &opts.move_speed, 0, kLinkSpeeds - 1, 1, tx_move_speed,
      "How fast Link walks, runs and swims, as a multiple of his own speed.", nullptr, false, true, -1, false, "movement_speed"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the item get and chest scenes with their waits shortened
+    {TAB_FASTQ, "Item Pickups", &opts.fast_pickups, 0, 1, 1, tx_onoff,
+     "Getting an item and opening a chest play their pauses faster.", nullptr, false, true, -1, false, "fast_pickups"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the get flow's description lines and the pickup window cut
+    {TAB_FASTQ, "Item Gets", &opts.short_gets, 0, 1, 1, tx_onoff,
+     "Getting an item says only \"You got\" it, without the item's description or the pickup window after it. Gold Skulltula tokens still say how many you have.",
+     nullptr, false, true, -1, false, "short_gets"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the big chest's Success_ calls a copy of the small one's; its event tables are read
+    // as the game starts
+    {TAB_FASTQ, "Big Chests", &opts.big_chests, 0, 1, 1, tx_onoff,
+     "Link opens a big chest the way he opens a small one, without the long big chest scene. From the next start.",
+     nullptr, true, true, -1, false, "big_chests"},
+    // ((Triforce) host/mods.c fasterquest_romfs: the Skull Kids' flow of one 6-note turn
+    {TAB_FASTQ, "Ocarina Minigame", &opts.fast_skull_kids, 0, 1, 1, tx_onoff,
+     "The Skull Kids' song game in the Lost Woods is one round of 6 notes, and winning it gives the Piece of Heart. The rupee prizes of the shorter rounds are gone.",
+     nullptr, false, true, -1, false, "fast_skull_kids"},
     MENU_HEADING(TAB_1998, "1998 Features"),
     {TAB_1998, "N64 Menu", &opts.menu_1998, 0, 1, 1, tx_onoff,   // ((Triforce) radial_menu.cpp: the N64 menu on Start
      "Replaces the in-game menu with a recreation of the N64 Start menu.", hn_menu_1998, false, true, -1, false, "menu_1998"},
@@ -3406,6 +3471,7 @@ int tabs_shown() { return debug_shown() ? TAB_COUNT : TAB_COUNT - 1; }
 // caption and guides are under the same plates, ours, which are opaque. Back on one of ours is the game's Back too
 // (host/nn_hid.c). TRIFORCE_OPTIONS_TABS=0: off (the game's Options as it is, ours through F1 alone)
 std::atomic<int64_t> game_options_ns{0};   // (prof_now at the last frame the host said so; 0 never)
+std::atomic<int64_t> game_options_frame{0};   // ((Triforce) and game_frames then: a slow game frame is not the screen gone)
 // ((Triforce, 11-20) that screen chosen from the pause menu (the host's word 2): its guides band may end sooner, game_grid.h
 // kPauseGuideBandRight)
 std::atomic<bool> game_options_from_pause{false};
@@ -3622,10 +3688,14 @@ bool overlay_allowed() {
     static const bool on = (getenv("TRIFORCE_INGAME_MENU") && atoi(getenv("TRIFORCE_INGAME_MENU")) != 0) || !embed_allowed();
     return on;
 }
-/// The game's Options screen ran within the last quarter second
+/// The game's Options screen ran within the last quarter second, or at the game's last frame or the one before however long
+/// ago that was ((Triforce) a slow game frame, a setting's apply, a shader's compile or the window behind another, is no
+/// screen gone: it was, and our tabs over it closed, the game's own list back in front of a page of ours, mods_list_age's way)
 bool game_options_shown() {
     const int64_t t = game_options_ns.load(std::memory_order_relaxed);
-    return embed_allowed() && t && prof_now() - t < 250000000LL;
+    if (!embed_allowed() || !t) return false;
+    const int64_t frames = game_frames.load(std::memory_order_relaxed) - game_options_frame.load(std::memory_order_relaxed);
+    return (frames >= 0 && frames <= 2) || prof_now() - t < 250000000LL;
 }
 // (a line shown for a moment at the foot of the screen: the Debug tab unlocked or locked while the options are closed)
 char notice_text[64] = "";
@@ -5324,8 +5394,8 @@ int scrolled_to[kTabSlots];
     for (int& s : scrolled_to) s = -1;
     return true;
 }();
-static_assert(kTabSlots == 28, "a slot for each tab, the Motion page, the Controls page, the Remembered page, the Simulated turf page and "
-                               "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest, Cheats and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's; then Game Modes' Randomizer page)");
+static_assert(kTabSlots == 29, "a slot for each tab, the Motion page, the Controls page, the Remembered page, the Simulated turf page and "
+                               "the pages of kSubPages after it ((Triforce, 12-08) the Ray tracing page, the DLSS 5 page, then Mechanics, 1998 Features, FasterQuest, Cheats and Difficulty, and Difficulty's Lesser Enemies, Mini-Bosses, Bosses and one named one's; then Game Modes' Randomizer page, Mechanics' Items page)");
 float scroll_want[kTabSlots];   // (where scroll_at is going: the wheel moves it, a new selection too)
 // ((Triforce) the page slider: the scroll bar beside a list (scroll_bar), taken by the mouse. The owner: "I want you to make
 // that accessible for mouse. So when a player clicks that, it should be able to move up or down. How a normal touch slider
@@ -9536,9 +9606,9 @@ void draw_radial_menu(ui::Ctx& c, int kind, int picked) {
     if (n <= 0) return;
     const ImVec2 mid(c.w * 0.5f, c.h * 0.5f);
     const float R = 0.36f * std::min(c.w, c.h), r = 0.34f * R, pi = 3.14159265f, step = 2 * pi / n;
-    // ((Triforce) the item radial menu's first slot centred at the top; the gear's a half slot on: a third's edge at the top,
-    // its swords, tunics and shields three thirds)
-    const float turn = kind == RADIAL_MENU_GEAR ? 0.5f : 0.0f;
+    // ((Triforce) each radial menu's first slot centred at the top; the gear's in four groups of three (the tunics at the top,
+    // the swords, the boots and the mask, the shields), a heavier line between them)
+    const float turn = 0.0f;
     c.d->AddCircleFilled(mid, R, ui::rgba(24, 18, 12, 235), 96);
     const auto at = [&](float a, float rad) { return ImVec2(mid.x + std::sin(a) * rad, mid.y - std::cos(a) * rad); };
     // (each slot's icon as large as fits between its lines and the rings)
@@ -9555,7 +9625,7 @@ void draw_radial_menu(ui::Ctx& c, int kind, int picked) {
             for (int k = 12; k >= 0; k--) c.d->PathLineTo(at(a0 + (a1 - a0) * k / 12, r));
             c.d->PathFillConcave(ui::rgba(150, 112, 50, 235));
         }
-        c.d->AddLine(at(a0, r), at(a0, R), ui::kGold, kind == RADIAL_MENU_GEAR && i % 3 == 0 ? 4.0f : 2.0f);
+        c.d->AddLine(at(a0, r), at(a0, R), ui::kGold, kind == RADIAL_MENU_GEAR && i % 3 == 2 ? 4.0f : 2.0f);
         // (its count between the icon and the inner ring, its swaps by the outer one; none while it flies to the D-pad: pulled)
         if (i != fly_slot && radial_menu_slot(kind, i, &s)) {
             ImVec2 spot = at(ai, ring);
@@ -9917,6 +9987,7 @@ static N64Look n64_look(const char* tx) {
     static const struct { const char* tex; bool mirror; float deg, sx, sy, ox, oy; } kTurn[] = {
         {"Weapon_Range_Bow", true, 0, 1, 1, 0.1f, -0.1f},     {"Weapon_Range_SlingShot", true, 40, 0.9f, 0.9f, 0, 0},
         {"Item_Hammer", true, 80, 1, 1, -0.1f, 0},                {"Item_Arrow_Fire", false, -90, 1.25f, 1.25f, 0, 0},
+        {"Item_Arrow_Normal", false, -90, 1.25f, 1.25f, 0, 0},
         {"Item_Arrow_Ice", false, -90, 1.25f, 1.25f, 0, 0},       {"Item_Arrow_Light", false, -90, 1.25f, 1.25f, 0, 0},
         {"Item_DekuNut", true, -10, 0.9f, 0.9f, 0, 0},                  {"Item_Bomb", false, 40, 1, 1, 0, 0.05f},
         {"Item_Boomerang", false, -45, 1, 1, 0, 0},               {"Item_Ocarina_Time", true, -15, 1.1f, 1.1f, 0, 0},
@@ -11152,7 +11223,7 @@ static ImVec2 radial_slot_at(const ui::Ctx& c, int kind, int slot, float* icon) 
     }
     const int n = std::max(1, radial_menu_slots(kind));
     const float R = 0.36f * std::min(c.w, c.h), r = 0.34f * R, step = 2 * 3.14159265f / n, ring = 0.5f * (R + r);
-    const float a = (slot + (kind == RADIAL_MENU_GEAR ? 0.5f : 0.0f)) * step;
+    const float a = slot * step;
     *icon = 0.92f * std::min(2 * ring * std::sin(step * 0.5f), R - r);
     return ImVec2(c.w * 0.5f + std::sin(a) * ring, c.h * 0.5f - std::cos(a) * ring);
 }
@@ -12046,6 +12117,8 @@ int menu_grass_distance() { return __atomic_load_n(&opts.grass_distance, __ATOMI
 /// ((Triforce) Cheats' Health row, with the Debug tools on or off; off, -1: the host's own HOS_OOT_PROTECT_HEARTS)
 int menu_heart_protection() { return opts.infinite_health ? 1 : -1; }
 int menu_timeless_equipment() { return opts.timeless_equipment != 0; }
+int menu_allow_unequip() { return opts.allow_unequip != 0; }
+int menu_cross_ranged() { return opts.cross_ranged != 0 && opts.timeless_equipment != 0; }
 int menu_super_tunic() { return opts.super_tunic != 0; }
 int menu_fireproof_shield() { return opts.fireproof_shield != 0; }
 int menu_no_clip() { return opts.no_clip != 0; }
@@ -13172,6 +13245,7 @@ void menu_option_set(int id, int value) {
     }
     if (id == HOS_OPT_GAME_OPTIONS) {   // (Triforce: the game's own Options screen runs: each frame it does)
         game_options_ns.store(value ? prof_now() : 0, std::memory_order_relaxed);
+        game_options_frame.store(game_frames.load(std::memory_order_relaxed), std::memory_order_relaxed);
         game_options_from_pause.store(value == 2, std::memory_order_relaxed);
         return;
     }
@@ -13291,7 +13365,7 @@ static void bridge_fill(int i, MkwVkSetting* out) {
     static const char* const tabs[] = {"display", "graphics", "performance", "audio", "controls", "gameplay", "system", "debug",
                                        "motion", "controls", "graphics", "graphics", "display", "display", "audio", "controls", "graphics", "graphics",
                                        "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay", "gameplay",
-                                       "gameplay", "hidden"};   // ((Triforce) TAB_RANDO: Gameplay's
+                                       "gameplay", "gameplay", "hidden"};   // ((Triforce) TAB_RANDO, TAB_ITEMS: Gameplay's
     static_assert(sizeof tabs / sizeof tabs[0] == TAB_HIDDEN + 1, "a name for each MenuTab");
     const Row& r = rows[i];
     *out = MkwVkSetting{};

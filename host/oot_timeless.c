@@ -193,17 +193,53 @@ uint64_t hos_oot_timeless_draw(Ctx *c, uint64_t found, uint32_t key, uint64_t ho
 #define CHILD_HIPS 0.75f   /* (Skl_Root's rest height: young Link's 0.58, the adult's 0.91) */
 static const struct { const char *start; float size; } fit_parts[] = {
     {"Head", 1.06f}, {"Face", 1.06f}, {"Ear", 1.06f}, {"Eye", 1.06f},  {"Ph_Ear", 1.06f},  {"Ph_Cap", 0.90f}, {"Neck", 0.85f},
-    {"Ph_Collar", 0.85f}, {"Ph_Eri", 0.85f}, {"Arm", 0.95f}, {"Clav", 0.95f}, {"Ph_Shl", 0.95f}, {"Wrist", 0.95f},
-    {"Elbow", 0.95f}, {"Shoulder", 0.95f}, {"Leg", 1.05f}, {"Knee", 1.05f}, {"Ankle", 1.05f}, {"Waist", 0.86f},
+    {"Ph_Collar", 0.78f}, {"Ph_Eri", 0.78f}, {"Arm_2", 1.1f}, {"Wrist", 1.1f}, {"Ph_Sleeve_Back_2", 1.1f}, {"Ph_Sleeve_Down_2", 1.1f},
+    {"Ph_Sleeve_Front_2", 1.1f}, {"Ph_Sleeve_Up_2", 1.1f}, {"Ph_Sleeve", 1.05f}, {"Arm", 0.95f}, {"Clav", 0.95f}, {"Ph_Shl", 0.95f},
+    {"Shoulder", 0.95f}, {"Leg_1", 0.85f}, {"Ph_Elbow", 0.7f}, {"Leg", 1.4f}, {"Knee", 1.4f}, {"Ankle", 1.4f}, {"Waist", 0.86f},
     {"Skl_Root", 0.86f}, {"Ph_Skirt", 0.86f}, {"Pod", 0.86f}, {"Ph_Porch", 0.86f},
 };
 #define FIT_REST 0.82f   /* (the torso, and what is not named above) */
+/* (the torso's spine a little shorter than FIT_REST along it (its x), and it and its belts set down TORSO_DROP (the model's y),
+   their belts at the height of his own tunic's) */
+#define TORSO_LONG 0.92f
+/* (and some in the model's own axes, about the bone's place: x across him, y up, z front to back (Blender's x, z, y)) */
+static const struct { const char *start; float k[3]; } fit_model[] = {
+    {"Ph_SkirtAdult_3", {1.6f, 1, 1.5f}}, {"Ph_SkirtAdult_4", {1.6f, 1, 1.5f}},   /* (the skirt's flare, its lower two rows, wider) */
+};
+static void model_scale(float m[12], const float k[3]) {   /* (each row of the turn: the model's axis) */
+    for (int r = 0; r < 3; r++)
+        for (int j = 0; j < 3; j++) m[4 * r + j] *= k[r];
+}
+static const float *model_k(const char *name) {
+    for (unsigned i = 0; i < sizeof fit_model / sizeof *fit_model; i++)
+        if (!strncmp(name, fit_model[i].start, strlen(fit_model[i].start))) return fit_model[i].k;
+    return NULL;
+}
+#define TORSO_DEPTH 0.88f   /* (and front to back: depth, the spine's axis that is not along it nor toward his collarbones) */
+#define CLAVICLE_OUT 1.15f   /* (the collarbones longer than his: the sleeves' seams out at his shoulders, not in over the torso) */
+#define TORSO_DROP 0.015f
+static int torso_dropped(const char *name) {
+    static const char *const kDrop[] = {"Spine_", "Waist", "Ph_Belt", "Ph_WaistBelt", "Ph_Porch", "Pod_"};
+    for (unsigned i = 0; i < sizeof kDrop / sizeof *kDrop; i++)
+        if (!strncmp(name, kDrop[i], strlen(kDrop[i]))) return 1;
+    return 0;
+}
 /* The tunics' bones young Link has none of (the skirt's, which his own names otherwise, the collar's and the shoulders' edges, the
    pouch): nothing binds them, so they are placed here too. from: his bone, a skirt's own one or the parent's, or -1: the parent is
    another of these (parent); rest: the bone's place in its parent's (3 rows of 4), a skirt bone has none */
 #define OWN_BONES 96
-typedef struct { int16_t bone, from, parent, skirt; float size, rest[12]; } OwnBone;
-static struct { uint64_t tunic, wearer; int child, n, owns; float size[FIT_BONES]; OwnBone own[OWN_BONES]; } fits[4];   /* (by the two skeletons' resources) */
+typedef struct { int16_t bone, from, parent, skirt, drop; float size, rest[12], k[3]; } OwnBone;
+/* (the legs', the collarbones' and the arms': along each bone (axis, the one its next bone lies along; -1 none) it is made his
+   length (len, his next bone's distance over the tunic's), so the thigh ends at his knee and the shoulder where his arm comes
+   out; across it, size) */
+static struct {
+    uint64_t tunic, wearer;
+    int child, n, owns;
+    float size[FIT_BONES], len[FIT_BONES];
+    int8_t axis[FIT_BONES], drop[FIT_BONES], depth[FIT_BONES];
+    float k[FIT_BONES][3];
+    OwnBone own[OWN_BONES];
+} fits[4];   /* (by the two skeletons' resources) */
 static int fit_next;
 static SRWLOCK fit_lock = SRWLOCK_INIT;
 
@@ -266,7 +302,10 @@ static void own_bones_find(Ctx *c, int at) {   /* (under fit_lock) */
         if (his[i] >= 0 || fits[at].owns == OWN_BONES) continue;
         OwnBone *const b = &fits[at].own[fits[at].owns];
         memset(b, 0, sizeof *b);
-        b->bone = (int16_t)i, b->from = b->parent = -1, b->size = fits[at].size[i];
+        b->bone = (int16_t)i, b->from = b->parent = -1, b->size = fits[at].size[i], b->drop = (int16_t)torso_dropped(name);
+        b->k[0] = b->k[1] = b->k[2] = 1;
+        const float *mk = model_k(name);
+        if (mk) memcpy(b->k, mk, sizeof b->k);
         if (!strncmp(name, "Ph_SkirtAdult_", 14)) {   /* (his: Ph_Skirt_2_Back; the third of each row has _1 at its end) */
             char mine[56];
             for (int last = 0; last < 2 && b->from < 0; last++) {
@@ -285,6 +324,74 @@ static void own_bones_find(Ctx *c, int at) {   /* (under fit_lock) */
         own[i] = (int16_t)fits[at].owns++;
     }
 }
+static int bone_index(Ctx *c, uint64_t res, const char *want) {
+    char name[48];
+    for (int i = 0, n = recomp_load16(c, res + 0x38); i < n && i < BODY_BONES; i++)
+        if (bone_named(c, res, i, name) && !strcmp(name, want)) return i;
+    return -1;
+}
+static void legs_find(Ctx *c, int at) {   /* (under fit_lock) */
+    const uint64_t tunic = fits[at].tunic, wearer = fits[at].wearer;
+    char name[48], next[48];
+    for (int i = 0; i < fits[at].n; i++) {
+        static const char *const kLong[] = {"Leg", "Knee", "Clav", "Shoulder", "Arm", "Elbow"};   /* (the legs, the collarbones, the arms) */
+        int is_long = 0;
+        if (!bone_named(c, tunic, i, name)) continue;
+        for (unsigned l = 0; l < sizeof kLong / sizeof *kLong; l++) is_long |= !strncmp(name, kLong[l], strlen(kLong[l]));
+        if (!is_long) continue;
+        for (int k = i + 1; k < fits[at].n; k++) {
+            if ((int16_t)recomp_load16(c, recomp_load64(c, tunic + 0x10) + 0x58ULL * k + 0x22) != i || !bone_named(c, tunic, k, next) ||
+                !strncmp(next, "Ph_", 3))   /* (a helper bone's place is no length of it) */
+                continue;
+            const int his = bone_index(c, wearer, next);
+            if (his < 0) continue;
+            float t[3], b[3], tl = 0, bl = 0;
+            int axis = 0;
+            for (int j = 0; j < 3; j++) {
+                t[j] = (float)ld_f(c, recomp_load64(c, tunic + 0x10) + 0x58ULL * k + 0x4c + 4ULL * j);
+                b[j] = (float)ld_f(c, recomp_load64(c, wearer + 0x10) + 0x58ULL * his + 0x4c + 4ULL * j);
+                tl += t[j] * t[j], bl += b[j] * b[j];
+                if (fabsf(t[j]) > fabsf(t[axis])) axis = j;
+            }
+            if (tl < 1e-8f || bl < 1e-8f) break;
+            fits[at].axis[i] = (int8_t)axis, fits[at].len[i] = sqrtf(bl / tl) * (!strncmp(name, "Clav", 4) ? CLAVICLE_OUT : 1.0f);
+            hos_log("timeless: the tunic's %s made his length along %c: %.2f (to %s)", name, 'x' + axis, fits[at].len[i], next);
+            break;
+        }
+    }
+}
+static void depth_find(Ctx *c, int at) {   /* (under fit_lock: the spine's depth axis, by where its collarbone lies) */
+    const uint64_t tunic = fits[at].tunic;
+    const int clav = bone_index(c, tunic, "Clavicle_L");
+    if (clav < 0) return;
+    const uint64_t b = recomp_load64(c, tunic + 0x10) + 0x58ULL * clav;
+    const float y = (float)ld_f(c, b + 0x4c + 4), z = (float)ld_f(c, b + 0x4c + 8);
+    const int depth = fabsf(y) > fabsf(z) ? 2 : 1;
+    char name[48];
+    for (int i = 0; i < fits[at].n; i++)
+        if (bone_named(c, tunic, i, name) && !strncmp(name, "Spine_", 6)) fits[at].depth[i] = (int8_t)depth;
+    hos_log("timeless: the tunic's torso made thinner front to back along %c", 'x' + depth);
+}
+#define SLEEVE_LONG FIT_REST   /* (the outer sleeves' length as it was: only thicker) */
+static void sleeves_find(Ctx *c, int at) {   /* (under fit_lock) */
+    const uint64_t tunic = fits[at].tunic;
+    char name[48];
+    for (int i = 0; i < fits[at].n; i++) {
+        if (!bone_named(c, tunic, i, name) || strncmp(name, "Ph_Sleeve", 9) || fits[at].axis[i] >= 0) continue;
+        for (int k = i + 1; k < fits[at].n; k++) {
+            if ((int16_t)recomp_load16(c, recomp_load64(c, tunic + 0x10) + 0x58ULL * k + 0x22) != i) continue;
+            const uint64_t b = recomp_load64(c, tunic + 0x10) + 0x58ULL * k + 0x4c;
+            int axis = 0;
+            float t[3];
+            for (int j = 0; j < 3; j++) t[j] = (float)ld_f(c, b + 4ULL * j);
+            for (int j = 1; j < 3; j++)
+                if (fabsf(t[j]) > fabsf(t[axis])) axis = j;
+            if (fabsf(t[axis]) < 1e-5f) continue;
+            fits[at].axis[i] = (int8_t)axis, fits[at].len[i] = SLEEVE_LONG;
+            break;
+        }
+    }
+}
 static int fit_find(Ctx *c, uint64_t tunic, uint64_t wearer) {   /* (under fit_lock: which fit, made the first time) */
     for (int i = 0; i < 4; i++)
         if (fits[i].tunic == tunic && fits[i].wearer == wearer) return i;
@@ -297,21 +404,26 @@ static int fit_find(Ctx *c, uint64_t tunic, uint64_t wearer) {   /* (under fit_l
     const int n = recomp_load16(c, tunic + 0x38);
     fits[at].n = n < FIT_BONES ? n : FIT_BONES;
     for (int i = 0; i < fits[at].n; i++) {
-        fits[at].size[i] = FIT_REST;
+        fits[at].size[i] = FIT_REST, fits[at].axis[i] = -1, fits[at].drop[i] = 0, fits[at].depth[i] = -1;
+        fits[at].k[i][0] = fits[at].k[i][1] = fits[at].k[i][2] = 1;
         if (!bone_named(c, tunic, i, name)) continue;
+        const float *mk = model_k(name);
+        if (mk) memcpy(fits[at].k[i], mk, sizeof fits[at].k[i]);
+        fits[at].drop[i] = (int8_t)torso_dropped(name);
+        if (!strncmp(name, "Spine_", 6)) fits[at].axis[i] = 0, fits[at].len[i] = FIT_REST * TORSO_LONG;
         for (unsigned k = 0; k < sizeof fit_parts / sizeof fit_parts[0]; k++)
             if (!strncmp(name, fit_parts[k].start, strlen(fit_parts[k].start))) {
                 fits[at].size[i] = fit_parts[k].size;
                 break;
             }
     }
-    if (fits[at].child) own_bones_find(c, at);
+    if (fits[at].child) own_bones_find(c, at), legs_find(c, at), depth_find(c, at), sleeves_find(c, at);
     hos_log("timeless: a tunic's fit: %d bones, %d placed by their own, worn by %s", fits[at].n, fits[at].owns, fits[at].child ? "young Link (sized to him)" : "the adult (as it is)");
     return at;
 }
 
 /* ---- his own clothes under it */
-static const char *const own_clothes[] = {"Mt_Cloth", "Mt_Cloth_Parts", "Mt_Cloth_Parts_AlphaMask", "Mt_Feather",
+static const char *const own_clothes[] = {"Mt_Cloth", "Mt_Band", "Mt_Cloth_Parts", "Mt_Cloth_Parts_AlphaMask", "Mt_Feather",
                                           "Mt_ShoulderBelt", "Mt_Vest", "Mt_Metal"};
 /* the models whose clothes are hidden: Link's update and the time then, and what the model was (its skeleton's resource and its
    first part's class), so that one that is gone, its memory another thing's, is never called */
@@ -371,8 +483,12 @@ static void own_bones_place(Ctx *c, uint64_t tunic, uint64_t wearer, int part, c
                 for (int k = 0; k < 4; k++)
                     at[i][4 * row + k] = from[4 * row] * own[i].rest[k] + from[4 * row + 1] * own[i].rest[4 + k] +
                                          from[4 * row + 2] * own[i].rest[8 + k] + (k == 3 ? from[4 * row + 3] : 0);
+        float put[12];   /* (at[i] kept as it is: the bones under it are placed from it) */
+        memcpy(put, at[i], sizeof put);
+        model_scale(put, own[i].k);
+        if (own[i].drop) put[7] -= TORSO_DROP;   /* (the second row's place: the model's y) */
         for (int k = 0; k < 12; k++) {
-            union { float f; uint32_t u; } m = {.f = at[i][k]};
+            union { float f; uint32_t u; } m = {.f = put[k]};
             recomp_store32_sp(c, sp + 4ULL * k, m.u);
         }
         recomp_store32_sp(c, sp + 64, (uint32_t)(uint16_t)part | (uint32_t)(uint16_t)own[i].bone << 16);
@@ -384,18 +500,206 @@ static void own_bones_place(Ctx *c, uint64_t tunic, uint64_t wearer, int part, c
 
 /* f_82ec2050, before it gives a piece's bone the wearer's place: x19 the binding (+0x1f0 the piece's actor), x20 the wearer's
    model, x21 the piece's, x22 which bone of the two's, x1 the piece's bone (its part, its index: s16s), x2 the place (3 rows of 4) */
+/* the boots on young Link: the adult's, their bones bound to his as the tunics' are (hos_oot_timeless_bind_on). The shoe (his ankle and
+   toe) as it is but BOOT_IRON_SHOE and BOOT_HOVER_SHOE; the leg above it (the adult's reaches half way up his shin, his own barely
+   above his ankle) built up from his ankle as the adult's rest has it, BOOT_SHAFT_HIGH as high and BOOT_SHAFT across, its leather
+   fold (Ph_Boots_*, no bones of his) BOOT_FOLD again, the Iron Boots' ring BOOT_RING, the Hover Boots' wings BOOT_WING (nothing of his hidden) */
+static int body_child(Ctx *c, uint64_t body);   /* (below) */
+/* (the shoes, the model's x, y, z: the ankle's bone the heel, the toe's the front) */
+static const float BOOT_IRON_SHOE[3] = {1, 0.85f, 1.15f}, BOOT_HOVER_HEEL[3] = {0.8f, 1, 0.9f}, BOOT_HOVER_TOE[3] = {0.9f, 1, 0.9f};
+#define BOOT_WING 0.75f   /* (the Hover Boots' wings, Wing_*, no bones of his: where the leg puts them, their own shape this size) */
+#define BOOT_RING 0.8f   /* (the Iron Boots' ring about the ankle, Ph_Ankle_Acs, no bone of his: placed from his ankle, this across) */
+#define BOOT_SHAFT 0.5f
+#define BOOT_SHAFT_HIGH 0.3f
+#define BOOT_FOLD 0.5f
+#define BOOT_BONES 48
+static void m34_mul(const float a[12], const float b[12], float out[12]) {   /* (3 rows of 4: a then b's place in a's) */
+    for (int r = 0; r < 3; r++)
+        for (int k = 0; k < 4; k++)
+            out[4 * r + k] = a[4 * r] * b[k] + a[4 * r + 1] * b[4 + k] + a[4 * r + 2] * b[8 + k] + (k == 3 ? a[4 * r + 3] : 0);
+}
+static void m34_inv(const float a[12], float out[12]) {   /* (a turn and a place) */
+    for (int r = 0; r < 3; r++)
+        for (int k = 0; k < 3; k++) out[4 * r + k] = a[4 * k + r];
+    for (int r = 0; r < 3; r++) out[4 * r + 3] = -(out[4 * r] * a[3] + out[4 * r + 1] * a[7] + out[4 * r + 2] * a[11]);
+}
+/* each boot's bones: which are the leg's (shaft: 1, the fold 2), the ankle of its side (his, its), and its rest in that ankle's */
+static struct {
+    uint64_t res, wearer;
+    int n, up;
+    int8_t shaft[BOOT_BONES];
+    int16_t his_ankle[BOOT_BONES], his[BOOT_BONES];
+    float rel[BOOT_BONES][12];
+} boot_fits[4];
+static int boot_next;
+static SRWLOCK boot_lock = SRWLOCK_INIT;
+static int boot_fit_find(Ctx *c, uint64_t res, uint64_t wearer) {   /* (under boot_lock) */
+    for (int i = 0; i < 4; i++)
+        if (boot_fits[i].res == res && boot_fits[i].wearer == wearer) return i;
+    const int at = boot_next++ & 3, n0 = recomp_load16(c, res + 0x38), n = n0 < BOOT_BONES ? n0 : BOOT_BONES;
+    static float world[BOOT_BONES][12];
+    char name[48];
+    boot_fits[at].res = res, boot_fits[at].wearer = wearer, boot_fits[at].n = n, boot_fits[at].up = 0;
+    for (int i = 0; i < n; i++) {
+        float local[12];
+        bone_rest(c, res, i, local);
+        const int up = (int16_t)recomp_load16(c, recomp_load64(c, res + 0x10) + 0x58ULL * i + 0x22);
+        if (up >= 0 && up < i) m34_mul(world[up], local, world[i]);
+        else memcpy(world[i], local, sizeof local);
+    }
+    for (int i = 0; i < n; i++) {
+        boot_fits[at].shaft[i] = 0, boot_fits[at].his_ankle[i] = boot_fits[at].his[i] = -1;
+        if (!bone_named(c, res, i, name)) continue;
+        boot_fits[at].his[i] = (int16_t)bone_index(c, wearer, name);
+        const size_t len = strlen(name);
+        if (!strncmp(name, "Ankle", 5) || !strncmp(name, "Toe", 3) || !strncmp(name, "Leg_1", 5) || len < 2 || name[len - 2] != '_' ||
+            (name[len - 1] != 'L' && name[len - 1] != 'R'))
+            continue;
+        char ankle[16];
+        snprintf(ankle, sizeof ankle, "Ankle_%c", name[len - 1]);
+        const int mine = bone_index(c, res, ankle), his = bone_index(c, wearer, ankle);
+        if (mine < 0 || mine >= n || his < 0) continue;
+        float inv[12];
+        m34_inv(world[mine], inv);
+        m34_mul(inv, world[i], boot_fits[at].rel[i]);
+        boot_fits[at].shaft[i] = (int8_t)(!strncmp(name, "Ph_Boots", 8) ? 2 : !strncmp(name, "Ph_Ankle_Acs", 12) ? 3 : !strncmp(name, "Wing_", 5) ? 4 : 1);
+        boot_fits[at].his_ankle[i] = (int16_t)his;
+        if (!strncmp(name, "Leg_2_L", 7)) {   /* (up his leg: the ankle's axis the knee lies along) */
+            const float *p = &boot_fits[at].rel[i][0];
+            const float x = fabsf(p[3]), y = fabsf(p[7]), z = fabsf(p[11]);
+            boot_fits[at].up = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+        }
+    }
+    hos_log("timeless: the boots' leg built up from his ankle, up its %c", 'x' + boot_fits[at].up);
+    return at;
+}
+/* a leg bone's place: his ankle's, then its rest there made BOOT_SHAFT_HIGH up and BOOT_SHAFT across (the fold BOOT_FOLD more) */
+static void boot_shaft_place(const float ankle[12], const float rel[12], int up, int kind, float out[12]) {
+    float scaled[12];
+    const int fold = kind == 2;
+    for (int r = 0; r < 3; r++) {
+        const float k = kind == 3 ? (r == up ? 1.0f : BOOT_RING) : r == up ? BOOT_SHAFT_HIGH : BOOT_SHAFT;
+        for (int j = 0; j < 4; j++) scaled[4 * r + j] = rel[4 * r + j] * k;
+    }
+    if (kind == 4)   /* (the wing: its turn as it is, made BOOT_WING; only its place the leg's) */
+        for (int r = 0; r < 3; r++)
+            for (int j = 0; j < 3; j++) scaled[4 * r + j] = rel[4 * r + j] * BOOT_WING;
+    m34_mul(ankle, scaled, out);
+    if (fold)
+        for (int r = 0; r < 3; r++)
+            for (int j = 0; j < 3; j++) out[4 * r + j] *= BOOT_FOLD;
+}
+static int his_place(Ctx *c, uint64_t wearer, int bone, float out[12]) {   /* (his bone's place now: own_bones_place's read) */
+    const uint64_t parts = recomp_load64(c, wearer + 0x28), p = plausible(parts, 8) ? recomp_load64(c, parts) : 0;
+    const uint64_t inst = plausible(p, 8) ? recomp_load64(c, p) : 0, vt = plausible(inst, 0x300) ? recomp_load64(c, inst) : 0;
+    const uint64_t read = vt >= hos_image_base && vt < hos_image_end ? recomp_load64(c, vt + 0x78) : 0, sp = (c->x[31] - 256) & ~15ULL;
+    if (read < hos_image_base || read >= hos_image_end) return 0;
+    Ctx call = *c;
+    call.x[31] = sp - 64;
+    oot_call(&call, read, inst, sp, (uint64_t)bone, 0);
+    for (int k = 0; k < 12; k++) out[k] = (float)ld_f(c, sp + 4ULL * k);
+    return 1;
+}
+static void boot_bone(Ctx *c, const char *name) {
+    const uint64_t body = skeleton_res(c, c->x[20], 0);
+    const int part = (int16_t)recomp_load16(c, c->x[1]), bone = (int16_t)recomp_load16(c, c->x[1] + 2);
+    const uint64_t res = skeleton_res(c, c->x[21], part);
+    if (!body || !res || !body_child(c, body)) return;
+    static uint32_t told;
+    const uint32_t h = name_hash(name);
+    if (__atomic_exchange_n(&told, h, __ATOMIC_RELAXED) != h) hos_log("timeless: %s bound to young Link's bones, sized to him", name);
+    AcquireSRWLockExclusive(&boot_lock);
+    const int at = boot_fit_find(c, res, body), n = boot_fits[at].n, up = boot_fits[at].up;
+    static int8_t shaft[BOOT_BONES];
+    static int16_t his_ankle[BOOT_BONES], his[BOOT_BONES];
+    static float rel[BOOT_BONES][12];
+    memcpy(shaft, boot_fits[at].shaft, sizeof shaft), memcpy(his_ankle, boot_fits[at].his_ankle, sizeof his_ankle);
+    memcpy(his, boot_fits[at].his, sizeof his), memcpy(rel, boot_fits[at].rel, sizeof rel);
+    if (!c->x[22]) {   /* (the first bone: the fold's, no bones of his, placed now) */
+        const uint64_t sp = (c->x[31] - 512) & ~15ULL;
+        for (int i = 0; i < n; i++) {
+            float ankle[12], out[12];
+            if (!shaft[i] || his[i] >= 0 || !his_place(c, c->x[20], his_ankle[i], ankle)) continue;
+            boot_shaft_place(ankle, rel[i], up, shaft[i], out);
+            for (int k = 0; k < 12; k++) {
+                union { float f; uint32_t u; } m = {.f = out[k]};
+                recomp_store32_sp(c, sp + 4ULL * k, m.u);
+            }
+            recomp_store32_sp(c, sp + 64, (uint32_t)(uint16_t)part | (uint32_t)(uint16_t)i << 16);
+            Ctx call = *c;
+            call.x[31] = sp - 64;
+            oot_call(&call, 0x835aeee0ULL, c->x[21], sp + 64, sp, 0);
+        }
+    }
+    ReleaseSRWLockExclusive(&boot_lock);
+    if (bone < 0 || bone >= n) return;
+    float m[12];
+    for (int k = 0; k < 12; k++) {
+        union { float f; uint32_t u; } v = {.u = recomp_load32(c, c->x[2] + 16ULL * (k / 4) + 4ULL * (k % 4))};
+        m[k] = v.f;
+    }
+    if (shaft[bone]) {
+        float ankle[12];
+        if (!his_place(c, c->x[20], his_ankle[bone], ankle)) return;
+        boot_shaft_place(ankle, rel[bone], up, shaft[bone], m);
+    } else if (his[bone] >= 0) {   /* (the shoe) */
+        char b[48];
+        const int heel = bone_named(c, res, bone, b) && !strncmp(b, "Ankle", 5);
+        model_scale(m, name[13] == 'e' ? BOOT_IRON_SHOE : heel ? BOOT_HOVER_HEEL : BOOT_HOVER_TOE);
+    }
+    else return;
+    for (int k = 0; k < 12; k++) {
+        union { float f; uint32_t u; } v = {.f = m[k]};
+        recomp_store32_sp(c, c->x[2] + 16ULL * (k / 4) + 4ULL * (k % 4), v.u);
+    }
+}
+static int boots_named(const char *name) { return !strcmp(name, "Armor_Adult_HeavyBoot") || !strcmp(name, "Armor_Adult_HoverBoot"); }
+/* f_82ec2050: on, the piece's setting that binds its bones to its wearer's (the tunics have it; the boots not, made for the adult's
+   legs): on for the boots on young Link with the row */
+uint64_t hos_oot_timeless_bind_on(Ctx *c, uint64_t on) {
+    if (on || !timeless_on()) return on;
+    const uint64_t actor = plausible(c->x[19], 0x210) ? recomp_load64(c, c->x[19] + 0x1f0) : 0;
+    char name[48];
+    if (!actor || !actor_name(c, actor, name) || !boots_named(name)) return on;
+    const OotDataMem m = oot_data_host_mem();
+    int child = 0;
+    return oot_data_flag(&m, "Sequence_IsChildhood", &child) && child ? 1 : on;
+}
+static int body_child(Ctx *c, uint64_t body) {   /* (his hips rest lower than the adult's: fit_find's) */
+    static uint64_t last;
+    static int last_child;
+    if (body == __atomic_load_n(&last, __ATOMIC_RELAXED)) return __atomic_load_n(&last_child, __ATOMIC_RELAXED);
+    char name[48];
+    int child = 0;
+    for (int i = 0, n = recomp_load16(c, body + 0x38); i < n && i < 16; i++)
+        if (bone_named(c, body, i, name) && !strcmp(name, "Skl_Root"))
+            child = ld_f(c, recomp_load64(c, body + 0x10) + 0x58ULL * i + 0x50) < CHILD_HIPS;
+    __atomic_store_n(&last_child, child, __ATOMIC_RELAXED), __atomic_store_n(&last, body, __ATOMIC_RELAXED);
+    return child;
+}
 void hos_oot_timeless_bone(Ctx *c) {
     if (!timeless_on()) return;
     const uint64_t actor = plausible(c->x[19], 0x210) ? recomp_load64(c, c->x[19] + 0x1f0) : 0, wearer = c->x[20];
     char name[48];
-    if (!actor || !actor_name(c, actor, name) || strncmp(name, "Armor_Adult_", 12) || (strcmp(name + 12, "Goron") && strcmp(name + 12, "Zora")))
+    if (!actor || !actor_name(c, actor, name)) return;
+    if (strncmp(name, "Armor_Adult_", 12)) return;
+    if (boots_named(name)) {
+        boot_bone(c, name);
         return;
+    }
+    if (strcmp(name + 12, "Goron") && strcmp(name + 12, "Zora")) return;
     const uint64_t tunic = skeleton_res(c, c->x[21], (int16_t)recomp_load16(c, c->x[1])), body = skeleton_res(c, wearer, 0);
     const int bone = (int16_t)recomp_load16(c, c->x[1] + 2);
     if (!tunic || !body) return;
     AcquireSRWLockExclusive(&fit_lock);
     const int at = fit_find(c, tunic, body), child = fits[at].child;
     const float size = bone >= 0 && bone < fits[at].n ? fits[at].size[bone] : FIT_REST;
+    const int axis = bone >= 0 && bone < fits[at].n ? fits[at].axis[bone] : -1;
+    const float len = axis >= 0 ? fits[at].len[bone] : size;
+    const int drop = bone >= 0 && bone < fits[at].n && fits[at].drop[bone];
+    const int depth = bone >= 0 && bone < fits[at].n ? fits[at].depth[bone] : -1;
+    float mk[3] = {1, 1, 1};
+    if (bone >= 0 && bone < fits[at].n) memcpy(mk, fits[at].k[bone], sizeof mk);
     if (child && !c->x[22]) {
         int i = 0;
         while (i < 4 && dressed[i].model != wearer) i++;
@@ -417,9 +721,14 @@ void hos_oot_timeless_bone(Ctx *c) {
         for (int k = 0; k < 3; k++) {   /* (the fourth of a row is the place itself) */
             const uint64_t v = c->x[2] + 16ULL * row + 4ULL * k;
             union { float f; uint32_t u; } m = {.u = recomp_load32(c, v)};
-            m.f *= size;
+            m.f *= (k == axis ? len : size) * (k == depth ? TORSO_DEPTH : 1.0f) * mk[row];   /* (a column: the bone's own axis k; a row: the model's) */
             recomp_store32_sp(c, v, m.u);
         }
+    if (drop) {
+        union { float f; uint32_t u; } m = {.u = recomp_load32(c, c->x[2] + 16 + 12)};
+        m.f -= TORSO_DROP;
+        recomp_store32_sp(c, c->x[2] + 16 + 12, m.u);
+    }
     if (!c->x[22]) own_clothes_show(c, wearer, 0);   /* (each time: the game may show them again) */
 }
 

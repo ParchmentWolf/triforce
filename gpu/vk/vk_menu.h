@@ -201,6 +201,8 @@ struct Options {
                                 // (host/mouse_native.c camera_follow_again)
     int damage_taken = 1; // (Triforce) Damage taken: what a hit takes off Link's life, 0 Half, 1 Normal (the game's own), 2 Double,
                           // 3 Quadruple (host/oot_damage.c, nx2/oot_patches.py)
+    int skip_area_intros = 0, skip_tutorials = 0, skip_first_pickup = 0;   // (Triforce) FasterQuest's Skips (host/oot_skips.c)
+    int skip_unlock = 0, fast_pickups = 0, skip_tower = 0, fast_skull_kids = 0, short_gets = 0, big_chests = 0, skip_story = 0;   // (Triforce) FasterQuest's Unlock Cutscene Skips (host/mods.c fasterquest_romfs)
     int skip_opening = 0; // (Triforce) Skip opening: 1 a new game starts without its opening, the story movie and Navi waking Link
                           // (host/oot_opening.c, nx2/oot_patches.py)
     int skip_title = 0;   // (Triforce) Skip title screen: 1 the game's start is pressed through to the newest save, Continue and Load
@@ -279,6 +281,10 @@ struct Options {
     int dlssg = 0;           // (Triforce) NVIDIA DLSS frame generation, worked out from the method and multiplier: 0 off, 1 2x, 2 3x, 3 4x
     int wide_hud = 0;        // (Triforce) with Ultrawide: 0 the HUD in the middle 16:9, 1 its corner pieces at the screen's edges (host/oot_wide_hud.c)
     int sprint_button = 0;   // (Triforce) the sprint button: 0 off, 1 the left stick's click, 2 B (host/oot_sprint.h)
+    int allow_unequip = 0;   // (Triforce) Mechanics > Items: an item put on a D-pad or C button that holds it empties it (radial_menu.cpp dpad_put)
+    int equip_toggle = 0;    // (Triforce) Mechanics > Items: the sword or shield worn, chosen again, taken off (host/radial_menu_game.c)
+    int child_big_shield = 0;   // (Triforce) Mechanics > Items: young Link guards standing with a big shield (host/oot_shield_button.c)
+    int cross_ranged = 0;    // (Triforce) Mechanics > Items: with Timeless Equipment, young Link wields the Bow and the adult the Slingshot
     int right_handed = 0;    // (Triforce) Link right-handed: his animation mirrored, what he holds in the other hand (host/oot_right_handed.c)
     int np_scaling = 0;      // (Triforce) Difficulty's Lesser Enemies HP Modifier: hundredths, 0 to 1000 by 5 (0 the game's own;
                              // host/oot_difficulty.c); its key and its NetPlay name kept
@@ -395,6 +401,8 @@ int menu_free_camera();
 int menu_infinite();
 /// (Triforce) Cheats' Timeless Equipment: 1 on
 int menu_timeless_equipment();
+int menu_allow_unequip();
+int menu_cross_ranged();   // ((Triforce) Mechanics > Items' Bow as Child, Slingshot as Adult, with Timeless Equipment on: radial_menu.cpp   // ((Triforce) Mechanics > Items' Allow unequipping items: radial_menu.cpp dpad_put
 /// (Triforce) Cheats' Super Tunic: 1 on
 int menu_super_tunic();
 /// (Triforce) Cheats' Fireproof Deku Shield: 1 on

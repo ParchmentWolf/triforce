@@ -1,5 +1,5 @@
-// The radial menus (radial_menu.cpp): the gear (L: the swords, the tunics, the shields) and the items (R), each in a fixed slot
-// (clockwise from the top), shown by the game's own icons for what the save owns. Any thread (game data reads).
+// The radial menus (radial_menu.cpp): the bottles and spells (L), the items (R) and the gear (L and R together: the swords,
+// the tunics, the shields, the boots and the mask), each in a fixed slot (clockwise from the top), shown by the game's own icons for what the save owns. Any thread (game data reads).
 #pragma once
 
 #include <stdint.h>
@@ -8,7 +8,10 @@
 extern "C" {
 #endif
 
-enum { RADIAL_MENU_GEAR = 1, RADIAL_MENU_ITEMS = 2, RADIAL_MENU_ITEM_SLOTS = 16, RADIAL_MENU_GEAR_SLOTS = 9 };
+// ((Triforce) L the bottles, the spells, the ocarina and the quest item; R the items; L and R held together the gear (the
+// swords, the shields, the tunics, the boots and the mask)
+enum { RADIAL_MENU_GEAR = 1, RADIAL_MENU_ITEMS = 2, RADIAL_MENU_ITEM_SLOTS = 8, RADIAL_MENU_GEAR_SLOTS = 12 };
+enum { RADIAL_MENU_BOTTLES = 4, RADIAL_MENU_BOTTLE_SLOTS = 10 };
 // ((Triforce) the N64 item menu (the Item menu overlay row's N64): radial_menu_open's kind, its slot a cell of six by four
 enum { RADIAL_MENU_N64 = 3, RADIAL_MENU_N64_COLS = 6, RADIAL_MENU_N64_ROWS = 4, RADIAL_MENU_N64_CELLS = 24 };
 // (its Equipment page: radial_menu_open's slot 100 + its cell, three by four: the swords, the shields, the tunics, the Stone of
@@ -80,7 +83,7 @@ void radial_menu_n64_map_exit(int side);    /* (left past its edge: 1 to the lef
 const char *radial_menu_n64_upgrade_label(int i);   // ((Triforce) the shown upgrade's name, NULL none   // its upgrades' column (0 the seeds' or arrows' bag, 1 the bombs', 2 strength, 3 the scale): 1 shown
 int radial_menu_on_zr(const char *value);                  // 1 when the value is the item on ZR now (PlayerStatus.AssignableItem, Link's age's)
 int radial_menu_used(int *kind, int *slot);   // a slot used at a radial menu's close (taken once): 1 with it
-int radial_menu_open(int *slot);              // the radial menu open now (RADIAL_MENU_GEAR, RADIAL_MENU_ITEMS; 0 none) and its slot picked
+int radial_menu_open(int *slot);              // the radial menu open now (RADIAL_MENU_GEAR, RADIAL_MENU_ITEMS, RADIAL_MENU_BOTTLES; 0 none) and its slot picked
 int radial_menu_allowed(void);                // the last pad read allowed a radial menu to open
 uint64_t radial_menu_closed_at(void);         // when a radial menu last closed (mkwvk::now_ns), 0 never
 // Another input's radial menu (a hook: its own RadialMenuCtl): open and its slot while open (0 when closed), and a slot it used
@@ -159,8 +162,8 @@ const char *radial_menu_dpad_gear(int dir, const char **member);
 #include <cstdint>
 
 // A radial menu's controller, the same for every input that opens the radial menus (a gamepad's L and R: radial_menu_pad): held = the buttons
-// that open the radial menus (bit 0 the gear's, bit 1 the items'), sticks = each radial menu's stick (-1..1, x right, y up). A radial menu
-// opens while its button is held (the first held wins) and allowed; the stick pushed past half picks the slot it points at;
+// that open the radial menus (bit 0 L: the bottles', bit 1 R: the items', both the gear's), sticks = each radial menu's stick (-1..1, x right, y up). A radial menu
+// opens while its button is held (the first held wins; both held, the gear's, kept till both are let go) and allowed; the stick pushed past half picks the slot it points at;
 // swap steps the picked slot's variants (radial_menu_tap): 1 on (ZR), -1 back (ZL); the button's release uses the slot
 // the stick is held toward (an empty slot, or none, does nothing).
 struct RadialMenuCtl {

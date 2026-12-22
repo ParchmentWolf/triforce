@@ -11618,6 +11618,10 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_CHEAT_HEARTS) return menu_heart_protection();
         if (id == HOS_OPT_INFINITE) return menu_infinite();   // ((Triforce) Cheats' other Infinite rows, host/hos_main.c)
         if (id == HOS_OPT_TIMELESS) return menu_timeless_equipment();
+        if (id == HOS_OPT_EQUIP_TOGGLE) return opts.equip_toggle != 0;   // ((Triforce) Mechanics > Items: host/radial_menu_game.c
+        if (id == HOS_OPT_ALLOW_UNEQUIP) return menu_allow_unequip();
+        if (id == HOS_OPT_CROSS_RANGED) return menu_cross_ranged();
+        if (id == HOS_OPT_CHILD_BIG_SHIELD) return opts.child_big_shield != 0;   // ((Triforce) with Timeless Equipment on alone
         if (id == HOS_OPT_SUPER_TUNIC) return menu_super_tunic();
         if (id == HOS_OPT_FIREPROOF_SHIELD) return menu_fireproof_shield();
         if (id == HOS_OPT_NO_CLIP) return menu_no_clip();
@@ -11726,7 +11730,17 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_CAMERA_CENTERING) return opts.camera_centering != 0;   // ((Triforce) the Camera centering row, host/mouse_native.c)
         if (id == HOS_OPT_CAMERA_FOLLOW) return std::clamp(opts.camera_follow, 0, 4);   // ((Triforce, 12-04) the Camera follows again row, host/mouse_native.c)
         if (id == HOS_OPT_DAMAGE_TAKEN) return std::clamp(opts.damage_taken, 0, 3);   // ((Triforce) the Damage taken row, host/oot_damage.c)
-        if (id == HOS_OPT_SKIP_OPENING) return opts.skip_opening != 0;   // ((Triforce) the Skip opening row, host/oot_opening.c)
+        if (id == HOS_OPT_SKIP_OPENING) return opts.skip_opening != 0;
+        if (id == HOS_OPT_SKIP_AREA_INTROS) return opts.skip_area_intros != 0;   // ((Triforce) FasterQuest's Skips, host/oot_skips.c
+        if (id == HOS_OPT_SKIP_TUTORIALS) return opts.skip_tutorials != 0;
+        if (id == HOS_OPT_SKIP_FIRST_PICKUP) return opts.skip_first_pickup != 0;
+        if (id == HOS_OPT_SKIP_UNLOCK) return opts.skip_unlock != 0;
+        if (id == HOS_OPT_FAST_PICKUPS) return opts.fast_pickups != 0;
+        if (id == HOS_OPT_SKIP_TOWER) return opts.skip_tower != 0;
+        if (id == HOS_OPT_FAST_SKULL_KIDS) return opts.fast_skull_kids != 0;
+        if (id == HOS_OPT_SHORT_GETS) return opts.short_gets != 0;
+        if (id == HOS_OPT_BIG_CHESTS) return opts.big_chests != 0;
+        if (id == HOS_OPT_SKIP_STORY) return opts.skip_story != 0;   // ((Triforce) the Skip opening row, host/oot_opening.c)
         if (id == HOS_OPT_SKIP_TITLE) return opts.skip_title != 0;   // ((Triforce) the Skip title screen row, host/oot_autoload.c)
         if (id == HOS_OPT_AUTOSAVE) return opts.autosave != 0;   // ((Triforce) the Autosave row, host/oot_autosave.c)
         if (id == HOS_OPT_CHEAT_SPEED) return menu_link_speed();   // ((Triforce) FasterQuest's Movement speed, host/hos_main.c)

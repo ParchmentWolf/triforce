@@ -25,7 +25,7 @@
 #include <ctype.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include "../gpu/vk/vk_api.h"     /* ((Triforce) HOS_OPT_TIMELESS */
+#include "../gpu/vk/vk_api.h"     /* ((Triforce) HOS_OPT_TIMELESS, HOS_OPT_CHILD_BIG_SHIELD */
 
 typedef struct { char *key; char *host; uint64_t size; int is_dir, logged; volatile uint64_t need; } Entry;   /* key: romfs path, lower case, '/'; need: hos_mods_table_size's */
 static Entry *table;
@@ -399,6 +399,85 @@ static void timeless_scan(void) {
     snprintf(sys, sizeof sys, "%s\\System", root);
     index_romfs(sys, "system", 0);
 }
+/* ((Triforce) big_shields/romfs: the Hylian and Mirror Shields' packs without the tag that has young Link crouch behind them
+   (scripts/add_anims/big_shields.py), for Mechanics > Items' Child holds big shields: given each time the game loads one while the
+   row is on (a mod's own shield is left as it is); with it off the game's own */
+static char big_shields_root[MAX_PATH];
+static void big_shields_scan(void) {
+    char root[MAX_PATH];
+    hos_game_path_a(root, sizeof root);
+    char *slash = (char *)last_sep(root);
+    if (!slash) return;
+    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "big_shields\\romfs");
+    if (GetFileAttributesA(root) != INVALID_FILE_ATTRIBUTES) snprintf(big_shields_root, sizeof big_shields_root, "%s", root);
+}
+static int big_shields_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
+    int rx_option(int id, int otherwise);
+    int hos_ini_option(const char *name, int otherwise);
+    if (!big_shields_root[0] || e || (strcmp(key, "pack/actor/weapon_shield_hylian.pack.zs") && strcmp(key, "pack/actor/weapon_shield_mirror.pack.zs")))
+        return 0;
+    if (rx_option(HOS_OPT_CHILD_BIG_SHIELD, hos_ini_option("child_big_shield", 0)) <= 0) return 0;
+    snprintf(out, cap, "%s\\%s", big_shields_root, rel);
+    return 1;
+}
+/* ((Triforce) fasterquest/<mask>/romfs: FasterQuest's Skips that are copies of the game's own files (scripts/add_anims/fasterquest.py,
+   its FILES: the rows of each file in the same order), each given while a row that changes it is on, as the game loads it: the copy
+   made for the rows on now (mask: bit 0 its first row's). A mod's own file is left as it is */
+static char fasterquest_root[MAX_PATH];
+static void fasterquest_scan(void) {
+    char root[MAX_PATH];
+    hos_game_path_a(root, sizeof root);
+    char *slash = (char *)last_sep(root);
+    if (!slash) return;
+    snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "fasterquest");
+    if (GetFileAttributesA(root) != INVALID_FILE_ATTRIBUTES) snprintf(fasterquest_root, sizeof fasterquest_root, "%s", root);
+}
+static const struct { const char *key; int option[3]; const char *ini[3]; } fasterquest_files[] = {
+    {"event/eventsetting/eventsettingcomponent/skipsetting/disableskip.engine__event__skipsetting.bgyml", {HOS_OPT_SKIP_UNLOCK}, {"skip_unlock"}},
+    {"event/eventflow/dm_sy_get.bfevfl.zs", {HOS_OPT_FAST_PICKUPS, HOS_OPT_SHORT_GETS}, {"fast_pickups", "short_gets"}},
+    {"event/eventflow/dm_sy_treasurebox.bfevfl.zs", {HOS_OPT_FAST_PICKUPS, HOS_OPT_SHORT_GETS, HOS_OPT_BIG_CHESTS},
+     {"fast_pickups", "short_gets", "big_chests"}},
+    {"event/eventflow/dm_sy_treasureboxsmall.bfevfl.zs", {HOS_OPT_FAST_PICKUPS, HOS_OPT_SHORT_GETS, HOS_OPT_BIG_CHESTS},
+     {"fast_pickups", "short_gets", "big_chests"}},
+    {"rsdb/eventsetting.product.111.rstbl.byml.zs", {HOS_OPT_BIG_CHESTS}, {"big_chests"}},
+    {"rsdb/gameanalyzedeventinfo.product.111.rstbl.byml.zs", {HOS_OPT_BIG_CHESTS}, {"big_chests"}},
+    {"event/eventflow/dm_sy_get_withoutplayer.bfevfl.zs", {HOS_OPT_SHORT_GETS}, {"short_gets"}},
+    {"event/eventflow/getpouchcontent.bfevfl.zs", {HOS_OPT_SHORT_GETS}, {"short_gets"}},
+    {"event/eventflow/defeat_ganon.bfevfl.zs", {HOS_OPT_SKIP_TOWER}, {"skip_tower"}},
+    {"banc/insideganoncastle/insideganoncastle_dynamic.bcett.byml.zs", {HOS_OPT_SKIP_TOWER}, {"skip_tower"}},
+    {"event/eventflow/npc_skullkid_child_02.bfevfl.zs", {HOS_OPT_FAST_SKULL_KIDS}, {"fast_skull_kids"}},
+    {"event/eventflow/goto_hyrulecastle.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_kokiri_0155.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/get_stoneofwater.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_sy_bancchangearrive.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dooroftime.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/allsage.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_forest.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_fire.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_water.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_shadow.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_spilit.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+    {"event/eventflow/dm_melodyget_shine.bfevfl.zs", {HOS_OPT_SKIP_STORY}, {"skip_story"}},
+};
+/* (the file of ours for a RomFS path's key, whatever its rows: its index, -1 none) */
+static int fasterquest_file(const char *key) {
+    if (!fasterquest_root[0]) return -1;
+    for (size_t i = 0; i < sizeof fasterquest_files / sizeof fasterquest_files[0]; i++)
+        if (!strcmp(key, fasterquest_files[i].key)) return (int)i;
+    return -1;
+}
+static int fasterquest_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
+    int rx_option(int id, int otherwise);
+    int hos_ini_option(const char *name, int otherwise);
+    const int i = e ? -1 : fasterquest_file(key);
+    if (i < 0) return 0;
+    int mask = 0;
+    for (int k = 0; k < 3 && fasterquest_files[i].option[k]; k++)
+        if (rx_option(fasterquest_files[i].option[k], hos_ini_option(fasterquest_files[i].ini[k], 0)) > 0) mask |= 1 << k;
+    if (!mask) return 0;
+    snprintf(out, cap, "%s\\%d\\romfs\\%s", fasterquest_root, mask, rel);
+    return 1;
+}
 static char linkle_packs[2][MAX_PATH];   /* (linkle_packs_make: the adult's, the child's) */
 static int timeless_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
     int rx_option(int id, int otherwise);
@@ -660,6 +739,8 @@ void hos_mods_init(const char *image_path) {
     code_record_load();
     add_anims_scan();
     timeless_scan();
+    big_shields_scan();
+    fasterquest_scan();
     all_text_scan();
     mods_scan();
     rando_seed_scan();   /* ((Triforce) game modes: a randomizer seed's files over the mods' */
@@ -689,6 +770,8 @@ int hos_mods_romfs(const char *rel, char *out, size_t cap) {
     int hos_scenes_romfs(const char *key, char *out, size_t cap);    /* ((Triforce, 11-24) scenes.c: the Foliage and Rain rows' files */
     Entry *e = table_n ? find(key) : NULL;
     if (timeless_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
+    if (big_shields_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Child holds big shields' */
+    if (fasterquest_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) FasterQuest's Skips' files */
     int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char *out, size_t cap);   /* ((Triforce) Link's parts' textures, marked for his colours: oot_cosmetics.c */
     if (hos_cosmetics_romfs(rel, key, e && !e->is_dir ? e->host : NULL, out, cap)) return 1;
     if (!e || e->is_dir) return hos_prompts_romfs(key, out, cap) || hos_scenes_romfs(key, out, cap);
@@ -753,6 +836,20 @@ uint64_t hos_mods_table_size(uint64_t size, uint64_t path) {
                 hos_log("mods: the button prompts' font gets %llu bytes to load in (the size table's %llu; the font %llu unpacked)",
                         (unsigned long long)need, (unsigned long long)(uint32_t)size, (unsigned long long)real);
             return need > (uint32_t)size ? need : size;
+        }
+        {   /* ((Triforce) FasterQuest's files (fasterquest_romfs), some larger than the game's: room for each, its row on or not */
+            const int fq = fasterquest_file(key);
+            if (fq >= 0) {
+                char host[MAX_PATH];
+                uint64_t real = 0;   /* (the largest of its copies) */
+                for (int mask = 1; mask < 8; mask++) {
+                    snprintf(host, sizeof host, "%s\\%d\\romfs\\%s.zs", fasterquest_root, mask, rel);   /* (the game's path, its own case) */
+                    const uint64_t one = GetFileAttributesA(host) != INVALID_FILE_ATTRIBUTES ? zs_content_size(host) : 0;
+                    if (one > real) real = one;
+                }
+                const uint64_t need = real ? (real + (64u << 10) + 0xfff) & ~(uint64_t)0xfff : 0;
+                return need > (uint32_t)size ? need : size;
+            }
         }
         snprintf(key, sizeof key, "%s", rel);
         lower_slash(key);
