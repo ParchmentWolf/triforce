@@ -1451,7 +1451,7 @@ const char* tx_vr_eye(int v) {
     static char b[48];
     const Out o = output_row_size(v);
     if (!o.h) return tx_output_res(v);
-    if (!opts.vr_eye_w || !opts.vr_eye_h) {
+    if (!opts.vr_eye_w || !opts.vr_eye_h || (opts.vr_eye_w >= 10000 && opts.vr_eye_h >= 10000)) {   // (the whole frame: not yet told)
         snprintf(b, sizeof b, "%ux%u frame", o.w, o.h);
         return b;
     }
