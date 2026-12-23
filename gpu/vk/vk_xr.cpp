@@ -3675,10 +3675,18 @@ void run(void *) {
                     v.fov = own_fov[e];
                 }
             }
-            if (!e && x.width && x.height) {   // ((Triforce VR) the menu's Output per eye: what of the frame the eye is shown
-                const uint32_t sw = (uint32_t)v.subImage.imageRect.extent.width * 10000u / x.width;
-                const uint32_t sh = (uint32_t)v.subImage.imageRect.extent.height * 10000u / x.height;
-                g_eye_share.store(std::min(sw, 10000u) << 16 | std::min(sh, 10000u), std::memory_order_relaxed);
+            if (!e && own_known) {   // ((Triforce VR) the menu's Output per eye: the left eye's lens over the picture the head's
+                // view draws for both eyes' lenses (frustum), in any VR mode, once the runtime has told the eyes
+                Lens both = own_lens[0];
+                both.l = std::fmin(both.l, own_lens[1].l), both.r = std::fmax(both.r, own_lens[1].r);
+                both.u = std::fmax(both.u, own_lens[1].u), both.d = std::fmin(both.d, own_lens[1].d);
+                const Lens pic = frustum(both, x.picture_ratio.load(std::memory_order_relaxed));
+                const float pw = pic.r - pic.l, ph = pic.u - pic.d;
+                if (pw > 0 && ph > 0) {
+                    const uint32_t sw = (uint32_t)std::lround((own_lens[0].r - own_lens[0].l) / pw * 10000.0f);
+                    const uint32_t sh = (uint32_t)std::lround((own_lens[0].u - own_lens[0].d) / ph * 10000.0f);
+                    g_eye_share.store(std::min(sw, 10000u) << 16 | std::min(sh, 10000u), std::memory_order_relaxed);
+                }
             }
         }
         {   // ((Triforce VR) once a session, and again when the stereo kind changes: what each eye is told it is shown, beside
