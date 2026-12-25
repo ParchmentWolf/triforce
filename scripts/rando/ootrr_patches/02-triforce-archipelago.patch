@@ -3844,6 +3844,202 @@ index cf469b7..4f6d1ff 100644
      for table, what in ((items, "item"), (locs, "location")):
          seen: Dict[int, str] = {}
          for n, i in table.items():
+diff --git a/data/ap_models.json b/data/ap_models.json
+new file mode 100644
+index 0000000..7e44283
+--- /dev/null
++++ b/data/ap_models.json
+@@ -0,0 +1,189 @@
++{
++ "note": "(Triforce) Another player's item shown as the remake's own model: by its game, the item it is (OOTRR's name, or the remake actor itself). The games in same_names name their items as OOTRR does (apostrophes aside). Anything else keeps the Archipelago medallion.",
++ "same_names": [
++  "Ocarina of Time NX2",
++  "OOTRR",
++  "Ocarina of Time",
++  "Ship of Harkinian"
++ ],
++ "games": {
++  "Ship of Harkinian": {
++   "Alley House Key": "Item_Dungeon_SmallKey",
++   "Back Tower Key": "Item_Dungeon_SmallKey",
++   "Blue Rupee": "Rupees (5)",
++   "Bombchu Bag": "Bombchus",
++   "Bombchu Bowling Alley Key": "Item_Dungeon_SmallKey",
++   "Bombchu Shop Key": "Item_Dungeon_SmallKey",
++   "Boss's House Key": "Item_Dungeon_SmallKey",
++   "Bottle with Ruto's Letter": "Rutos Letter",
++   "Bottom of the Well Boss Key": "Boss Key (Bottom of the Well)",
++   "Bottom of the Well Compass": "Compass (Bottom of the Well)",
++   "Bottom of the Well Key Ring": "Small Key (Bottom of the Well)",
++   "Bottom of the Well Map": "Map (Bottom of the Well)",
++   "Bottom of the Well Small Key": "Small Key (Bottom of the Well)",
++   "Broken Goron's Sword": "Broken Sword",
++   "Dampe's Hut Key": "Item_Dungeon_SmallKey",
++   "Dodongo's Cavern Boss Key": "Boss Key (Dodongos Cavern)",
++   "Dodongo's Cavern Compass": "Compass (Dodongos Cavern)",
++   "Dodongo's Cavern Key Ring": "Small Key (Dodongos Cavern)",
++   "Dodongo's Cavern Map": "Map (Dodongos Cavern)",
++   "Dodongo's Cavern Small Key": "Small Key (Dodongos Cavern)",
++   "Empty Bottle": "Bottle",
++   "Fire Arrow": "Fire Arrows",
++   "Fire Temple Boss Key": "Boss Key (Fire Temple)",
++   "Fire Temple Compass": "Compass (Fire Temple)",
++   "Fire Temple Key Ring": "Small Key (Fire Temple)",
++   "Fire Temple Map": "Map (Fire Temple)",
++   "Fire Temple Small Key": "Small Key (Fire Temple)",
++   "Fishing Hole Key": "Item_Dungeon_SmallKey",
++   "Fishing Pole": "Item_FishingRod",
++   "Forest Temple Boss Key": "Boss Key (Forest Temple)",
++   "Forest Temple Compass": "Compass (Forest Temple)",
++   "Forest Temple Key Ring": "Small Key (Forest Temple)",
++   "Forest Temple Map": "Map (Forest Temple)",
++   "Forest Temple Small Key": "Small Key (Forest Temple)",
++   "Ganon's Castle Boss Key": "Boss Key (Ganons Castle)",
++   "Ganon's Castle Compass": "Compass (Ganons Castle)",
++   "Ganon's Castle Key Ring": "Small Key (Ganons Castle)",
++   "Ganon's Castle Map": "Map (Ganons Castle)",
++   "Ganon's Castle Small Key": "Small Key (Ganons Castle)",
++   "Gerudo Fortress Boss Key": "Boss Key (Thieves Hideout)",
++   "Gerudo Fortress Compass": "Compass (Thieves Hideout)",
++   "Gerudo Fortress Key Ring": "Small Key (Thieves Hideout)",
++   "Gerudo Fortress Map": "Map (Thieves Hideout)",
++   "Gerudo Fortress Small Key": "Small Key (Thieves Hideout)",
++   "Granny's Potion Shop Key": "Item_Dungeon_SmallKey",
++   "Great Deku Tree Boss Key": "Boss Key (Deku Tree)",
++   "Great Deku Tree Compass": "Compass (Deku Tree)",
++   "Great Deku Tree Key Ring": "Small Key (Deku Tree)",
++   "Great Deku Tree Map": "Map (Deku Tree)",
++   "Great Deku Tree Small Key": "Small Key (Deku Tree)",
++   "Green Rupee": "Rupee (1)",
++   "Greg the Green Rupee": "Rupee (1)",
++   "Guard House Key": "Item_Dungeon_SmallKey",
++   "Huge Rupee": "Rupees (200)",
++   "Hylia Laboratory Key": "Item_Dungeon_SmallKey",
++   "Ice Arrow": "Ice Arrows",
++   "Ice Cavern Boss Key": "Boss Key (Ice Cavern)",
++   "Ice Cavern Compass": "Compass (Ice Cavern)",
++   "Ice Cavern Key Ring": "Small Key (Ice Cavern)",
++   "Ice Cavern Map": "Map (Ice Cavern)",
++   "Ice Cavern Small Key": "Small Key (Ice Cavern)",
++   "Impa's House Key": "Item_Dungeon_SmallKey",
++   "Jabu-Jabu's Belly Boss Key": "Boss Key (Jabu Jabus Belly)",
++   "Jabu-Jabu's Belly Compass": "Compass (Jabu Jabus Belly)",
++   "Jabu-Jabu's Belly Key Ring": "Small Key (Jabu Jabus Belly)",
++   "Jabu-Jabu's Belly Map": "Map (Jabu Jabus Belly)",
++   "Jabu-Jabu's Belly Small Key": "Small Key (Jabu Jabus Belly)",
++   "Kakariko Bazaar Key": "Item_Dungeon_SmallKey",
++   "Kakariko Potion Shop Key": "Item_Dungeon_SmallKey",
++   "Kakariko Shooting Gallery Key": "Item_Dungeon_SmallKey",
++   "Light Arrow": "Light Arrows",
++   "Magic Bean Pack": "Magic Bean",
++   "Market Bazaar Key": "Item_Dungeon_SmallKey",
++   "Market Potion Shop Key": "Item_Dungeon_SmallKey",
++   "Market Shooting Gallery Key": "Item_Dungeon_SmallKey",
++   "Mask Shop Key": "Item_Dungeon_SmallKey",
++   "Piece of Heart (WINNER)": "Piece of Heart",
++   "Progressive Bomb Bag": "Bomb Bag",
++   "Progressive Bow": "Bow",
++   "Progressive Magic Meter": "Magic Meter",
++   "Progressive Nut Capacity": "Deku Nut Capacity",
++   "Progressive Ocarina": "Ocarina",
++   "Progressive Slingshot": "Slingshot",
++   "Progressive Stick Capacity": "Deku Stick Capacity",
++   "Purple Rupee": "Rupees (50)",
++   "Red Rupee": "Rupees (20)",
++   "Richard's House Key": "Item_Dungeon_SmallKey",
++   "Shadow Temple Boss Key": "Boss Key (Shadow Temple)",
++   "Shadow Temple Compass": "Compass (Shadow Temple)",
++   "Shadow Temple Key Ring": "Small Key (Shadow Temple)",
++   "Shadow Temple Map": "Map (Shadow Temple)",
++   "Shadow Temple Small Key": "Small Key (Shadow Temple)",
++   "Skeleton Key": "Item_Dungeon_SmallKey",
++   "Skulltula House Key": "Item_Dungeon_SmallKey",
++   "Spirit Temple Boss Key": "Boss Key (Spirit Temple)",
++   "Spirit Temple Compass": "Compass (Spirit Temple)",
++   "Spirit Temple Key Ring": "Small Key (Spirit Temple)",
++   "Spirit Temple Map": "Map (Spirit Temple)",
++   "Spirit Temple Small Key": "Small Key (Spirit Temple)",
++   "Stables Key": "Item_Dungeon_SmallKey",
++   "Strength Upgrade": "Progressive Strength Upgrade",
++   "Talon's House Key": "Item_Dungeon_SmallKey",
++   "Training Ground Boss Key": "Boss Key (Gerudo Training Ground)",
++   "Training Ground Compass": "Compass (Gerudo Training Ground)",
++   "Training Ground Key Ring": "Small Key (Gerudo Training Ground)",
++   "Training Ground Map": "Map (Gerudo Training Ground)",
++   "Training Ground Small Key": "Small Key (Gerudo Training Ground)",
++   "Treasure Chest Game Building Key": "Item_Dungeon_SmallKey",
++   "Treasure Game Boss Key": "Boss Key (Treasure Chest Game)",
++   "Treasure Game Compass": "Compass (Treasure Chest Game)",
++   "Treasure Game Key Ring": "Small Key (Treasure Chest Game)",
++   "Treasure Game Map": "Map (Treasure Chest Game)",
++   "Treasure Game Small Key": "Small Key (Treasure Chest Game)",
++   "Water Temple Boss Key": "Boss Key (Water Temple)",
++   "Water Temple Compass": "Compass (Water Temple)",
++   "Water Temple Key Ring": "Small Key (Water Temple)",
++   "Water Temple Map": "Map (Water Temple)",
++   "Water Temple Small Key": "Small Key (Water Temple)",
++   "Windmill Key": "Item_Dungeon_SmallKey",
++   "World's Finest Eyedrops": "Eyedrops"
++  },
++  "Majora's Mask Recompiled": {
++   "Blue Rupee": "Rupees (5)",
++   "Bombchu (1)": "Bombchus (5)",
++   "Bombchu (10)": "Bombchus (10)",
++   "Bombchu (5)": "Bombchus (5)",
++   "Boss Key (Great Bay)": "Item_Dungeon_BossKey",
++   "Boss Key (Snowhead)": "Item_Dungeon_BossKey",
++   "Boss Key (Stone Tower)": "Item_Dungeon_BossKey",
++   "Boss Key (Woodfall)": "Item_Dungeon_BossKey",
++   "Bottle": "Bottle",
++   "Bottle of Milk": "Bottle with Milk",
++   "Bottle of Red Potion": "Bottle with Red Potion",
++   "Bundle of 30 Arrows": "Arrows (30)",
++   "Bunny Hood": "Bunny Hood",
++   "Compass (Great Bay)": "Item_Dungeon_Compass",
++   "Compass (Snowhead)": "Item_Dungeon_Compass",
++   "Compass (Stone Tower)": "Item_Dungeon_Compass",
++   "Compass (Woodfall)": "Item_Dungeon_Compass",
++   "Dungeon Map (Great Bay)": "Item_Dungeon_Map",
++   "Dungeon Map (Snowhead)": "Item_Dungeon_Map",
++   "Dungeon Map (Stone Tower)": "Item_Dungeon_Map",
++   "Dungeon Map (Woodfall)": "Item_Dungeon_Map",
++   "Epona's Song": "Eponas Song",
++   "Fire Arrow": "Fire Arrows",
++   "Gold Rupee": "Rupees (200)",
++   "Goron Mask": "Goron Mask",
++   "Great Fairy Sword": "Biggoron Sword",
++   "Heart Container": "Heart Container",
++   "Heart Piece": "Piece of Heart",
++   "Hookshot": "Progressive Hookshot",
++   "Ice Arrow": "Ice Arrows",
++   "Keaton Mask": "Keaton Mask",
++   "Lens of Truth": "Lens of Truth",
++   "Light Arrow": "Light Arrows",
++   "Magic Bean": "Magic Bean",
++   "Mask of Truth": "Mask of Truth",
++   "Ocarina of Time": "Item_Ocarina_Time",
++   "Ocean Skulltula Token": "Gold Skulltula Token",
++   "Progressive Bomb Bag": "Bomb Bag",
++   "Progressive Bombchu Bag": "Bombchus",
++   "Progressive Bow": "Bow",
++   "Progressive Magic": "Magic Meter",
++   "Progressive Shield": "Hylian Shield",
++   "Progressive Sword": "Kokiri Sword",
++   "Progressive Wallet": "Progressive Wallet",
++   "Purple Rupee": "Rupees (50)",
++   "Red Rupee": "Rupees (20)",
++   "Small Key (Great Bay)": "Item_Dungeon_SmallKey",
++   "Small Key (Snowhead)": "Item_Dungeon_SmallKey",
++   "Small Key (Stone Tower)": "Item_Dungeon_SmallKey",
++   "Small Key (Woodfall)": "Item_Dungeon_SmallKey",
++   "Song of Storms": "Song of Storms",
++   "Song of Time": "Song of Time",
++   "Swamp Skulltula Token": "Gold Skulltula Token",
++   "Zora Mask": "Zora Mask"
++  }
++ }
++}
+\ No newline at end of file
 diff --git a/data/presets/triforce.json b/data/presets/triforce.json
 new file mode 100644
 index 0000000..fead810
@@ -4307,6 +4503,258 @@ index 87fbbf7..d327396 100644
 +    println!("settings string: {}", s.settings.encode()?);
 +    Ok(())
 +}
+diff --git a/randomizer/core/src/ap/build.rs b/randomizer/core/src/ap/build.rs
+index 1d411e2..7f6c58a 100644
+--- a/randomizer/core/src/ap/build.rs
++++ b/randomizer/core/src/ap/build.rs
+@@ -170,9 +170,10 @@ pub fn build(p: &Patch, romfs: &P, load: &P, name: &str, host: Host) -> Res<(Bui
+     crate::slice::data::set_away(away);
+     let key: String = p.seed_key.clone();
+     let forms: super::item::Forms = super::pickup::placed(&d, &c.seed.placements);
++    let models: std::collections::BTreeMap<String, String> = super::models::donors(&d, &p.games, &foreign);
+     let mut hook = |rf: &mut Romfs, work: &P, outs: &mut Vec<Out>| -> Res<()> {
+         super::stage(rf, outs, work, &key, &recs, &marks, &given)?;
+-        super::item::stage(rf, work, outs, &foreign, &forms)
++        super::item::stage_models(rf, work, outs, &foreign, &forms, &models)
+     };
+     let mut b: Built = crate::slice::edit::build_for_with(&c.seed, romfs, load, name, host, Some(&mut hook))?;
+     let s: Summary = summary(p);
+@@ -180,6 +181,9 @@ pub fn build(p: &Patch, romfs: &P, load: &P, name: &str, host: Host) -> Res<(Bui
+         "Archipelago: slot {} of {}, {} items to receive, {} items for other players, seed marker {}\n",
+         s.slot, s.seed_name, s.receive, foreign.len(), s.marker
+     ));
++    if !models.is_empty() {
++        b.report.push_str(&format!("Archipelago: {} of the other players' items shown as the remake's own model\n", models.len()));
++    }
+     if host != Host::Longshot {
+         b.report.push_str(NOT_LONGSHOT);
+     }
+diff --git a/randomizer/core/src/ap/item.rs b/randomizer/core/src/ap/item.rs
+index 9312e25..5c67477 100644
+--- a/randomizer/core/src/ap/item.rs
++++ b/randomizer/core/src/ap/item.rs
+@@ -221,6 +221,37 @@ pub fn stage(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign], forms
+     stage_look(rf, work, outs, f, forms, Look::Logo).map(|_| ())
+ }
+ 
++/// (Triforce) [`stage`], each label in `donors` shown as that remake actor's own model (super::models).
++pub fn stage_models(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign], forms: &Forms, donors: &BM<String, String>) -> Res<()> {
++    stage_with(rf, work, outs, f, forms, Look::Logo, donors).map(|_| ())
++}
++
++/// The model of `donor` for an Archipelago item's pack: its model and animation references, and the files of its own pack
++/// they name. An Err keeps the item's usual look.
++fn donor_parts(rf: &mut Romfs, work: &P, donor: &str) -> Res<Parts> {
++    let dp: Vec<Entry> = sarc::parse(&read_work(rf, work, &pack_of(donor))?)?;
++    let from: String = actor_file(donor);
++    let e: &Entry = sarc::get(&dp, &from).ok_or_else(|| E::Msg(format!("ap item: the {donor} pack has no {from}")))?;
++    let y: Byml = Byml::parse(&e.data)?;
++    let c: &Node = y.root.get("Components").ok_or_else(|| E::Msg(format!("ap item: {from} has no Components")))?;
++    let mut comps: Vec<(&'static str, String)> = Vec::new();
++    let mut extra: Vec<Entry> = Vec::new();
++    for k in ["ModelInfoRef", "ASRef", "ASInfoRef", "AnimationRef"] {
++        if let Some(Node::Str(v)) = c.get(k) {
++            comps.push((k, v.clone()));
++            if let Some(f) = v.strip_prefix('?').and_then(|p| sarc::get(&dp, p))
++                && !extra.iter().any(|x: &Entry| x.name == f.name)
++            {
++                extra.push(f.clone());
++            }
++        }
++    }
++    if !comps.iter().any(|(k, _)| *k == "ModelInfoRef") {
++        return Err(E::Msg(format!("ap item: {from} names no model")));
++    }
++    Ok(Parts { look: Look::Plain, extra, comps })
++}
++
+ fn logo_files(rf: &mut Romfs, work: &P, tpl: &[Entry]) -> Res<(Parts, Vec<Out>)> {
+     let spin: Vec<Entry> = sarc::parse(&read_work(rf, work, &pack_of(SPIN_PACK))?)?;
+     let parts: Parts = logo_parts(tpl, &spin)?;
+@@ -234,6 +265,10 @@ fn logo_files(rf: &mut Romfs, work: &P, tpl: &[Entry]) -> Res<(Parts, Vec<Out>)>
+ }
+ 
+ pub fn stage_look(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign], forms: &Forms, want: Look) -> Res<Look> {
++    stage_with(rf, work, outs, f, forms, want, &BM::new())
++}
++
++fn stage_with(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign], forms: &Forms, want: Look, donors: &BM<String, String>) -> Res<Look> {
+     let all: Vec<&Foreign> = unique(f)?;
+     if all.is_empty() {
+         return Ok(want);
+@@ -255,13 +290,18 @@ pub fn stage_look(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign],
+             outs.push(o);
+         }
+     }
++    let mut shown: BM<String, String> = BM::new();
+     for x in &all {
+         let a: String = actor(&x.label);
+         let p: String = pack_of(&a);
+         if rf.has(&p)? || outs.iter().any(|o| o.path == p) {
+             return Err(E::Msg(format!("ap item: {p} exists already")));
+         }
+-        let raw: Vec<u8> = sarc::write(&pack(&tpl, &a, &parts)?)?;
++        let own: Option<Parts> = donors.get(&x.label).and_then(|d| donor_parts(rf, work, d).ok());
++        if own.is_some() {
++            shown.insert(a.clone(), donors[&x.label].clone());
++        }
++        let raw: Vec<u8> = sarc::write(&pack(&tpl, &a, own.as_ref().unwrap_or(&parts))?)?;
+         outs.push(Out { path: p, z: zs::compress_raw(&raw, Some(id))?, old: 0, new: raw.len() });
+     }
+     let look: Look = parts.look;
+@@ -269,7 +309,8 @@ pub fn stage_look(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign],
+         edit_staged(rf, outs, work, t, true, |raw| {
+             let mut y: Byml = Byml::parse(raw)?;
+             for x in &all {
+-                add_row(&mut y, i, &actor(&x.label), look)?;
++                let a: String = actor(&x.label);
++                add_row_with(&mut y, i, &a, look, shown.get(&a).map(|d| d.as_str()))?;
+             }
+             y.write()
+         })?;
+@@ -290,6 +331,10 @@ fn heap_of(r: &Node) -> Option<i64> {
+ }
+ 
+ pub fn add_row(t: &mut Byml, i: usize, a: &str, look: Look) -> Res<()> {
++    add_row_with(t, i, a, look, None)
++}
++
++fn add_row_with(t: &mut Byml, i: usize, a: &str, look: Look, donor: Option<&str>) -> Res<()> {
+     let name: &str = TABLES[i];
+     if rows::find(t, a).is_some() {
+         return Err(E::Msg(format!("ap item: {a} already has a row in {name}")));
+@@ -297,15 +342,27 @@ pub fn add_row(t: &mut Byml, i: usize, a: &str, look: Look) -> Res<()> {
+     let mut r: Node = rows::pouch_row(rows::need(t, TEMPLATE, name)?, a);
+     if i == 0 {
+         r.set(rows::ACTOR_NAME, s(a));
+-        if look == Look::Logo {
+-            let m: &Node = rows::need(t, logo::DONOR, name)?;
++        let own: Option<&Node> = donor.and_then(|d| rows::find(t, d));
++        if look == Look::Logo || own.is_some() {
++            let m: &Node = match own {
++                Some(m) => m,
++                None => rows::need(t, logo::DONOR, name)?,
++            };
+             for k in ["FmdbName", "ModelAabbMax", "ModelAabbMin"] {
+                 if let Some(v) = m.get(k) {
+                     r.set(k, v.clone());
+                 }
+             }
+-            r.set("ModelProjectName", s(logo::PROJECT));
+-            r.set("AnimationResources", crate::pickup_pack::model::shared_list());
++            if own.is_some() {
++                for k in ["ModelProjectName", "AnimationResources"] {
++                    if let Some(v) = m.get(k) {
++                        r.set(k, v.clone());
++                    }
++                }
++            } else {
++                r.set("ModelProjectName", s(logo::PROJECT));
++                r.set("AnimationResources", crate::pickup_pack::model::shared_list());
++            }
+             if let (Some(h), Some(mh)) = (heap_of(&r), heap_of(m))
+                 && mh > h
+             {
+diff --git a/randomizer/core/src/ap/mod.rs b/randomizer/core/src/ap/mod.rs
+index fefd19d..91a2e60 100644
+--- a/randomizer/core/src/ap/mod.rs
++++ b/randomizer/core/src/ap/mod.rs
+@@ -20,6 +20,7 @@ pub mod item;
+ pub mod mailbox;
+ pub mod markers;
+ pub mod medal;
++pub mod models;
+ pub mod patch;
+ pub mod pickup;
+ pub mod saved;
+diff --git a/randomizer/core/src/ap/models.rs b/randomizer/core/src/ap/models.rs
+new file mode 100644
+index 0000000..5c3d726
+--- /dev/null
++++ b/randomizer/core/src/ap/models.rs
+@@ -0,0 +1,37 @@
++//! (Triforce) Another player's item shown as the remake's own model, when its game has that item (data/ap_models.json):
++//! another Triforce or OOTRR player's, an Ocarina of Time (N64) or Ship of Harkinian player's, or the shared items of
++//! Majora's Mask Recompiled. Its actor is still the Archipelago item's; only its look is the item's own.
++
++use std::collections::BTreeMap as BM;
++
++use crate::json::{self, Json};
++use crate::slice::data::Data;
++
++const TABLE: &str = include_str!("../../../../data/ap_models.json");
++
++fn actor_of(d: &Data, name: &str) -> Option<String> {
++    let a: &str = d.item(name)?.actor.as_deref()?;
++    (!super::item::is_actor(a)).then(|| a.to_string())
++}
++
++fn looks_like_actor(s: &str) -> bool {
++    ["Item_", "TBox_", "Obj_"].iter().any(|p| s.starts_with(p))
++}
++
++/// The remake actor whose model shows `item` of `game`, or None (the medallion).
++pub fn donor(d: &Data, game: &str, item: &str) -> Option<String> {
++    let t: Json = json::parse(TABLE).ok()?;
++    if let Some(v) = t.get("games").and_then(|g| g.get(game)).and_then(|g| g.get(item)).and_then(|v| v.as_str()) {
++        return if looks_like_actor(v) { Some(v.to_string()) } else { actor_of(d, v) };
++    }
++    let same: bool = t.get("same_names").and_then(|v| v.as_arr()).is_some_and(|a| a.iter().any(|x| x.as_str() == Some(game)));
++    if !same {
++        return None;
++    }
++    [item.to_string(), item.replace('\'', ""), item.replace("'s", "")].iter().find_map(|n| actor_of(d, n))
++}
++
++/// The donors of the patch's other players' items, by their labels.
++pub fn donors(d: &Data, games: &BM<String, String>, f: &[super::item::Foreign]) -> BM<String, String> {
++    f.iter().filter_map(|x| games.get(&x.label).and_then(|g| donor(d, g, &x.item)).map(|a| (x.label.clone(), a))).collect()
++}
+diff --git a/randomizer/core/src/ap/patch.rs b/randomizer/core/src/ap/patch.rs
+index 76578e9..a14e1e1 100644
+--- a/randomizer/core/src/ap/patch.rs
++++ b/randomizer/core/src/ap/patch.rs
+@@ -42,6 +42,8 @@ pub struct Patch {
+     pub seed_key: String,
+     pub placements: BM<String, String>,
+     pub foreign: BM<String, Foreign>,
++    /// (Triforce) The game of each other player's item, by its label: for its model (super::models).
++    pub games: BM<String, String>,
+     pub remote: Vec<Remote>,
+     pub start: Vec<(String, String)>,
+     /// Spare records, for items the server sends itself.
+@@ -134,11 +136,15 @@ impl Patch {
+             placements.insert(k.clone(), item.to_string());
+         }
+         let mut foreign: BM<String, Foreign> = BM::new();
++        let mut games: BM<String, String> = BM::new();
+         for (k, v) in obj(&j, "foreign")? {
+             let label: &str = placements.get(k).ok_or_else(|| bad(&format!("{k} holds another player's item but has no placement")))?;
+             if !label.starts_with(LABEL) {
+                 return Err(bad(&format!("the placement of {k} does not name another player's item")));
+             }
++            if let Some(g) = v.get("game").and_then(|x| x.as_str()) {
++                games.insert(label.to_string(), g.to_string());
++            }
+             foreign.insert(
+                 k.clone(),
+                 Foreign { label: label.to_string(), item: shown(v, "item")?, player: shown(v, "player")?, progression: v.get("progression").and_then(|x| x.as_bool()).unwrap_or(false) },
+@@ -200,6 +206,7 @@ impl Patch {
+             seed_key,
+             placements,
+             foreign,
++            games,
+             remote,
+             start,
+             location_ids,
+@@ -346,6 +353,7 @@ mod tests {
+             seed_key: "0123456789ab".to_string(),
+             placements: g.seed_file.placements.clone(),
+             foreign: BM::new(),
++            games: BM::new(),
+             remote: Vec::new(),
+             start: Vec::new(),
+             location_ids: BM::new(),
 diff --git a/randomizer/core/src/scrubs_b.rs b/randomizer/core/src/scrubs_b.rs
 index 77bd486..fc4011e 100644
 --- a/randomizer/core/src/scrubs_b.rs

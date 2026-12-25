@@ -65,6 +65,12 @@ def main():
           "02 patch: the apworld does not make the slot's world itself")
     check("+OOTRROptions, KINDS = _dataclass()" in patch and "+    options_presets = option_presets()" in patch and '+AP_NAME: Dict[str, str] = {"random": "randomized"}' in patch,
           "02 patch: OOTRR's settings not the apworld's options, or its presets not option presets")
+    check("+++ b/data/ap_models.json" in patch and '"Progressive Sword": "Kokiri Sword",' in patch and '"Progressive Bow": "Bow",' in patch
+          and '"same_names": [' in patch and "+pub fn donor(d: &Data, game: &str, item: &str) -> Option<String> {" in patch,
+          "02 patch: no table of the remake's own models for other games' items")
+    check("+fn donor_parts(rf: &mut Romfs, work: &P, donor: &str) -> Res<Parts> {" in patch
+          and "super::item::stage_models(rf, work, outs, &foreign, &forms, &models)" in patch and "+    pub games: BM<String, String>," in patch,
+          "02 patch: other games' items not given the remake's own model")
     sh = (ROOT / "scripts" / "linux" / "appimage.sh").read_text(encoding="utf-8")
     check(all('cp -a third_party/%s "$T/third_party/"' % d in sh for d in ("mbedtls", "cjson", "archipelago", "stb_image")),
           "appimage.sh: a library the Archipelago parts compile, or the logo, not in the image")
