@@ -74,6 +74,11 @@ def main():
     check("Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover; " in src and "stbi_zlib_decode_noheader_malloc(msg" in src
           and '"\\x00\\x00\\xff\\xff\\x03\\x00"' in src and "#define STB_IMAGE_STATIC" in src and 'strstr(line, "server_no_context_takeover")' in src,
           "ap_client.c: compressed messages (permessage-deflate) not offered, or not inflated each alone")
+    check("int hos_ap_client_toast(int k, char *out, int cap)" in src and 'snprintf(t, sizeof t, "Sent %s to %s"' in src
+          and '!strcmp(ty->valuestring, "ItemSend")' in src and "ap_toast(t);" in src, "ap_client.c: no notices for items received or sent")
+    check("return hos_ap_client_toast(field, text, capacity);" in (ROOT / "host" / "netplay.c").read_text(encoding="utf-8"), "netplay.c: the notices' op not handed over")
+    check("void draw_ap_toasts(ui::Ctx& c)" in menu and "const float x = c.w - (w + margin) * in;" in menu and "c.h * 0.5f - (total - gap) * 0.5f" in menu
+          and "if (s.ap_toast) draw_ap_toasts(c);" in menu, "vk_menu.cpp: the notices not slid in from the right at the middle")
     if fails:
         sys.exit(1)
     print("archipelago connector: TLS then plain, the websocket checked, Connect as Triforce, the slot data kept")

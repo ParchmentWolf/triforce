@@ -768,7 +768,10 @@ enum { HOS_NETPLAY_GET, HOS_NETPLAY_SET, HOS_NETPLAY_CONNECT, HOS_NETPLAY_DISCON
        HOS_NETPLAY_AP_LOG, HOS_NETPLAY_AP_SAY,
        /* ((Triforce) _AP_FILE: the room's slot's file, a HOS_AP_SLOT_*; _AP_PLAY: that file kept as the next start's (1: the menu
           restarts the game; 0 and why into text) */
-       HOS_NETPLAY_AP_FILE, HOS_NETPLAY_AP_PLAY };   /* ((Triforce) _FOUND: what other players found: field 0 the count so far; field k (the k-th, still kept)
+       HOS_NETPLAY_AP_FILE, HOS_NETPLAY_AP_PLAY,
+       /* ((Triforce) _AP_TOAST: the Archipelago notices (an item received, one of ours sent to another): their count so far
+          answered; field k (the k-th, while still kept: the last 32) its text into text */
+       HOS_NETPLAY_AP_TOAST };   /* ((Triforce) _FOUND: what other players found: field 0 the count so far; field k (the k-th, still kept)
                                  its text, "q" or "i" then the line, 1; 0 gone */
 /* (the ops' answers above, by op: _NAVI_AT where Navi is on the picture: 1 (text: x, y 0 to 1, as floats), 0 not seen; _NAVI
    Navi's NetPlay line: its count (a new one when it grows), its text into text; _TARGETS another host's named enemies: 1 (text:

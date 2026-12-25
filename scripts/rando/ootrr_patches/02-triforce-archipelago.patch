@@ -257,10 +257,30 @@ index 63c9599..2060bb6 100644
          Some("slice-scan") => slice_cmd::scan_cmd(&a[1..]),
          Some("pot-scan") => pot_scan_cmd::run(&a[1..]),
 diff --git a/randomizer/cli/src/slice_cmd.rs b/randomizer/cli/src/slice_cmd.rs
-index 87fbbf7..5186ca7 100644
+index 87fbbf7..d327396 100644
 --- a/randomizer/cli/src/slice_cmd.rs
 +++ b/randomizer/cli/src/slice_cmd.rs
-@@ -285,3 +285,14 @@ pub fn seed_hash(a: &[String]) -> Res<()> {
+@@ -277,7 +277,18 @@ pub fn scan_cmd(a: &[String]) -> Res<()> {
+ /// without building anything (a seed fetched from another player, named before it is built)
+ pub fn seed_hash(a: &[String]) -> Res<()> {
+     let path: &str = a.first().map(|s| s.as_str()).ok_or(Error::Format("missing seed file"))?;
+-    let (seed, race): (SeedFile, Option<ootrr_core::race::RaceFile>) = ootrr_core::race::open(&fs::read_to_string(path)?)?;
++    let text: String = fs::read_to_string(path)?;
++    // (Triforce) an Archipelago slot's patch (Triforce's Archipelago save): five icons picked from its seed key, as a seed's are
++    // from its checksum, so the same room's slot always shows the same five
++    if let Ok(j) = json::parse(&text) {
++        if j.get("format").and_then(|v| v.as_str()) == Some("ootrr-ap-patch") {
++            let key: &str = j.get("seed_key").and_then(|v| v.as_str()).ok_or(Error::Format("the patch has no seed_key"))?;
++            let ids: Vec<String> = ootrr_core::hash_art::ids(&format!("archipelago:{key}")).into_iter().map(|i| i.to_string()).collect();
++            println!("seed hash ids: {}", ids.join(", "));
++            return Ok(());
++        }
++    }
++    let (seed, race): (SeedFile, Option<ootrr_core::race::RaceFile>) = ootrr_core::race::open(&text)?;
+     let ids: Vec<String> = match &race {
+         Some(rf) => rf.icon_ids().into_iter().map(String::from).collect(),
+         None => ootrr_core::hash_art::ids(&seed.checksum()).into_iter().map(|i| i.to_string()).collect(),
+@@ -285,3 +296,14 @@ pub fn seed_hash(a: &[String]) -> Res<()> {
      println!("seed hash ids: {}", ids.join(", "));
      Ok(())
  }

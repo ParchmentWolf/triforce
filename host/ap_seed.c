@@ -151,6 +151,25 @@ static DWORD WINAPI make_file(void *unused) {
         return InterlockedExchange(&file_state, HOS_AP_SLOT_FAILED), 0;
     }
     remove_tree(mods);
+    {   /* (its five icons, Save Select's card's: OOTRR's seed-hash of the patch, from its seed key; the 02 patch) */
+        char hlog[AP_PATH], hash[AP_PATH], line[256], ids[200] = "";
+        snprintf(hlog, sizeof hlog, "%s%chash.log", making, sep);
+        snprintf(hash, sizeof hash, "%s%chash.txt", making, sep);
+        const char *hv[] = {tool, "seed-hash", patch, NULL};
+        FILE *h = hos_rando_run(hv, hlog) ? fopen(hlog, "rb") : NULL;
+        if (h) {
+            while (fgets(line, sizeof line, h))
+                if (!strncmp(line, "seed hash ids: ", 15)) {
+                    size_t n = 0;
+                    for (const char *p = line + 15; *p && *p != '\n' && *p != '\r' && n + 1 < sizeof ids; p++) if (*p != ' ') ids[n++] = *p;
+                    ids[n] = 0;
+                }
+            fclose(h);
+        }
+        DeleteFileA(hlog);
+        if (ids[0] && (h = fopen(hash, "wb"))) fprintf(h, "%s\n", ids), fclose(h);
+        else hos_log("archipelago: OOTRR named no hash for the slot's file: its card has no icons");
+    }
     if (!slot_dir(key, final_dir, sizeof final_dir) || !MoveFileA(making, final_dir)) {
         hos_log("archipelago: the slot's file could not be kept (%s)", final_dir);
         ap_tell("The multiworld save could not be made (see the Console)", "The multiworld save was made but could not be kept in the archipelago folder.");

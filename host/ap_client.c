@@ -115,6 +115,27 @@ static void ap_note(const char *fmt, ...) {
     ReleaseSRWLockExclusive(&log_lock);
 }
 
+/* ---- the notices (the menu slides each in at the screen's right: gpu/vk/vk_menu.cpp draw_ap_toasts) ---- */
+enum { AP_TOASTS = 32 };
+static char toast_text[AP_TOASTS][AP_LINE];
+static unsigned toast_n;   /* (under log_lock: made in all; the last AP_TOASTS kept) */
+static void ap_toast(const char *text) {
+    AcquireSRWLockExclusive(&log_lock);
+    snprintf(toast_text[toast_n % AP_TOASTS], AP_LINE, "%s", text), toast_n++;
+    ReleaseSRWLockExclusive(&log_lock);
+}
+/* host/netplay.c HOS_NETPLAY_AP_TOAST: the count made; notice k's text into out while it is kept */
+int hos_ap_client_toast(int k, char *out, int cap) {
+    AcquireSRWLockShared(&log_lock);
+    const unsigned n = toast_n;
+    if (out && cap > 0) {
+        out[0] = 0;
+        if (k >= 0 && (unsigned)k < n && n - (unsigned)k <= AP_TOASTS) snprintf(out, (size_t)cap, "%s", toast_text[(unsigned)k % AP_TOASTS]);
+    }
+    ReleaseSRWLockShared(&log_lock);
+    return (int)n;
+}
+
 /* host/netplay.c HOS_NETPLAY_AP_LOG: the log's last lines, oldest first, a line each, as many as fit cap; their count */
 int hos_ap_client_log(char *out, int cap) {
     if (!out || cap <= 0) return 0;
@@ -701,6 +722,18 @@ static void print_json(const cJSON *cmd) {
         if (at < sizeof line) at += (size_t)snprintf(line + at, sizeof line - at, "%s", shown);
     }
     if (line[0]) ap_note("%s", line);
+    /* (one of ours found for another player: a notice too, "Sent <item> to <player>") */
+    const cJSON *ty = cJSON_GetObjectItemCaseSensitive(cmd, "type"), *it = cJSON_GetObjectItemCaseSensitive(cmd, "item"),
+                *to = cJSON_GetObjectItemCaseSensitive(cmd, "receiving");
+    const cJSON *from = cJSON_GetObjectItemCaseSensitive(it, "player"), *id = cJSON_GetObjectItemCaseSensitive(it, "item");
+    if (cJSON_IsString(ty) && !strcmp(ty->valuestring, "ItemSend") && cJSON_IsNumber(from) && cJSON_IsNumber(to) && cJSON_IsNumber(id) &&
+        my_slot && from->valueint == my_slot && to->valueint != my_slot) {
+        char k[32], t[AP_LINE];
+        snprintf(k, sizeof k, "%.0f", id->valuedouble);
+        const char *what = id_name(to->valueint, 'i', k), *who = player_name(to->valueint);
+        snprintf(t, sizeof t, "Sent %s to %s", what ? what : "an item", who ? who : "another player");
+        ap_toast(t);
+    }
 }
 
 static void send_cmd(Conn *c, cJSON *cmd) {   /* (one command, sent and freed) */
@@ -743,7 +776,7 @@ static void game_send(Conn *c) {
                                                                  : player_name(from) ? player_name(from) : "another player";
         snprintf(t, sizeof t, "Received %s from %s", what ? what : "an item", who);
         ap_note("%s", t);
-        hos_save_share_say(HOS_SHARE_NOTICE, t);
+        ap_toast(t);
     }
 }
 

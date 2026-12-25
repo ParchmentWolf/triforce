@@ -6815,7 +6815,12 @@ float row_value_cell(ui::Ctx& c, const Row& r, ImVec2 va, ImVec2 vb, bool select
                                               "Not a Triforce slot: Retry", "Password needed", "Version refused: Retry", "Refused: Retry",
                                               "Lost: Reconnect"};
             const int st = ap_state.load(std::memory_order_acquire);
-            action_cell(c, va, vb, kSay[st >= 0 && st <= HOS_AP_LOST ? st : 0], selected, false);
+            // ((Triforce) connected: the room's save as it goes (host/ap_seed.c), then the connection's state as before
+            const int af = st == HOS_AP_CONNECTED && host && host->netplay ? host->netplay(HOS_NETPLAY_AP_FILE, 0, nullptr, 0) : HOS_AP_SLOT_NONE;
+            const char* say = af == HOS_AP_SLOT_MAKING ? "Generating save..." : af == HOS_AP_SLOT_READY ? "Restart to play"
+                            : af == HOS_AP_SLOT_FAILED || af == HOS_AP_SLOT_NO_TOOL ? "Save not made: see Console"
+                            : kSay[st >= 0 && st <= HOS_AP_LOST ? st : 0];
+            action_cell(c, va, vb, say, selected, false);
         } else if (r.name == kApDefaults) {   // ((Triforce) the Archipelago room's fields back to their defaults
             action_cell(c, va, vb, "Restore", selected, false);
         } else if (r.name == kNetRestore) {
@@ -9714,6 +9719,68 @@ void draw_net_note(ui::Ctx& c) {
     c.d->AddRect(a, b, ui::alpha(ui::kGoldHi, 0.9f), 0, 0, std::max(1.5f, 1.6f * s));
     ui::text_mid(c, c.f.strong, 15 * s, a.x + pad, a.y + pad + 4 * s, ui::kGoldHi, "NetPlay");
     ui::para(c, c.f.body, px, ImVec2(a.x + pad, a.y + pad + 26 * s), ui::kInkBright, net_note, wrap);
+}
+
+// ((Triforce) the Archipelago notices (host/ap_client.c, host->netplay HOS_NETPLAY_AP_TOAST: "Received <item> from <player>",
+// "Sent <item> to <player>"): each slides in from the screen's right edge at its middle, stays kApToastMs and slides out; up to
+// kApToasts at once, stacked about the middle, the newest at the bottom
+constexpr int64_t kApToastMs = 5500;
+constexpr int kApToasts = 4;
+struct ApToast { char text[200]; int64_t at; };
+ApToast ap_toasts[kApToasts];
+int ap_toasts_n = 0;
+bool ap_toasts_now() {
+    static int seen = -1;
+    if (!net_usable()) return false;
+    const int n = host->netplay(HOS_NETPLAY_AP_TOAST, -1, nullptr, 0);
+    if (seen < 0) seen = n;   // (the ones from before the menu first looked: not shown)
+    for (; seen < n; seen++) {
+        if (ap_toasts_n == kApToasts) std::memmove(ap_toasts, ap_toasts + 1, sizeof ap_toasts[0] * (kApToasts - 1)), ap_toasts_n--;
+        ApToast& t = ap_toasts[ap_toasts_n++];
+        host->netplay(HOS_NETPLAY_AP_TOAST, seen, t.text, (int)sizeof t.text);
+        t.at = prof_now() + (int64_t)(ap_toasts_n - 1) * 150000000;   // (several at once: each a little after the one before)
+    }
+    const int64_t now = prof_now();
+    int keep = 0;
+    for (int i = 0; i < ap_toasts_n; i++) if (now - ap_toasts[i].at < kApToastMs * 1000000) ap_toasts[keep++] = ap_toasts[i];
+    ap_toasts_n = keep;
+    return ap_toasts_n > 0;
+}
+void draw_ap_toasts(ui::Ctx& c) {
+    if (ap_logo.state == 0) ap_logo_load();
+    if (ap_logo.state == 1) {   // (Archipelago's logo, its texture at the first drawing: the Game Mode card's)
+        ap_logo.texture = IM_NEW(ImTextureData)();
+        ap_logo.texture->Create(ImTextureFormat_RGBA32, ap_logo.w, ap_logo.h);
+        memcpy(ap_logo.texture->GetPixels(), ap_logo.rgba.data(), ap_logo.rgba.size());
+        ap_logo.texture->UseColors = true;
+        ImGui::RegisterUserTexture(ap_logo.texture);
+        ap_logo.rgba.clear(), ap_logo.rgba.shrink_to_fit();
+        ap_logo.state = 2;
+    }
+    const float s = c.s, pad = 16 * s, px = 17 * s, icon = 40 * s, gap = 10 * s, margin = 28 * s;
+    const float wrap = std::min(c.w * 0.32f, 420 * s);
+    float heights[kApToasts], total = 0;
+    for (int i = 0; i < ap_toasts_n; i++)
+        heights[i] = std::max(icon, ui::para(c, c.f.body, px, ImVec2(), 0, ap_toasts[i].text, wrap, false) + 24 * s) + 2 * pad, total += heights[i] + gap;
+    float y = c.h * 0.5f - (total - gap) * 0.5f;
+    const int64_t now = prof_now();
+    for (int i = 0; i < ap_toasts_n; i++) {
+        const int64_t age = (now - ap_toasts[i].at) / 1000000;
+        const float k = age < 0 ? 0.0f : achievement_rows::notice_in(age, kApToastMs), in = 1 - (1 - k) * (1 - k);
+        const float w = wrap + icon + 3 * pad, h = heights[i];
+        if (k > 0) {
+            const float x = c.w - (w + margin) * in;   // (from past the right edge to its place)
+            const ImVec2 a(x, y), b(x + w, y + h);
+            ui::plate(c, a, b, true);
+            c.d->AddRect(a, b, ui::alpha(ui::kGoldHi, 0.9f), 0, 0, std::max(1.5f, 1.6f * s));
+            if (ap_logo.state == 2 && ap_logo.texture)
+                c.d->AddImage(ap_logo.texture->GetTexRef(), ImVec2(a.x + pad, a.y + (h - icon) * 0.5f), ImVec2(a.x + pad + icon, a.y + (h + icon) * 0.5f));
+            const float tx = a.x + 2 * pad + icon;
+            ui::text_mid(c, c.f.strong, 14 * s, tx, a.y + pad + 4 * s, ui::kGoldHi, "Archipelago");
+            ui::para(c, c.f.body, px, ImVec2(tx, a.y + pad + 22 * s), ui::kInkBright, ap_toasts[i].text, wrap);
+        }
+        y += h + gap;
+    }
 }
 
 // ((Triforce) NetPlay's death (host/oot_death.c): Link down, "(A) Respawn (B) Rebirth" at the bottom middle; reborn, the fairy
@@ -17193,6 +17260,7 @@ struct Showing {
     bool cbtn = false;   // ((Triforce) the R Stick Mode's C buttons at the HUD's right (draw_c_buttons)
     bool vr_tip = false;   // ((Triforce VR) draw_vr_tip
     bool net_note = false;   // ((Triforce) draw_net_note
+    bool ap_toast = false;   // ((Triforce) draw_ap_toasts
     bool navi = false;   // ((Triforce) draw_navi_balloon
     bool found = false;   // ((Triforce) draw_found
     int net_down = 0;   // ((Triforce) draw_net_respawn: 1 down, 2 a fairy
@@ -17221,6 +17289,7 @@ Showing showing_now() {
     s.earned = !s.start && ach_notice >= 0 && prof_now() - ach_notice_at < kAchNoticeMs * 1000000;   // ((Triforce) an achievement's notice)
     s.vr_tip = vr_tip_now(s.start) && !s.open;
     s.net_note = !s.start && net_note_now();
+    s.ap_toast = !s.start && ap_toasts_now();
     s.navi = !s.start && !s.open && navi_now();
     s.found = !s.start && found_now();
     s.net_down = !s.start && !s.open && net_usable() ? host->netplay(HOS_NETPLAY_DOWN, 0, nullptr, 0) : 0;
@@ -17269,6 +17338,7 @@ void draw_overlays(uint32_t w, uint32_t h, const Showing& s, ImDrawList* under) 
     if (s.earned) draw_ach_notice(c);   // ((Triforce, 11-23) flat on top, as the notice
     else if (s.vr_tip) draw_vr_tip(c);
     else if (s.net_note) draw_net_note(c);
+    if (s.ap_toast) draw_ap_toasts(c);   // ((Triforce) at the right, beside whatever comes down from the top
     if (s.navi) draw_navi_balloon(c);
     if (s.found) draw_found(c);
     for (int i = 0; i < s.net_fairies; i++)

@@ -2571,6 +2571,10 @@ int hos_netplay(int op, int field, char *text, int capacity) {
         int hos_ap_client_say(const char *text);
         return hos_ap_client_say(text);
     }
+    case HOS_NETPLAY_AP_TOAST: {   /* ((Triforce) the Archipelago notices: host/ap_client.c */
+        int hos_ap_client_toast(int k, char *text, int cap);
+        return hos_ap_client_toast(field, text, capacity);
+    }
     case HOS_NETPLAY_AP_FILE: {   /* ((Triforce) the room's slot's file: host/ap_seed.c */
         int hos_ap_seed_state(void);
         return hos_ap_seed_state();

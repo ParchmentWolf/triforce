@@ -358,7 +358,8 @@ int hos_save_files_pick(int mode, const char *folder) {
 static void hash_of(const FileEntry *e, char *out, size_t cap) {
     char path[FILES_PATH + 16];
     out[0] = 0;
-    if (e->mode != SAVE_MODE_RANDO || snprintf(path, sizeof path, "%s%chash.txt", e->dir, strchr(e->dir, '\\') ? '\\' : '/') >= (int)sizeof path) return;
+    if ((e->mode != SAVE_MODE_RANDO && e->mode != SAVE_MODE_AP) ||   /* ((Triforce) an Archipelago room's file too: host/ap_seed.c */
+        snprintf(path, sizeof path, "%s%chash.txt", e->dir, strchr(e->dir, '\\') ? '\\' : '/') >= (int)sizeof path) return;
     FILE *f = fopen(path, "rb");
     if (!f) return;
     char text[256];

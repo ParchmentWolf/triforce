@@ -58,6 +58,13 @@ def main():
     check('ap_tell("Generating multiworld save...",' in seed and 'ap_tell("Multiworld save ready.",' in seed and "ap_tell_failed(log);" in seed
           and "hos_save_share_say(HOS_SHARE_NOTICE, shown);" in seed and "void hos_ap_client_note(const char *text)" in client,
           "ap_seed.c: the player not told the room's save is being made, made, or not made")
+    check('{tool, "seed-hash", patch, NULL}' in seed and '"%s%chash.txt", making, sep' in seed, "ap_seed.c: the room's file has no five icons")
+    check("e->mode != SAVE_MODE_RANDO && e->mode != SAVE_MODE_AP" in (ROOT / "host" / "save_files.c").read_text(encoding="utf-8"),
+          "save_files.c: an Archipelago file's icons not shown")
+    patch = (ROOT / "scripts" / "rando" / "ootrr_patches" / "02-triforce-archipelago.patch").read_text(encoding="utf-8")
+    check('Some("ootrr-ap-patch")' in patch and 'hash_art::ids(&format!("archipelago:{key}"))' in patch, "02 patch: seed-hash takes no Archipelago patch")
+    check('af == HOS_AP_SLOT_MAKING ? "Generating save..." : af == HOS_AP_SLOT_READY ? "Restart to play"' in menu,
+          "vk_menu.cpp: the Connect row does not say how the room's save goes")
     if fails:
         sys.exit(1)
     print("archipelago mode: the room's file made from its slot data, offered, served, connected again")
