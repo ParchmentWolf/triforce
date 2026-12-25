@@ -260,7 +260,8 @@ constexpr char kNpDiffRow[] = "Difficulty";   // ((Triforce) NetPlay's pages
 constexpr char kNpReviveRow[] = "Revival Settings";
 // ((Triforce) NetPlay's Connectors: the Archipelago page's row and its rows (its fields kept in connectors_options.ini, ap_field)
 constexpr char kApRow[] = "Archipelago";
-constexpr char kApIp[] = "IP", kApPort[] = "Port", kApPlayer[] = "Player", kApConnect[] = "Connect", kApFile[] = "Setting File";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
+constexpr char kApIp[] = "Host", kApPort[] = "Port", kApPlayer[] = "Player", kApConnect[] = "Connect", kApFile[] = "Setting File", kApConsole[] = "Console",
+               kApPassword[] = "Password", kApDefaults[] = "Default Settings";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
 constexpr char kMechRow[] = "Mechanics";
 constexpr char k1998Row[] = "1998 Features";
 constexpr char kFastQRow[] = "FasterQuest";
@@ -2580,7 +2581,8 @@ const char* modes_note = nullptr;           // (a word under the cards: what bec
 bool modes_making = false;                  // (a seed asked of the host, until it answers: host/rando_seed.c)
 bool modes_from_net = false;                // ((Triforce) that seed the NetPlay lobby's (the Status row's Get it): its answer said there too
 std::atomic<int> rando_ask{0}, rando_said{0};   // (HOS_OPT_RANDO_ASK for the host; HOS_OPT_RANDO_SAID, its word)
-std::atomic<int> ap_file_ask{0}, ap_file_said{0};   // ((Triforce) HOS_OPT_AP_FILE_ASK for host/ap_files.c; HOS_OPT_AP_FILE_SAID, its word
+std::atomic<int> ap_file_ask{0}, ap_file_said{0};
+std::atomic<int> ap_connect_ask{0}, ap_state{0};   // ((Triforce) HOS_OPT_AP_CONNECT_ASK for host/ap_client.c; HOS_OPT_AP_STATE, its word   // ((Triforce) HOS_OPT_AP_FILE_ASK for host/ap_files.c; HOS_OPT_AP_FILE_SAID, its word
 bool files_at_title = false;                // (the page was opened by the title, not by its row: Back and Play give the game its list)
 int files_wait = -1;                        // (the file asked of the host, until it answers)
 bool files_failed = false;                  // (the host could not keep the last choice)
@@ -3765,9 +3767,15 @@ Row rows[] = {
      "Creates a Player/Setting file from your current randomizer settings in Gameplay>Game Modes>Randomizer at "
      "'./multiworld/<player>.yaml'. Pass the yaml and .apworld to the host to generate custom multiworlds using Triforce."},
     MENU_HEADING(TAB_NP_AP, "Archipelago"),   // (the room: its server, and the connection)
-    {TAB_NP_AP, kApIp, nullptr, 0, 0, 0, nullptr, "The Archipelago server's address (archipelago.gg, or the host's own)."},
-    {TAB_NP_AP, kApPort, nullptr, 0, 0, 0, nullptr, "The room's port, as its host gives it (38281 unless they chose another)."},
-    {TAB_NP_AP, kApConnect, nullptr, 0, 0, 0, nullptr, "Connects to the Archipelago room. Under Development."},
+    {TAB_NP_AP, kApIp, nullptr, 0, 0, 0, nullptr,
+     "The Archipelago server's address: archipelago.gg when left empty, or the host's own (localhost for a room on this computer)."},
+    {TAB_NP_AP, kApPort, nullptr, 0, 0, 0, nullptr, "The room's port, as its host gives it (38281 when left empty)."},
+    {TAB_NP_AP, kApPassword, nullptr, 0, 0, 0, nullptr, "The room's password, when its host set one."},
+    {TAB_NP_AP, kApDefaults, nullptr, 0, 0, 0, nullptr, "Sets Host, Port and Password back to their defaults: archipelago.gg, 38281, none."},
+    {TAB_NP_AP, kApConnect, nullptr, 0, 0, 0, nullptr,
+     "Connects to the Archipelago room as your Player's slot (wss:// first, then ws://; put either before the Host to keep to it)."},
+    MENU_HEADING(TAB_NP_AP, "Server"),   // ((Triforce) the room as it goes: its log, and a line for it
+    {TAB_NP_AP, kApConsole, nullptr, 0, 0, 0, nullptr, ""},   // ((Triforce) Console: the room's log as its help; typed into: a line said to the room
     // ---- Debug: the tools' switch, the tools themselves below it while they are on (cheat: menu_tick does what they do),
     // then the developer's rows ----
     {TAB_DEBUG, "Show physics shapes", &opts.vr_phys_show, 0, 1, 1, tx_onoff,
@@ -6575,13 +6583,14 @@ void draw_tabs(ui::Ctx& c, int sel, bool game, bool hit) {
 /// ((Triforce) the NetPlay tab: a row's field (HOS_NETPLAY_*), -1 none; the field's text and the connection's state from the host
 /// ((Triforce) the Archipelago connector's fields: the menu's own, kept in connectors_options.ini beside triforce_options.ini
 /// (no host side yet: the connector is under development)
-enum { AP_FIELD_IP = 1000, AP_FIELD_PORT, AP_FIELD_PLAYER };
-std::string ap_values[3];
+enum { AP_FIELD_IP = 1000, AP_FIELD_PORT, AP_FIELD_PLAYER, AP_FIELD_PASSWORD, AP_FIELD_SAY };   // ((Triforce) SAY: Status's line, sent, not kept
+constexpr int kApFields = 4;   // (the kept ones: IP to PASSWORD)
+std::string ap_values[kApFields];
 std::string connectors_path() {
     const std::string p = ini_path();
     return p.substr(0, p.find_last_of("\\/") + 1) + "connectors_options.ini";
 }
-const char* const kApKeys[3] = {"ap_ip", "ap_port", "ap_player"};
+const char* const kApKeys[kApFields] = {"ap_ip", "ap_port", "ap_player", "ap_password"};
 void connectors_load() {
     FILE* f = fopen(connectors_path().c_str(), "r");
     if (!f) return;
@@ -6592,24 +6601,27 @@ void connectors_load() {
         *eq = 0;
         std::string v = eq + 1;
         while (!v.empty() && (v.back() == '\n' || v.back() == '\r')) v.pop_back();
-        for (int k = 0; k < 3; k++)
+        for (int k = 0; k < kApFields; k++)
             if (!strcmp(line, kApKeys[k])) ap_values[k] = v;
     }
     fclose(f);
 }
 void connectors_save() {
     std::string out = "# The connectors to other multiplayer services (Options > NetPlay > Connectors).\n";
-    for (int k = 0; k < 3; k++) out += std::string(kApKeys[k]) + "=" + ap_values[k] + "\n";
+    for (int k = 0; k < kApFields; k++) out += std::string(kApKeys[k]) + "=" + ap_values[k] + "\n";
     if (!file_writers::write_whole(connectors_path(), out) && !file_writers::stopping())
         if (FILE* f = fopen(connectors_path().c_str(), "wb")) fwrite(out.data(), 1, out.size(), f), fclose(f);
 }
 int net_field(const Row& r) {
+    if (r.name == kApConsole) return AP_FIELD_SAY;
+    if (r.name == kApPassword) return AP_FIELD_PASSWORD;
     if (r.name == kApIp || r.name == kApPort || r.name == kApPlayer) return r.name == kApIp ? AP_FIELD_IP : r.name == kApPort ? AP_FIELD_PORT : AP_FIELD_PLAYER;
     return r.name == kNetAddress ? HOS_NETPLAY_ADDRESS : r.name == kNetPort ? HOS_NETPLAY_PORT : r.name == kNetLobby ? HOS_NETPLAY_LOBBY
          : r.name == kNetPassword ? HOS_NETPLAY_PASSWORD : r.name == kNetName ? HOS_NETPLAY_NAME : r.name == kNetJoinCode ? HOS_NETPLAY_JOIN : -1;
 }
 bool net_usable() { return host && host->netplay; }
 std::string net_get(int field) {
+    if (field == AP_FIELD_SAY) return std::string();   // ((Triforce) the Console's line: each one new
     if (field >= AP_FIELD_IP) return ap_values[field - AP_FIELD_IP];   // ((Triforce) the Archipelago connector's: the menu's own
     char t[160] = "";
     if (net_usable()) host->netplay(HOS_NETPLAY_GET, field, t, (int)sizeof t);
@@ -6729,11 +6741,16 @@ bool net_field_locked(int nf) {
            (nf == HOS_NETPLAY_ADDRESS || nf == HOS_NETPLAY_PORT || nf == HOS_NETPLAY_LOBBY || nf == HOS_NETPLAY_PASSWORD || nf == HOS_NETPLAY_JOIN);
 }
 size_t net_cap(int field) {
+    if (field == AP_FIELD_SAY) return 250;   // ((Triforce) the Console's line: a hint's item name, a chat line
     return field == HOS_NETPLAY_ADDRESS || field == AP_FIELD_IP ? 127 : field == HOS_NETPLAY_PORT || field == AP_FIELD_PORT ? 5
-         : field == HOS_NETPLAY_PASSWORD || field == AP_FIELD_PLAYER ? 63 : 31;
+         : field == HOS_NETPLAY_PASSWORD || field == AP_FIELD_PLAYER || field == AP_FIELD_PASSWORD ? 63 : 31;
 }
 /// ((Triforce) a field's text kept: the host's NetPlay fields, the Archipelago connector's in connectors_options.ini
 void net_set(int field, const std::string& text) {
+    if (field == AP_FIELD_SAY) {   // ((Triforce) the Console: the line said to the room (host/ap_client.c), and what it said
+        if (!text.empty()) host->netplay(HOS_NETPLAY_AP_SAY, 0, const_cast<char*>(text.c_str()), (int)text.size() + 1);
+        return;
+    }
     if (field >= AP_FIELD_IP) {
         ap_values[field - AP_FIELD_IP] = text;
         connectors_save();
@@ -6779,17 +6796,26 @@ float row_value_cell(ui::Ctx& c, const Row& r, ImVec2 va, ImVec2 vb, bool select
         if (pending == &r) choice_cell(c, va, vb, "Press again", selected, false, false);
         else if (const int nf = net_field(r); nf >= 0) {   // ((Triforce) a NetPlay field: its text, a caret while typed into)
             std::string v = net_edit == nf ? net_text : net_get(nf);
-            if (nf == HOS_NETPLAY_PASSWORD) v.assign(v.size(), '*');
+            if (nf == HOS_NETPLAY_PASSWORD || nf == AP_FIELD_PASSWORD) v.assign(v.size(), '*');
             if (net_edit == nf) v += "_";
-            else if (v.empty()) v = nf == HOS_NETPLAY_PASSWORD ? "None" : "Not set";
+            else if (v.empty())   // ((Triforce) the Archipelago fields' defaults shown, as host/ap_client.c takes them
+                v = nf == HOS_NETPLAY_PASSWORD || nf == AP_FIELD_PASSWORD ? "None" : nf == AP_FIELD_SAY ? "Type a line" : nf == AP_FIELD_IP ? "archipelago.gg"
+                  : nf == AP_FIELD_PORT ? "38281" : "Not set";
             choice_cell(c, va, vb, v, selected, false, false, (nf < AP_FIELD_IP && !net_usable()) || net_field_locked(nf));
         } else if (r.name == kApFile) {   // ((Triforce) the player file: what became of the last, or Make
             const int said = ap_file_said.load(std::memory_order_acquire);
             action_cell(c, va, vb, said == HOS_AP_FILE_MAKING ? "Exporting..." : said == HOS_AP_FILE_DONE ? "Exported"
                                    : said == HOS_AP_FILE_NO_NAME ? "Set Player first" : said == HOS_AP_FILE_NO_TOOL ? "No OOTRR in this build"
                                    : said == HOS_AP_FILE_FAILED ? "Failed: Try again" : "Export", selected, said == HOS_AP_FILE_MAKING);
-        } else if (r.name == kApConnect) {   // ((Triforce) the Archipelago connector: not yet
-            action_cell(c, va, vb, "Under Development", selected, true);
+        } else if (r.name == kApConnect) {   // ((Triforce) the Archipelago connector: its state, and what a press does
+            static const char* const kSay[] = {"Connect", "Connecting...", "Connected: Disconnect", "Not a Triforce slot: Disconnect",
+                                              "Set Player first", "Unreachable: Retry", "Untrusted server: Retry", "No such slot: Retry",
+                                              "Not a Triforce slot: Retry", "Password needed", "Version refused: Retry", "Refused: Retry",
+                                              "Lost: Reconnect"};
+            const int st = ap_state.load(std::memory_order_acquire);
+            action_cell(c, va, vb, kSay[st >= 0 && st <= HOS_AP_LOST ? st : 0], selected, false);
+        } else if (r.name == kApDefaults) {   // ((Triforce) the Archipelago room's fields back to their defaults
+            action_cell(c, va, vb, "Restore", selected, false);
         } else if (r.name == kNetRestore) {
             action_cell(c, va, vb, "Restore", selected, !net_usable() || net_field_locked(HOS_NETPLAY_ADDRESS));
         } else if (r.name == kNetConnect) {
@@ -6921,7 +6947,13 @@ void draw_options(ui::Ctx& c) {
     const char* hint = selr.value && selr.hint ? selr.hint(*selr.value, -1) : nullptr;
     if (selr.name == kTestMic) hint = mic_test_line();   // ((Triforce) 11-24: what the test shows now)
     // ((Triforce) the Status row: the connection's lines as its help; under them the lobby's seed's while it is on its way or offered)
-    const std::string net_lines = selr.name == kNetStatus ? net_status() : std::string();
+    std::string net_lines = selr.name == kNetStatus ? net_status() : std::string();
+    if (selr.name == kApConsole && host && host->netplay) {   // ((Triforce) the Archipelago Console: the room's last lines, the newest last
+        static char log_text[4096];
+        if (host->netplay(HOS_NETPLAY_AP_LOG, 0, log_text, (int)sizeof log_text) > 0) net_lines = log_text;
+        else net_lines = "The room's messages show here once you connect: what is found, what you receive, hints and chat. Press to type "
+                         "a line for the room (a chat line, or a command such as !hint Hookshot).";
+    }
     std::string net_line;
     if (selr.name == kNetStatus) {
         const int sst = net_seed(&net_line);
@@ -13604,7 +13636,8 @@ int menu_take_amiibo_ask() {
 }
 int menu_take_mod_cheat() { return mod_cheats.take(); }   // (Triforce: a mod's cheat the player switched, for the host)
 int menu_take_file_ask() { return save_files.take_ask(); }
-int menu_take_ap_file_ask() { return ap_file_ask.exchange(0); }   // ((Triforce) the Archipelago player file, for host/ap_files.c
+int menu_take_ap_file_ask() { return ap_file_ask.exchange(0); }
+int menu_take_ap_connect_ask() { return ap_connect_ask.exchange(0); }   // ((Triforce) the Archipelago connector, for host/ap_client.c   // ((Triforce) the Archipelago player file, for host/ap_files.c
 int menu_take_rando_ask() { return rando_ask.exchange(0); }   // ((Triforce) Game Mode's Generate, for host/rando_seed.c   // (Triforce: the save file chosen that is not this run's, for the host)
 
 // ---- (Triforce) the options' own sounds: the game's interface sounds, after NX2navi's menu sounds. menu_tick says which
@@ -14626,6 +14659,7 @@ int menu_bench_option(int id) {
 extern std::recursive_mutex menu_mu;
 void menu_option_set(int id, int value) {
     if (id == HOS_OPT_RANDO_SAID) return rando_said.store(value, std::memory_order_release);
+    if (id == HOS_OPT_AP_STATE) return ap_state.store(value, std::memory_order_release), (void)(menu_refresh = true);   // ((Triforce) host/ap_client.c
     if (id == HOS_OPT_AP_FILE_SAID) return ap_file_said.store(value, std::memory_order_release), (void)(menu_refresh = true);   // ((Triforce) host/ap_files.c   // ((Triforce) host/rando_seed.c's word
     if (id == HOS_OPT_OCARINA_CLASSIC) {
         ocarina_keys_classic.store(value != 0, std::memory_order_relaxed);
@@ -16847,6 +16881,12 @@ void menu_tick() {
                               0, nullptr, 0);
             press[7] = false, changed = true;
         }
+        else if (press[7] && r.name == kApDefaults) {   // ((Triforce) Archipelago: archipelago.gg, 38281, no password (empty: the defaults)
+            ap_values[AP_FIELD_IP - AP_FIELD_IP].clear(), ap_values[AP_FIELD_PORT - AP_FIELD_IP].clear();
+            ap_values[AP_FIELD_PASSWORD - AP_FIELD_IP].clear();
+            connectors_save();
+            press[7] = false, changed = true;
+        }
         else if (press[7] && r.name == kNetRestore) {   // ((Triforce) NetPlay: the official server's address and port again
             if (net_usable() && !net_field_locked(HOS_NETPLAY_ADDRESS)) {
                 char a[] = HOS_NETPLAY_DEFAULT_ADDRESS, p[] = HOS_NETPLAY_DEFAULT_PORT;
@@ -16863,7 +16903,11 @@ void menu_tick() {
             if (ap_file_said.load() != HOS_AP_FILE_MAKING && rando_settings_write()) ap_file_said.store(HOS_AP_FILE_MAKING), ap_file_ask.store(1);
             press[7] = false, changed = true;
         }
-        else if (press[7] && r.name == kApConnect) press[7] = false;   // ((Triforce) the Archipelago connector: under development
+        else if (press[7] && r.name == kApConnect) {   // ((Triforce) Connect, or Disconnect while connected or connecting
+            const int st = ap_state.load();
+            ap_connect_ask.store(st == HOS_AP_CONNECTING || st == HOS_AP_CONNECTED || st == HOS_AP_NO_PATCH ? 2 : 1);
+            press[7] = false, changed = true;
+        }   // ((Triforce) the Archipelago connector: under development
         else if (press[7] && (r.name == kNetConnect || net_field(r) >= 0)) {   // ((Triforce) NetPlay: join, or leave or stop trying)
             if (r.name == kNetConnect && net_usable())
                 host->netplay(net_state() == HOS_NETPLAY_OFF || net_state() == HOS_NETPLAY_FAILED ? HOS_NETPLAY_CONNECT : HOS_NETPLAY_DISCONNECT,

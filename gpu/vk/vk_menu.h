@@ -485,6 +485,7 @@ int menu_take_mod_cheat();
 int menu_take_file_ask();
 int menu_take_rando_ask();   // ((Triforce) Game Mode's Generate: host/rando_seed.c
 int menu_take_ap_file_ask();   // ((Triforce) the Archipelago player file: host/ap_files.c
+int menu_take_ap_connect_ask();   // ((Triforce) the Archipelago connector: host/ap_client.c
 /// (Triforce) The next of the options' own sounds asked for since the last call, HOS_MENU_SOUND_* (vk_api.h), 0 none: for the
 /// host's sound thread alone (HOS_OPT_MENU_SOUND; menu_sound_events.h's queue, host/menu_sound.c)
 int menu_take_sound();

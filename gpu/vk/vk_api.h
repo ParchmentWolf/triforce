@@ -315,6 +315,12 @@ enum { HOS_RANDO_IDLE, HOS_RANDO_MAKING, HOS_RANDO_DONE, HOS_RANDO_NO_TOOL, HOS_
    the slot's name in connectors_options.ini), else 0. HOS_OPT_AP_FILE_SAID, option_set: what became of it, a HOS_AP_FILE_* */
 enum { HOS_OPT_AP_FILE_ASK = 20482, HOS_OPT_AP_FILE_SAID = 20483 };
 enum { HOS_AP_FILE_IDLE, HOS_AP_FILE_MAKING, HOS_AP_FILE_DONE, HOS_AP_FILE_NO_TOOL, HOS_AP_FILE_NO_NAME, HOS_AP_FILE_FAILED };
+/* ((Triforce) the Archipelago connector (host/ap_client.c). HOS_OPT_AP_CONNECT_ASK, option: 1 Connect, 2 Disconnect, once each,
+   else 0 (the page's IP, Port and Player in connectors_options.ini). HOS_OPT_AP_STATE, option_set: the connection's state, a
+   HOS_AP_* (CONNECTED: the slot's data came, its patch in it; NO_PATCH: came, but from another apworld than this game's) */
+enum { HOS_OPT_AP_CONNECT_ASK = 20484, HOS_OPT_AP_STATE = 20485 };
+enum { HOS_AP_OFF, HOS_AP_CONNECTING, HOS_AP_CONNECTED, HOS_AP_NO_PATCH, HOS_AP_NO_FIELDS, HOS_AP_UNREACHABLE, HOS_AP_UNTRUSTED,
+       HOS_AP_NO_SLOT, HOS_AP_WRONG_GAME, HOS_AP_PASSWORD, HOS_AP_VERSION, HOS_AP_REFUSED, HOS_AP_LOST };
 /* ((Triforce) 11-24: the Graphics and Display tabs' feature rows, 240 to 279 theirs. HOS_OPT_SHADOW_RES, option: the
    Graphics tab's Shadow resolution row, the size the sun's shadow cascades are drawn at: 0 the game's own (1600), 1 2200,
    2 3072 (host/oot_shadow.c, read each frame; host/oot_shadow_fit.c keeps the nearest cascade steady at 3072) */
@@ -752,7 +758,10 @@ enum { HOS_NETPLAY_GET, HOS_NETPLAY_SET, HOS_NETPLAY_CONNECT, HOS_NETPLAY_DISCON
        HOS_NETPLAY_TARGETS,
        HOS_NETPLAY_NAVI,
        HOS_NETPLAY_NAVI_AT,
-       HOS_NETPLAY_FOUND };   /* ((Triforce) what other players found: field 0 the count so far; field k (the k-th, still kept)
+       HOS_NETPLAY_FOUND,
+       /* ((Triforce) the Archipelago connector's Console (host/ap_client.c): _AP_LOG, its last lines into text, a line each, oldest
+          first (their count); _AP_SAY, text sent to the room as Say (1 taken, 0 not connected) */
+       HOS_NETPLAY_AP_LOG, HOS_NETPLAY_AP_SAY };   /* ((Triforce) _FOUND: what other players found: field 0 the count so far; field k (the k-th, still kept)
                                  its text, "q" or "i" then the line, 1; 0 gone */
 /* (the ops' answers above, by op: _NAVI_AT where Navi is on the picture: 1 (text: x, y 0 to 1, as floats), 0 not seen; _NAVI
    Navi's NetPlay line: its count (a new one when it grows), its text into text; _TARGETS another host's named enemies: 1 (text:
