@@ -1,5 +1,5 @@
 diff --git a/archipelago/ootrr/__init__.py b/archipelago/ootrr/__init__.py
-index 20eae77..3ce78e3 100644
+index 20eae77..29132a2 100644
 --- a/archipelago/ootrr/__init__.py
 +++ b/archipelago/ootrr/__init__.py
 @@ -21,7 +21,7 @@ from .tables import FILLER, GAME, GIVE, ITEM_GROUPS, ITEM_NAME_TO_ID, LOCATION_N
@@ -11,7 +11,23 @@ index 20eae77..3ce78e3 100644
  PATCH_FILE = "patch.json"
  # Records for items the server sends itself (/send, !getitem), for each item of the slot.
  SPARE_PROGRESSION = 3
-@@ -68,7 +68,7 @@ def export_custom(exe: str, text: str, seed: str) -> Bundle:
+@@ -53,11 +53,12 @@ class OOTRRPatchFile(APPlayerContainer):
+ 
+ class OOTRRSettings(settings.Group):
+     class Exe(settings.UserFilePath):
+-        """The OOTRR app (ootrr.exe). The client runs it to read the game and hand over items."""
++        """(Triforce) A local OOTRR install's program. Only a player whose file has their own settings (a settings string,
++        not a preset) needs it, to generate their world."""
+         is_exe = True
+-        description = "OOTRR app (ootrr.exe)"
++        description = "OOTRR program"
+ 
+-    ootrr_exe: Exe = Exe("ootrr.exe")
++    ootrr_exe: Exe = Exe("")   # (Triforce) no path until one is needed
+ 
+ 
+ def export_custom(exe: str, text: str, seed: str) -> Bundle:
+@@ -68,7 +69,7 @@ def export_custom(exe: str, text: str, seed: str) -> Bundle:
      except OSError:
          build = ""
      key: str = hashlib.sha256(f"{text}\0{seed}\0{build}".encode("utf-8")).hexdigest()[:20]
@@ -20,7 +36,7 @@ index 20eae77..3ce78e3 100644
      os.makedirs(os.path.dirname(out), exist_ok=True)
      if not os.path.isfile(out):
          flags: int = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-@@ -133,7 +133,7 @@ class OOTRRWorld(World):
+@@ -133,7 +134,7 @@ class OOTRRWorld(World):
      location_name_to_id = LOCATION_NAME_TO_ID
      item_name_groups = ITEM_GROUPS
      origin_region_name = "Menu"
@@ -29,7 +45,16 @@ index 20eae77..3ce78e3 100644
      settings: typing.ClassVar[OOTRRSettings]
  
      b: Bundle
-@@ -446,7 +446,7 @@ class OOTRRWorld(World):
+@@ -151,7 +152,7 @@ class OOTRRWorld(World):
+             try:
+                 exe: str = str(self.settings.ootrr_exe)
+             except FileNotFoundError as e:
+-                raise ValueError(f"OOTRR: {self.player_name} uses an OOTRR settings string, which needs the OOTRR app on this computer. Set ootrr_options.ootrr_exe in host.yaml") from e
++                raise ValueError(f"Triforce: {self.player_name} uses their own settings (a settings string), which needs a local OOTRR install on this computer. Set triforce_options.ootrr_exe in host.yaml to its program") from e
+             pid: str = "custom settings"
+             self.b = export_custom(exe, text, f"ap{self.multiworld.seed}p{self.player}")
+         else:
+@@ -446,7 +447,7 @@ class OOTRRWorld(World):
              "format": PATCH_FORMAT,
              "version": PATCH_VERSION,
              "app": self.b.app,
@@ -38,7 +63,7 @@ index 20eae77..3ce78e3 100644
              "preset": self.b.preset,
              "settings": self.b.settings,
              "seed": self.b.seed,
-@@ -495,4 +495,7 @@ class OOTRRWorld(World):
+@@ -495,4 +496,7 @@ class OOTRRWorld(World):
              "ids": {n: self.location_name_to_id[n] for n in detect},
              "spare": {str(self.item_name_to_id[n]): keys for n, keys in self.spares().items()},
              "quiet": [r["key"] for r in patch["remote"] + patch["start"] + patch["extra"] if r["item"] in QUIET],

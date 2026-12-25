@@ -7,7 +7,7 @@
      Player, `game: Triforce`, and the Randomizer page's settings (randomizer_seed.json, written by the menu as for Generate:
      OOTRR's own skips and speedups there are off, the game's FasterQuest rows do them). Settings as the Triforce preset's (the
      02 patch's: OOTRR's defaults, those skips off) are `preset: triforce`, which a host generates with the apworld alone;
-     others are OOTRR's settings string, which the host's Archipelago works out with the OOTRR app (host.yaml's
+     others are OOTRR's settings string, which the host's Archipelago works out with a local OOTRR install (host.yaml's
      triforce_options.ootrr_exe).
      OOTRR's `settings-string` (02 patch) makes both strings; the file goes to the room's host with the apworld.
    What became of it is told to the menu (HOS_OPT_AP_FILE_SAID) at the game's present, from here alone. */
@@ -118,9 +118,9 @@ static DWORD WINAPI make_file(void *unused) {
                    "  preset: triforce\n", name);
     else
         fprintf(f, "# Triforce's Archipelago player file: give it to the room's host with triforce.apworld (this folder).\n"
-                   "# The settings are this game's Randomizer page's, as OOTRR's settings string: the host's Archipelago works\n"
-                   "# them out with the OOTRR app (host.yaml's triforce_options.ootrr_exe; a Triforce folder's randomizer-tool\n"
-                   "# program will do). The Randomizer page at its defaults makes a file that needs nothing more.\n"
+                   "# The settings are this game's Randomizer page's, as OOTRR's settings string: the host needs a local OOTRR\n"
+                   "# install to generate it (host.yaml's triforce_options.ootrr_exe). The Randomizer page at its defaults makes\n"
+                   "# a file that needs nothing more.\n"
                    "name: \"%s\"\n"
                    "game: Triforce\n"
                    "Triforce:\n"
