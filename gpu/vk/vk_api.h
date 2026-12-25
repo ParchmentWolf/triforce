@@ -293,6 +293,12 @@ enum { HOS_OPT_MOUSE_INVERT_X = 190 };
    npad_states, host/hold_toggle.h). The rows are saved one by one, toggle_<button>; the existing option callback) */
 enum { HOS_OPT_HOLD_TOGGLE = 191 };
 enum { HOS_FILE_SAVED = 1, HOS_FILE_CURRENT = 2, HOS_FILES_CHOSEN = 256 };
+/* ((Triforce) Save Select's Delete (X). HOS_OPT_FILES_DELETE, option: a file the player chose to delete, its number (1 the first;
+   taken: 0 after). HOS_OPT_FILES_DELETED, option_set: what became of it, a HOS_FILES_DELETED_*: DONE (a Vanilla file's saves
+   gone, its listing kept, empty; another mode's file gone with its listing), and then the files named again from the first, as
+   at the start; PLAYING (the file this run plays: not deleted); FAILED (not all of it could be removed) */
+enum { HOS_OPT_FILES_DELETE = 187, HOS_OPT_FILES_DELETED = 188 };
+enum { HOS_FILES_DELETED_DONE = 1, HOS_FILES_DELETED_PLAYING = 2, HOS_FILES_DELETED_FAILED = 3 };
 /* ((Triforce) game modes) HOS_OPT_FILES_ADD's value: the file's mode (host/save_files.h SAVE_MODE_*) in its bits 4 to 7. The
    files come in the modes' order, Vanilla's three first; HOS_OPT_FILES_COUNT's count is of them all (SAVE_ENTRIES at most) */
 enum { HOS_FILE_MODE_SHIFT = 4 };

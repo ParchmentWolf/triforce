@@ -240,7 +240,8 @@ def main():
         check(own.count(marker) == 1, "host/save_files.c no longer includes save_files.h last")
         (tmp / "save_files_actual.inc").write_text(own[own.index(marker) + len(marker):], encoding="utf-8")
         (tmp / "save_files_constants.inc").write_text(
-            "".join(block(api, start) + ";\n" for start in ("enum { HOS_OPT_FILES_TEXT = 180", "enum { HOS_FILE_SAVED = 1", "enum { HOS_FILE_MODE_SHIFT")), encoding="utf-8")
+            "".join(block(api, start) + ";\n" for start in ("enum { HOS_OPT_FILES_TEXT = 180", "enum { HOS_FILE_SAVED = 1", "enum { HOS_FILE_MODE_SHIFT",
+                                                    "enum { HOS_OPT_FILES_DELETE = 187", "enum { HOS_FILES_DELETED_DONE")), encoding="utf-8")
         exe = tmp / "host.exe"
         run([a.cc] + warnings + ["-Wno-unused-function", "-I" + str(ROOT / "host"), "-I" + str(tmp), str(ROOT / "tests" / "save_files_host_test.c"),
                                  "-o", str(exe)])
