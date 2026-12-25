@@ -1,0 +1,194 @@
+diff --git a/archipelago/ootrr/__init__.py b/archipelago/ootrr/__init__.py
+index 20eae77..3ce78e3 100644
+--- a/archipelago/ootrr/__init__.py
++++ b/archipelago/ootrr/__init__.py
+@@ -21,7 +21,7 @@ from .tables import FILLER, GAME, GIVE, ITEM_GROUPS, ITEM_NAME_TO_ID, LOCATION_N
+ 
+ PATCH_FORMAT = "ootrr-ap-patch"
+ PATCH_VERSION = 1
+-PATCH_EXT = ".apootrr"
++PATCH_EXT = ".aptriforce"   # (Triforce) its own: the official world's is .apootrr
+ PATCH_FILE = "patch.json"
+ # Records for items the server sends itself (/send, !getitem), for each item of the slot.
+ SPARE_PROGRESSION = 3
+@@ -68,7 +68,7 @@ def export_custom(exe: str, text: str, seed: str) -> Bundle:
+     except OSError:
+         build = ""
+     key: str = hashlib.sha256(f"{text}\0{seed}\0{build}".encode("utf-8")).hexdigest()[:20]
+-    out: str = Utils.cache_path("ootrr", f"{key}.json")
++    out: str = Utils.cache_path("triforce", f"{key}.json")
+     os.makedirs(os.path.dirname(out), exist_ok=True)
+     if not os.path.isfile(out):
+         flags: int = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+@@ -133,7 +133,7 @@ class OOTRRWorld(World):
+     location_name_to_id = LOCATION_NAME_TO_ID
+     item_name_groups = ITEM_GROUPS
+     origin_region_name = "Menu"
+-    settings_key = "ootrr_options"
++    settings_key = "triforce_options"   # (Triforce) host.yaml's group of its own
+     settings: typing.ClassVar[OOTRRSettings]
+ 
+     b: Bundle
+@@ -446,7 +446,7 @@ class OOTRRWorld(World):
+             "format": PATCH_FORMAT,
+             "version": PATCH_VERSION,
+             "app": self.b.app,
+-            "game": GAME,
++            "game": "OOTRR",   # (Triforce) the patch's own format: OOTRR's ap-build takes its world as OOTRR's
+             "preset": self.b.preset,
+             "settings": self.b.settings,
+             "seed": self.b.seed,
+@@ -495,4 +495,7 @@ class OOTRRWorld(World):
+             "ids": {n: self.location_name_to_id[n] for n in detect},
+             "spare": {str(self.item_name_to_id[n]): keys for n, keys in self.spares().items()},
+             "quiet": [r["key"] for r in patch["remote"] + patch["start"] + patch["extra"] if r["item"] in QUIET],
++            # (Triforce) the slot's whole patch, as its .apootrr holds it: a game that connects builds its mod from the room
++            # itself, with nothing downloaded or installed
++            "patch": patch,
+         }
+diff --git a/archipelago/ootrr/archipelago.json b/archipelago/ootrr/archipelago.json
+index 3551ddd..fe8d1c5 100644
+--- a/archipelago/ootrr/archipelago.json
++++ b/archipelago/ootrr/archipelago.json
+@@ -1,5 +1,5 @@
+ {
+-	"game": "OOTRR",
++	"game": "Triforce",
+ 	"minimum_ap_version": "0.6.7",
+ 	"world_version": "0.4.2",
+ 	"authors": ["OOTRR team"]
+diff --git a/archipelago/ootrr/components.py b/archipelago/ootrr/components.py
+index 5d50939..2929ddd 100644
+--- a/archipelago/ootrr/components.py
++++ b/archipelago/ootrr/components.py
+@@ -1,9 +1 @@
+-from worlds.LauncherComponents import Component, Type, components, launch
+-
+-
+-def run_client(*args: str) -> None:
+-    from .client import launch as launch_client
+-    launch(launch_client, name="OOTRR Client", args=args)
+-
+-
+-components.append(Component("OOTRR Client", func=run_client, game_name="OOTRR", component_type=Type.CLIENT, supports_uri=True))
++# (Triforce) no launcher client: the game connects to the room itself (Triforce's NetPlay tab, Connectors > Archipelago)
+diff --git a/archipelago/ootrr/tables.py b/archipelago/ootrr/tables.py
+index cf469b7..e5ad8df 100644
+--- a/archipelago/ootrr/tables.py
++++ b/archipelago/ootrr/tables.py
+@@ -3,7 +3,8 @@ from typing import Dict, FrozenSet, List, Set
+ 
+ from .logic import Bundle, bundle_names, load_json
+ 
+-GAME = "OOTRR"
++# (Triforce) its own game, beside the official OOTRR world: neither takes the other's place in an install or a room
++GAME = "Triforce"
+ FILLER = "Rupee (1)"
+ 
+ 
+diff --git a/data/presets/triforce.json b/data/presets/triforce.json
+new file mode 100644
+index 0000000..fead810
+--- /dev/null
++++ b/data/presets/triforce.json
+@@ -0,0 +1,14 @@
++{
++  "id": "triforce",
++  "name": "Triforce",
++  "tip": "OOTRR's defaults with its own skips and speedups off: Triforce's FasterQuest settings do them in the game itself.",
++  "order": 50,
++  "settings": {
++    "skip_intro": false,
++    "skip_cutscenes": "off",
++    "faster_chests": false,
++    "skip_first_pickup_text": false,
++    "skip_area_intros": false,
++    "skip_tower_escape": false
++  }
++}
+diff --git a/randomizer/cli/src/main.rs b/randomizer/cli/src/main.rs
+index 63c9599..2060bb6 100644
+--- a/randomizer/cli/src/main.rs
++++ b/randomizer/cli/src/main.rs
+@@ -411,7 +411,8 @@ fn main() -> ExitCode {
+         }
+         Some("generate") => slice_cmd::generate(&a[1..]),
+         Some("build") => slice_cmd::build(&a[1..]),
+-        Some("seed-hash") => slice_cmd::seed_hash(&a[1..]),   // (Triforce) a seed file's five icons, the game's ids
++        Some("seed-hash") => slice_cmd::seed_hash(&a[1..]),
++        Some("settings-string") => slice_cmd::settings_string(&a[1..]),   // (Triforce) a settings file as its string   // (Triforce) a seed file's five icons, the game's ids
+         Some("colors-preview") => slice_cmd::preview(&a[1..]),
+         Some("slice-scan") => slice_cmd::scan_cmd(&a[1..]),
+         Some("pot-scan") => pot_scan_cmd::run(&a[1..]),
+diff --git a/randomizer/cli/src/slice_cmd.rs b/randomizer/cli/src/slice_cmd.rs
+index 87fbbf7..5186ca7 100644
+--- a/randomizer/cli/src/slice_cmd.rs
++++ b/randomizer/cli/src/slice_cmd.rs
+@@ -285,3 +285,14 @@ pub fn seed_hash(a: &[String]) -> Res<()> {
+     println!("seed hash ids: {}", ids.join(", "));
+     Ok(())
+ }
++
++/// (Triforce) `settings-string <settings string, preset id or file>`: its settings as a settings string, as the app's page
++/// shows it (an Archipelago player file carries it): `settings string: OOTRR...`
++pub fn settings_string(a: &[String]) -> Res<()> {
++    let s: Loaded = resolve(arg(a, 0, "missing settings string, preset id or file")?)?;
++    for w in &s.warnings {
++        println!("warning: {w}");
++    }
++    println!("settings string: {}", s.settings.encode()?);
++    Ok(())
++}
+diff --git a/randomizer/core/src/settings/presets.rs b/randomizer/core/src/settings/presets.rs
+index b93429c..7ed7a81 100644
+--- a/randomizer/core/src/settings/presets.rs
++++ b/randomizer/core/src/settings/presets.rs
+@@ -7,13 +7,15 @@ use super::{Settings, schema};
+ use crate::error::{Error, Res};
+ use crate::json::{self, Json};
+ 
+-const BUILTIN: [(&str, &str); 6] = [
++const BUILTIN: [(&str, &str); 7] = [
+     ("default", include_str!("../../../../data/presets/default.json")),
+     ("races", include_str!("../../../../data/presets/races.json")),
+     ("easy", include_str!("../../../../data/presets/easy.json")),
+     ("keysanity", include_str!("../../../../data/presets/keysanity.json")),
+     ("full_shuffle", include_str!("../../../../data/presets/full_shuffle.json")),
+     ("open_world", include_str!("../../../../data/presets/open_world.json")),
++    // (Triforce) OOTRR's defaults with its skips off, as Triforce's Randomizer page has them: an Archipelago host needs no app
++    ("triforce", include_str!("../../../../data/presets/triforce.json")),
+ ];
+ 
+ #[derive(Debug, Clone, PartialEq)]
+diff --git a/tools/build_apworld.py b/tools/build_apworld.py
+index 9cd03a9..55c3378 100644
+--- a/tools/build_apworld.py
++++ b/tools/build_apworld.py
+@@ -15,6 +15,7 @@ def main() -> int:
+     ap = argparse.ArgumentParser(description="Export the OOTRR logic bundles and pack ootrr.apworld.")
+     ap.add_argument("--ootrr", required=True, help="path to the ootrr executable built from this tree")
+     ap.add_argument("--out", default=os.path.join(ROOT, "ootrr.apworld"), help="where to write the apworld")
++    ap.add_argument("--name", default="ootrr", help="(Triforce) the world's folder in the apworld: its module's name")
+     a = ap.parse_args()
+     data = os.path.join(SRC, "data")
+     r = subprocess.run([a.ootrr, "ap-export", data])
+@@ -29,8 +30,8 @@ def main() -> int:
+                 if f in SKIP or f.endswith(".pyc"):
+                     continue
+                 p = os.path.join(base, f)
+-                arc = os.path.join("ootrr", os.path.relpath(p, SRC)).replace(os.sep, "/")
+-                if arc == "ootrr/archipelago.json":
++                arc = os.path.join(a.name, os.path.relpath(p, SRC)).replace(os.sep, "/")
++                if arc == f"{a.name}/archipelago.json":
+                     with open(p, encoding="utf-8") as m:
+                         manifest = json.load(m)
+                     manifest.update({"version": CONTAINER, "compatible_version": CONTAINER})
+@@ -41,7 +42,7 @@ def main() -> int:
+         for extra in ("LICENSE", "NOTICE"):
+             p = os.path.join(ROOT, extra)
+             if os.path.isfile(p):
+-                z.write(p, f"ootrr/{extra}")
++                z.write(p, f"{a.name}/{extra}")
+                 n += 1
+     print(f"wrote {a.out} with {n} files")
+     return 0

@@ -310,6 +310,11 @@ enum { HOS_OPT_RANDO_BASE = 16384 };
 enum { HOS_OPT_RANDO_ASK = 20480, HOS_OPT_RANDO_SAID = 20481 };
 enum { HOS_RANDO_IDLE, HOS_RANDO_MAKING, HOS_RANDO_DONE, HOS_RANDO_NO_TOOL, HOS_RANDO_NO_SETTINGS, HOS_RANDO_GENERATE_FAILED,
        HOS_RANDO_BUILD_FAILED, HOS_RANDO_FOLDER_FAILED };
+/* ((Triforce) an Archipelago player file made (host/ap_files.c): multiworld/<slot>.yaml, the Randomizer page's settings as
+   OOTRR's settings string. HOS_OPT_AP_FILE_ASK, option: 1 once NetPlay's Archipelago page asked (randomizer_seed.json written,
+   the slot's name in connectors_options.ini), else 0. HOS_OPT_AP_FILE_SAID, option_set: what became of it, a HOS_AP_FILE_* */
+enum { HOS_OPT_AP_FILE_ASK = 20482, HOS_OPT_AP_FILE_SAID = 20483 };
+enum { HOS_AP_FILE_IDLE, HOS_AP_FILE_MAKING, HOS_AP_FILE_DONE, HOS_AP_FILE_NO_TOOL, HOS_AP_FILE_NO_NAME, HOS_AP_FILE_FAILED };
 /* ((Triforce) 11-24: the Graphics and Display tabs' feature rows, 240 to 279 theirs. HOS_OPT_SHADOW_RES, option: the
    Graphics tab's Shadow resolution row, the size the sun's shadow cascades are drawn at: 0 the game's own (1600), 1 2200,
    2 3072 (host/oot_shadow.c, read each frame; host/oot_shadow_fit.c keeps the nearest cascade steady at 3072) */

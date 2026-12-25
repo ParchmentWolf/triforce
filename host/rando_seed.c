@@ -320,3 +320,6 @@ int hos_rando_seed_had(const char *path) {
     snprintf(dir, sizeof dir, "%s%c%s", root, sep, id);
     return GetFileAttributesA(dir) != INVALID_FILE_ATTRIBUTES;
 }
+
+/* host/ap_files.c: OOTRR run as Generate runs it (its words into log): 1 when it ended well */
+int hos_rando_run(const char *const *argv, const char *log) { return run(argv, log); }

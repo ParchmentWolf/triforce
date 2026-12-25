@@ -260,7 +260,7 @@ constexpr char kNpDiffRow[] = "Difficulty";   // ((Triforce) NetPlay's pages
 constexpr char kNpReviveRow[] = "Revival Settings";
 // ((Triforce) NetPlay's Connectors: the Archipelago page's row and its rows (its fields kept in connectors_options.ini, ap_field)
 constexpr char kApRow[] = "Archipelago";
-constexpr char kApIp[] = "IP", kApPort[] = "Port", kApPlayer[] = "Player", kApConnect[] = "Connect";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
+constexpr char kApIp[] = "IP", kApPort[] = "Port", kApPlayer[] = "Player", kApConnect[] = "Connect", kApFile[] = "Setting File";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
 constexpr char kMechRow[] = "Mechanics";
 constexpr char k1998Row[] = "1998 Features";
 constexpr char kFastQRow[] = "FasterQuest";
@@ -2580,6 +2580,7 @@ const char* modes_note = nullptr;           // (a word under the cards: what bec
 bool modes_making = false;                  // (a seed asked of the host, until it answers: host/rando_seed.c)
 bool modes_from_net = false;                // ((Triforce) that seed the NetPlay lobby's (the Status row's Get it): its answer said there too
 std::atomic<int> rando_ask{0}, rando_said{0};   // (HOS_OPT_RANDO_ASK for the host; HOS_OPT_RANDO_SAID, its word)
+std::atomic<int> ap_file_ask{0}, ap_file_said{0};   // ((Triforce) HOS_OPT_AP_FILE_ASK for host/ap_files.c; HOS_OPT_AP_FILE_SAID, its word
 bool files_at_title = false;                // (the page was opened by the title, not by its row: Back and Play give the game its list)
 int files_wait = -1;                        // (the file asked of the host, until it answers)
 bool files_failed = false;                  // (the host could not keep the last choice)
@@ -3758,10 +3759,14 @@ Row rows[] = {
     // ((Triforce) the connectors to other multiplayer services, each its page: Archipelago's (its fields in connectors_options.ini)
     MENU_HEADING(TAB_NETPLAY, "Connectors"),
     {TAB_NETPLAY, kApRow, nullptr, 0, 0, 0, nullptr, "Plays a Randomizer seed in an Archipelago multiworld: its server and your slot."},
-    MENU_HEADING(TAB_NP_AP, "Archipelago"),
+    MENU_HEADING(TAB_NP_AP, "Multiworld Settings"),   // ((Triforce) the player's own: their slot and their settings file)
+    {TAB_NP_AP, kApPlayer, nullptr, 0, 0, 0, nullptr, "Your slot's name in the multiworld: the player name in your Archipelago YAML."},
+    {TAB_NP_AP, kApFile, nullptr, 0, 0, 0, nullptr,
+     "Creates a Player/Setting file from your current randomizer settings in Gameplay>Game Modes>Randomizer at "
+     "'./multiworld/<player>.yaml'. Pass the yaml and .apworld to the host to generate custom multiworlds using Triforce."},
+    MENU_HEADING(TAB_NP_AP, "Archipelago"),   // (the room: its server, and the connection)
     {TAB_NP_AP, kApIp, nullptr, 0, 0, 0, nullptr, "The Archipelago server's address (archipelago.gg, or the host's own)."},
     {TAB_NP_AP, kApPort, nullptr, 0, 0, 0, nullptr, "The room's port, as its host gives it (38281 unless they chose another)."},
-    {TAB_NP_AP, kApPlayer, nullptr, 0, 0, 0, nullptr, "Your slot's name in the multiworld: the player name in your Archipelago YAML."},
     {TAB_NP_AP, kApConnect, nullptr, 0, 0, 0, nullptr, "Connects to the Archipelago room. Under Development."},
     // ---- Debug: the tools' switch, the tools themselves below it while they are on (cheat: menu_tick does what they do),
     // then the developer's rows ----
@@ -6778,6 +6783,11 @@ float row_value_cell(ui::Ctx& c, const Row& r, ImVec2 va, ImVec2 vb, bool select
             if (net_edit == nf) v += "_";
             else if (v.empty()) v = nf == HOS_NETPLAY_PASSWORD ? "None" : "Not set";
             choice_cell(c, va, vb, v, selected, false, false, (nf < AP_FIELD_IP && !net_usable()) || net_field_locked(nf));
+        } else if (r.name == kApFile) {   // ((Triforce) the player file: what became of the last, or Make
+            const int said = ap_file_said.load(std::memory_order_acquire);
+            action_cell(c, va, vb, said == HOS_AP_FILE_MAKING ? "Exporting..." : said == HOS_AP_FILE_DONE ? "Exported"
+                                   : said == HOS_AP_FILE_NO_NAME ? "Set Player first" : said == HOS_AP_FILE_NO_TOOL ? "No OOTRR in this build"
+                                   : said == HOS_AP_FILE_FAILED ? "Failed: Try again" : "Export", selected, said == HOS_AP_FILE_MAKING);
         } else if (r.name == kApConnect) {   // ((Triforce) the Archipelago connector: not yet
             action_cell(c, va, vb, "Under Development", selected, true);
         } else if (r.name == kNetRestore) {
@@ -13594,6 +13604,7 @@ int menu_take_amiibo_ask() {
 }
 int menu_take_mod_cheat() { return mod_cheats.take(); }   // (Triforce: a mod's cheat the player switched, for the host)
 int menu_take_file_ask() { return save_files.take_ask(); }
+int menu_take_ap_file_ask() { return ap_file_ask.exchange(0); }   // ((Triforce) the Archipelago player file, for host/ap_files.c
 int menu_take_rando_ask() { return rando_ask.exchange(0); }   // ((Triforce) Game Mode's Generate, for host/rando_seed.c   // (Triforce: the save file chosen that is not this run's, for the host)
 
 // ---- (Triforce) the options' own sounds: the game's interface sounds, after NX2navi's menu sounds. menu_tick says which
@@ -14614,7 +14625,8 @@ int menu_bench_option(int id) {
 
 extern std::recursive_mutex menu_mu;
 void menu_option_set(int id, int value) {
-    if (id == HOS_OPT_RANDO_SAID) return rando_said.store(value, std::memory_order_release);   // ((Triforce) host/rando_seed.c's word
+    if (id == HOS_OPT_RANDO_SAID) return rando_said.store(value, std::memory_order_release);
+    if (id == HOS_OPT_AP_FILE_SAID) return ap_file_said.store(value, std::memory_order_release), (void)(menu_refresh = true);   // ((Triforce) host/ap_files.c   // ((Triforce) host/rando_seed.c's word
     if (id == HOS_OPT_OCARINA_CLASSIC) {
         ocarina_keys_classic.store(value != 0, std::memory_order_relaxed);
         return;
@@ -16845,6 +16857,10 @@ void menu_tick() {
         }
         else if (press[7] && r.name == kNetHost) {   // ((Triforce) NetPlay: host and join, or end the session
             if (net_usable()) host->netplay(HOS_NETPLAY_HOST, 0, nullptr, 0);
+            press[7] = false, changed = true;
+        }
+        else if (press[7] && r.name == kApFile) {   // ((Triforce) the player file: the Randomizer page's settings written, then the host asked
+            if (ap_file_said.load() != HOS_AP_FILE_MAKING && rando_settings_write()) ap_file_said.store(HOS_AP_FILE_MAKING), ap_file_ask.store(1);
             press[7] = false, changed = true;
         }
         else if (press[7] && r.name == kApConnect) press[7] = false;   // ((Triforce) the Archipelago connector: under development

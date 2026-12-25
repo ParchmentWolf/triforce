@@ -1,0 +1,65 @@
+"""(Triforce) The multiworld folder (host/ap_files.c, scripts/rando/ootrr_tool.py place_apworld; no game, no Rust):
+
+- the build packs OOTRR's Archipelago world, our patches applied, into <game>/multiworld/triforce.apworld (its own game, Triforce) with OOTRR's own
+  tools/build_apworld.py, again only for another release or other patches; the program is put in place by a rename, so one
+  still running does not stop the build;
+- our patch puts the slot's whole patch in its slot data (the game builds its mod from the room, nothing downloaded), and
+  OOTRR's settings-string makes a settings file a settings string;
+- NetPlay's Archipelago page's Setting File (Export) writes the Randomizer page's settings, then asks the host (HOS_OPT_AP_FILE_ASK),
+  which writes multiworld/<Player>.yaml: name, game OOTRR, the settings string; and says what became of it.
+
+python -I -B tests/test_ap_files.py
+"""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+fails = []
+
+
+def check(cond, what):
+    if not cond:
+        fails.append(what)
+        print("FAIL: " + what)
+
+
+def main():
+    tool = (ROOT / "scripts" / "rando" / "ootrr_tool.py").read_text(encoding="utf-8")
+    check('MULTIWORLD_DIR = "multiworld"' in tool and "def place_apworld(" in tool and '"build_apworld.py"' in tool
+          and 'out, mark = dest / "triforce.apworld", dest / "built_from.txt"' in tool and '"--name", "triforce"' in tool, "ootrr_tool.py: the apworld not packed into multiworld/")
+    check("os.replace(made, out)" in tool and "os.replace(fresh, dest / program_name())" in tool and "put_program(built, dest)" in tool,
+          "ootrr_tool.py: the apworld or the program not put in place by a rename")
+    check(tool.count("place_apworld(") == 3, "ootrr_tool.py: the apworld not made after a build and after one kept")
+    patch = (ROOT / "scripts" / "rando" / "ootrr_patches" / "02-triforce-archipelago.patch").read_text(encoding="utf-8")
+    check('+            "patch": patch,' in patch, "02 patch: the slot's patch not in its slot data")
+    check('Some("settings-string") => slice_cmd::settings_string' in patch and "pub fn settings_string(" in patch,
+          "02 patch: no settings-string command")
+    host = (ROOT / "host" / "ap_files.c").read_text(encoding="utf-8")
+    check('{tool, "settings-string", wanted, NULL}' in host and '"settings string: "' in host and '"game: Triforce\\n"' in host and '"Triforce:\\n"' in host
+          and '"  settings_string: \\"%s\\"\\n"' in host and 'snprintf(out, sizeof out, "%s%c%s.yaml", dir, sep, file);' in host,
+          "ap_files.c: the player file not written from OOTRR's settings string")
+    check('{tool, "settings-string", "triforce", NULL}' in host and '"  preset: triforce\\n"' in host and "!strcmp(code, preset)" in host,
+          "ap_files.c: settings as the Triforce preset's not written as the preset")
+    check('+GAME = "Triforce"' in patch and '+PATCH_EXT = ".aptriforce"' in patch and 'settings_key = "triforce_options"' in patch
+          and '"game": "OOTRR",   # (Triforce)' in patch and '"game": "Triforce"' in patch, "02 patch: the world not its own game, Triforce")
+    check("+++ b/data/presets/triforce.json" in patch and '("triforce", include_str!' in patch and '"skip_tower_escape": false' in patch,
+          "02 patch: no Triforce preset")
+    check('!strncmp(line, "ap_player=", 10)' in host and "HOS_AP_FILE_NO_NAME" in host, "ap_files.c: the slot's name not read, or none not said")
+    check("rx_option(HOS_OPT_AP_FILE_ASK, 0) != 1" in host and "rx_option_set(HOS_OPT_AP_FILE_SAID, (int)now);" in host,
+          "ap_files.c: not asked by the menu, or the menu not told")
+    nvn = (ROOT / "host" / "nvn_native.c").read_text(encoding="utf-8")
+    check("hos_ap_files_frame();" in nvn, "nvn_native.c: the player file's frame not run")
+    menu = (ROOT / "gpu" / "vk" / "vk_menu.cpp").read_text(encoding="utf-8")
+    press = menu[menu.index("else if (press[7] && r.name == kApFile)"):][:400]
+    check("rando_settings_write()" in press and "ap_file_ask.store(1)" in press, "vk_menu.cpp: Setting File does not write the settings, then ask")
+    check("{TAB_NP_AP, kApFile," in menu and "if (id == HOS_OPT_AP_FILE_SAID)" in menu, "vk_menu.cpp: no Setting File row, or its word not taken")
+    replay = (ROOT / "gpu" / "vk" / "vk_replay.cpp").read_text(encoding="utf-8")
+    check("if (id == HOS_OPT_AP_FILE_ASK) return menu_take_ap_file_ask();" in replay, "vk_replay.cpp: the ask not answered")
+    if fails:
+        sys.exit(1)
+    print("multiworld: the apworld packed, the player file made from the Randomizer page's settings")
+    print("PASS")
+
+
+if __name__ == "__main__":
+    main()
