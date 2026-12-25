@@ -1,8 +1,24 @@
 diff --git a/archipelago/ootrr/__init__.py b/archipelago/ootrr/__init__.py
-index 20eae77..29132a2 100644
+index 20eae77..5c1a87b 100644
 --- a/archipelago/ootrr/__init__.py
 +++ b/archipelago/ootrr/__init__.py
-@@ -21,7 +21,7 @@ from .tables import FILLER, GAME, GIVE, ITEM_GROUPS, ITEM_NAME_TO_ID, LOCATION_N
+@@ -2,7 +2,6 @@ import typing
+ import hashlib
+ import json
+ import os
+-import subprocess
+ import sys
+ import zipfile
+ from typing import Any, Dict, List, Mapping, Optional, Set
+@@ -12,7 +11,6 @@ from Fill import FillError, fill_restrictive
+ from worlds.AutoWorld import LogicMixin, WebWorld, World
+ from worlds.Files import APPlayerContainer
+ 
+-import settings
+ 
+ from . import components as _components
+ from .logic import Bundle, Sweep
+@@ -21,7 +19,7 @@ from .tables import FILLER, GAME, GIVE, ITEM_GROUPS, ITEM_NAME_TO_ID, LOCATION_N
  
  PATCH_FORMAT = "ootrr-ap-patch"
  PATCH_VERSION = 1
@@ -11,50 +27,97 @@ index 20eae77..29132a2 100644
  PATCH_FILE = "patch.json"
  # Records for items the server sends itself (/send, !getitem), for each item of the slot.
  SPARE_PROGRESSION = 3
-@@ -53,11 +53,12 @@ class OOTRRPatchFile(APPlayerContainer):
+@@ -51,50 +49,6 @@ class OOTRRPatchFile(APPlayerContainer):
+         opened_zipfile.writestr(PATCH_FILE, self.text)
  
- class OOTRRSettings(settings.Group):
-     class Exe(settings.UserFilePath):
+ 
+-class OOTRRSettings(settings.Group):
+-    class Exe(settings.UserFilePath):
 -        """The OOTRR app (ootrr.exe). The client runs it to read the game and hand over items."""
-+        """(Triforce) A local OOTRR install's program. Only a player whose file has their own settings (a settings string,
-+        not a preset) needs it, to generate their world."""
-         is_exe = True
+-        is_exe = True
 -        description = "OOTRR app (ootrr.exe)"
-+        description = "OOTRR program"
- 
+-
 -    ootrr_exe: Exe = Exe("ootrr.exe")
-+    ootrr_exe: Exe = Exe("")   # (Triforce) no path until one is needed
- 
- 
- def export_custom(exe: str, text: str, seed: str) -> Bundle:
-@@ -68,7 +69,7 @@ def export_custom(exe: str, text: str, seed: str) -> Bundle:
-     except OSError:
-         build = ""
-     key: str = hashlib.sha256(f"{text}\0{seed}\0{build}".encode("utf-8")).hexdigest()[:20]
+-
+-
+-def export_custom(exe: str, text: str, seed: str) -> Bundle:
+-    import Utils
+-    try:
+-        st = os.stat(exe)
+-        build: str = f"{st.st_size}:{st.st_mtime_ns}"
+-    except OSError:
+-        build = ""
+-    key: str = hashlib.sha256(f"{text}\0{seed}\0{build}".encode("utf-8")).hexdigest()[:20]
 -    out: str = Utils.cache_path("ootrr", f"{key}.json")
-+    out: str = Utils.cache_path("triforce", f"{key}.json")
-     os.makedirs(os.path.dirname(out), exist_ok=True)
-     if not os.path.isfile(out):
-         flags: int = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-@@ -133,7 +134,7 @@ class OOTRRWorld(World):
+-    os.makedirs(os.path.dirname(out), exist_ok=True)
+-    if not os.path.isfile(out):
+-        flags: int = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+-        # A settings string that excludes many locations is too long for a command line.
+-        held: str = f"{out}.settings"
+-        try:
+-            with open(held, "w", encoding="utf-8") as f:
+-                f.write(text)
+-            r = subprocess.run([exe, "ap-export", "--settings", f"@{held}", "--seed", seed, "--out", out], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, creationflags=flags)
+-        except OSError as e:
+-            raise ValueError(f"OOTRR: could not run the OOTRR app at {exe}: {e}") from e
+-        finally:
+-            if os.path.isfile(held):
+-                os.remove(held)
+-        if r.returncode != 0 or not os.path.isfile(out):
+-            lines = (r.stderr or r.stdout or "").strip().splitlines()
+-            said: str = lines[-1] if lines else f"exit code {r.returncode}"
+-            raise ValueError(f"OOTRR: the OOTRR app refused these settings: {said}")
+-    with open(out, encoding="utf-8") as f:
+-        b = Bundle(json.load(f))
+-    unknown = [n for n in b.free_names if n not in LOCATION_NAME_TO_ID] + [n for n in set(b.pool) if n not in ITEM_NAME_TO_ID]
+-    if unknown:
+-        raise ValueError(f"OOTRR: the OOTRR app and this apworld are different versions ({len(unknown)} unknown names, for example {unknown[0]!r}). Use the apworld that comes with your OOTRR app")
+-    return b
+-
+-
+ class OOTRRItem(Item):
+     game = GAME
+ 
+@@ -133,8 +87,7 @@ class OOTRRWorld(World):
      location_name_to_id = LOCATION_NAME_TO_ID
      item_name_groups = ITEM_GROUPS
      origin_region_name = "Menu"
 -    settings_key = "ootrr_options"
-+    settings_key = "triforce_options"   # (Triforce) host.yaml's group of its own
-     settings: typing.ClassVar[OOTRRSettings]
+-    settings: typing.ClassVar[OOTRRSettings]
++    # (Triforce) no host.yaml group: no host runs OOTRR. A world is a preset or the bundle a player's Triforce made
  
      b: Bundle
-@@ -151,7 +152,7 @@ class OOTRRWorld(World):
+     dead: List[str]
+@@ -146,14 +99,22 @@ class OOTRRWorld(World):
+         bad: List[str] = sorted(n for n, k in self.options.start_inventory.value.items() if k > 0 and n not in GIVE)
+         if bad:
+             raise ValueError(f"OOTRR: {self.player_name}'s start_inventory has {', '.join(bad)}, which OOTRR cannot hand over. Remove it, or use the starting items of the OOTRR settings")
++        packed: str = "".join(str(self.options.bundle.value or "").split())
+         text: str = str(self.options.settings_string.value or "").strip()
+-        if text:
++        if packed:   # (Triforce) the world made by the player's game (its Setting File): nothing to run here
++            import base64
++            import zlib
              try:
-                 exe: str = str(self.settings.ootrr_exe)
-             except FileNotFoundError as e:
+-                exe: str = str(self.settings.ootrr_exe)
+-            except FileNotFoundError as e:
 -                raise ValueError(f"OOTRR: {self.player_name} uses an OOTRR settings string, which needs the OOTRR app on this computer. Set ootrr_options.ootrr_exe in host.yaml") from e
-+                raise ValueError(f"Triforce: {self.player_name} uses their own settings (a settings string), which needs a local OOTRR install on this computer. Set triforce_options.ootrr_exe in host.yaml to its program") from e
-             pid: str = "custom settings"
-             self.b = export_custom(exe, text, f"ap{self.multiworld.seed}p{self.player}")
+-            pid: str = "custom settings"
+-            self.b = export_custom(exe, text, f"ap{self.multiworld.seed}p{self.player}")
++                raw: Dict[str, Any] = json.loads(zlib.decompress(base64.b64decode(packed)).decode("utf-8"))
++                self.b = Bundle(raw)
++            except Exception as e:
++                raise ValueError(f"Triforce: {self.player_name}'s world bundle could not be read ({e}). Export the Setting File again") from e
++            unknown = [n for n in self.b.free_names if n not in LOCATION_NAME_TO_ID] + [n for n in set(self.b.pool) if n not in ITEM_NAME_TO_ID]
++            if unknown:
++                raise ValueError(f"Triforce: {self.player_name}'s Setting File is from another Triforce version than this apworld ({len(unknown)} unknown names, for example {unknown[0]!r}). Use the apworld of the same Triforce build")
++            pid: str = "Triforce world bundle"
++        elif text:   # (Triforce) a settings string alone: its world is made by the player's Triforce, not here
++            raise ValueError(f"Triforce: {self.player_name}'s file has no world bundle: export the Setting File again from Triforce (Options > NetPlay > Connectors > Archipelago)")
          else:
-@@ -446,7 +447,7 @@ class OOTRRWorld(World):
+             pid = presets()[self.options.preset.value]["id"]
+             self.b = bundle(pid)
+@@ -446,7 +407,7 @@ class OOTRRWorld(World):
              "format": PATCH_FORMAT,
              "version": PATCH_VERSION,
              "app": self.b.app,
@@ -63,7 +126,21 @@ index 20eae77..29132a2 100644
              "preset": self.b.preset,
              "settings": self.b.settings,
              "seed": self.b.seed,
-@@ -495,4 +496,7 @@ class OOTRRWorld(World):
+@@ -474,10 +435,9 @@ class OOTRRWorld(World):
+         return record_key("archipelago", self.multiworld.seed_name, self.player)
+ 
+     def generate_output(self, output_directory: str) -> None:
+-        path: str = os.path.join(output_directory, self.multiworld.get_out_file_name_base(self.player) + PATCH_EXT)
+-        f: OOTRRPatchFile = OOTRRPatchFile(path, self.player, self.player_name)
+-        f.text = json.dumps(self.patch(), ensure_ascii=False, indent=1)
+-        f.write()
++        # (Triforce) no player file: the slot's patch is in its slot data (fill_slot_data), the game builds its mod from the
++        # room when it connects, so a room has nothing to download for a Triforce player
++        return
+ 
+     def fill_slot_data(self) -> Mapping[str, Any]:
+         patch: Dict[str, Any] = self.patch()
+@@ -495,4 +455,7 @@ class OOTRRWorld(World):
              "ids": {n: self.location_name_to_id[n] for n in detect},
              "spare": {str(self.item_name_to_id[n]): keys for n, keys in self.spares().items()},
              "quiet": [r["key"] for r in patch["remote"] + patch["start"] + patch["extra"] if r["item"] in QUIET],
@@ -72,13 +149,13 @@ index 20eae77..29132a2 100644
 +            "patch": patch,
          }
 diff --git a/archipelago/ootrr/archipelago.json b/archipelago/ootrr/archipelago.json
-index 3551ddd..fe8d1c5 100644
+index 3551ddd..9da371e 100644
 --- a/archipelago/ootrr/archipelago.json
 +++ b/archipelago/ootrr/archipelago.json
 @@ -1,5 +1,5 @@
  {
 -	"game": "OOTRR",
-+	"game": "Triforce",
++	"game": "Ocarina of Time NX2",
  	"minimum_ap_version": "0.6.7",
  	"world_version": "0.4.2",
  	"authors": ["OOTRR team"]
@@ -97,8 +174,42 @@ index 5d50939..2929ddd 100644
 -
 -components.append(Component("OOTRR Client", func=run_client, game_name="OOTRR", component_type=Type.CLIENT, supports_uri=True))
 +# (Triforce) no launcher client: the game connects to the room itself (Triforce's NetPlay tab, Connectors > Archipelago)
+diff --git a/archipelago/ootrr/options.py b/archipelago/ootrr/options.py
+index 6697238..9f8bb3f 100644
+--- a/archipelago/ootrr/options.py
++++ b/archipelago/ootrr/options.py
+@@ -18,13 +18,20 @@ Preset = _preset_choice()
+ 
+ 
+ class SettingsString(FreeText):
+-    """An OOTRR settings string, copied from the OOTRR app. When it is set, it replaces the preset.
+-
+-    Generating a world from a settings string runs the OOTRR app on the computer that generates the room, so that computer needs ootrr_options.ootrr_exe in its host.yaml."""
++    """(Triforce) The settings Triforce's Setting File was exported from, as OOTRR's settings string: for the reader. The world
++    is the bundle beside it (made by the player's Triforce); a settings string alone is refused (export the file again)."""
+     display_name = "OOTRR settings string"
+     default = ""
+ 
+ 
++class TriforceBundle(FreeText):
++    """(Triforce) The world these settings make, as Triforce's Setting File writes it (its Export: the world's OOTRR bundle,
++    zlib-compressed and base64): when it is set, it replaces the settings string and the preset, and the computer that
++    generates the room needs no OOTRR of its own. Item placement is the room's, rolled anew at every generate."""
++    display_name = "Triforce world bundle"
++    default = ""
++
++
+ class OOTRRPlando(OptionDict):
+     """The OOTRR app's Plandomizer: puts one of your own items at one of your own locations, as location: item.
+ 
+@@ -37,4 +44,5 @@ class OOTRRPlando(OptionDict):
+ class OOTRROptions(PerGameCommonOptions):
+     preset: Preset
+     settings_string: SettingsString
++    bundle: TriforceBundle
+     ootrr_plando: OOTRRPlando
 diff --git a/archipelago/ootrr/tables.py b/archipelago/ootrr/tables.py
-index cf469b7..e5ad8df 100644
+index cf469b7..47fa0a9 100644
 --- a/archipelago/ootrr/tables.py
 +++ b/archipelago/ootrr/tables.py
 @@ -3,7 +3,8 @@ from typing import Dict, FrozenSet, List, Set
@@ -107,7 +218,7 @@ index cf469b7..e5ad8df 100644
  
 -GAME = "OOTRR"
 +# (Triforce) its own game, beside the official OOTRR world: neither takes the other's place in an install or a room
-+GAME = "Triforce"
++GAME = "Ocarina of Time NX2"
  FILLER = "Rupee (1)"
  
  

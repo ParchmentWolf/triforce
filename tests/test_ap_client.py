@@ -41,7 +41,7 @@ def main():
     check("258EAFA5-E914-47DA-95CA-C5AB0DC85B11" in src and "sec-websocket-accept:" in src, "ap_client.c: the upgrade's answer not checked")
     check("head[h++] = (uint8_t)(0x80 | n);" in src and "body[i] = p[i] ^ mask[i & 3];" in src and "ws_frame(c, rng, 0xA, body" in src,
           "ap_client.c: our frames not masked, or a ping not answered")
-    check('cJSON_AddStringToObject(cmd, "game", "Triforce");' in src and 'cJSON_AddStringToObject(cmd, "name", slot);' in src
+    check('cJSON_AddStringToObject(cmd, "game", "Ocarina of Time NX2");' in src and 'cJSON_AddStringToObject(cmd, "name", slot);' in src
           and 'cJSON_AddBoolToObject(cmd, "slot_data", 1);' in src and 'cJSON_AddNumberToObject(cmd, "items_handling", 5);' in src,
           "ap_client.c: Connect not as the game Triforce, the page's slot, its slot data asked for")
     check('!strcmp(name->valuestring, "Connected")' in src and "slot_data = text" in src and '"patch"' in src,

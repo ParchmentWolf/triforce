@@ -62,6 +62,15 @@ cp -a third_party/zstd "$T/third_party/"
 # host/netplay_crypto.h and nx2/build.py compiles (its MONOCYPHER): left out, and every player's build from the AppImage
 # stopped at build.py's read of monocypher.h)
 cp -a third_party/monocypher "$T/third_party/"
+# ((Triforce) the Archipelago connector's Mbed TLS 3.6.2 (Apache-2.0 or GPL-2.0-or-later) and cJSON 1.7.18 (MIT), which
+# host/ap_client.c includes and nx2/build.py compiles (MBEDTLS, CJSON); and Archipelago's logo (MIT), which
+# scripts/rando/ootrr_tool.py puts beside the game for the Game Mode screen
+cp -a third_party/mbedtls "$T/third_party/"
+cp -a third_party/cjson "$T/third_party/"
+cp -a third_party/archipelago "$T/third_party/"
+# ((Triforce) and stb_image, whose raw deflate decoder (and stb_image_write's encoder) host/ap_client.c and host/ap_files.c
+# compile in themselves: here with what host/ compiles, as well as with the ReShade compiler's below
+cp -a third_party/stb_image "$T/third_party/"
 cp -a third_party/opus "$T/third_party/"
 cp -a third_party/kenney_input "$T/third_party/"
 # ((Triforce) v0.5.0: SMAA's lookup textures, which gpu/vk/vk_aa.cpp includes: left out of v0.5.0's first AppImage, and every
@@ -141,6 +150,12 @@ cp third_party/openxr/LICENSE third_party/openxr/PROVENANCE.md "$T/licenses/open
 # ((Triforce) NetPlay's Monocypher (BSD-2-Clause or CC0), compiled into the player's game: host/netplay.c)
 mkdir -p "$T/licenses/monocypher"
 cp third_party/monocypher/LICENCE.md "$T/licenses/monocypher/"
+# ((Triforce) the Archipelago connector's Mbed TLS (Apache-2.0 or GPL-2.0-or-later) and cJSON (MIT), compiled into the player's
+# game (host/ap_client.c), and Archipelago's logo (MIT), shown by it
+mkdir -p "$T/licenses/mbedtls" "$T/licenses/cjson" "$T/licenses/archipelago"
+cp third_party/mbedtls/LICENSE "$T/licenses/mbedtls/"
+cp third_party/cjson/LICENSE "$T/licenses/cjson/"
+cp third_party/archipelago/LICENSE third_party/archipelago/PROVENANCE.md "$T/licenses/archipelago/"
 # ---- end of the licences ----
 
 # the sysroot: this system's C library (headers, start files, the libraries to link against) and GCC's runtime pieces

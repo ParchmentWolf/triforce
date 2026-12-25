@@ -32,16 +32,17 @@ def main():
     check(tool.count("place_apworld(") == 3, "ootrr_tool.py: the apworld not made after a build and after one kept")
     patch = (ROOT / "scripts" / "rando" / "ootrr_patches" / "02-triforce-archipelago.patch").read_text(encoding="utf-8")
     check('+            "patch": patch,' in patch, "02 patch: the slot's patch not in its slot data")
+    check("# (Triforce) no player file: the slot's patch is in its slot data" in patch, "02 patch: a player file still written (archipelago.gg would offer it)")
     check('Some("settings-string") => slice_cmd::settings_string' in patch and "pub fn settings_string(" in patch,
           "02 patch: no settings-string command")
     host = (ROOT / "host" / "ap_files.c").read_text(encoding="utf-8")
-    check('{tool, "settings-string", wanted, NULL}' in host and '"settings string: "' in host and '"game: Triforce\\n"' in host and '"Triforce:\\n"' in host
+    check('{tool, "settings-string", wanted, NULL}' in host and '"settings string: "' in host and '"game: Ocarina of Time NX2\\n"' in host and '"Ocarina of Time NX2:\\n"' in host
           and '"  settings_string: \\"%s\\"\\n"' in host and 'snprintf(out, sizeof out, "%s%c%s.yaml", dir, sep, file);' in host,
           "ap_files.c: the player file not written from OOTRR's settings string")
     check('{tool, "settings-string", "triforce", NULL}' in host and '"  preset: triforce\\n"' in host and "!strcmp(code, preset)" in host,
           "ap_files.c: settings as the Triforce preset's not written as the preset")
-    check('+GAME = "Triforce"' in patch and '+PATCH_EXT = ".aptriforce"' in patch and 'settings_key = "triforce_options"' in patch
-          and '"game": "OOTRR",   # (Triforce)' in patch and '"game": "Triforce"' in patch, "02 patch: the world not its own game, Triforce")
+    check('+GAME = "Ocarina of Time NX2"' in patch and '+PATCH_EXT = ".aptriforce"' in patch and 'no host.yaml group: no host runs OOTRR' in patch and "has no world bundle: export the Setting File again" in patch
+          and '"game": "OOTRR",   # (Triforce)' in patch and '"game": "Ocarina of Time NX2"' in patch, "02 patch: the world not its own game, Triforce")
     check("+++ b/data/presets/triforce.json" in patch and '("triforce", include_str!' in patch and '"skip_tower_escape": false' in patch,
           "02 patch: no Triforce preset")
     check('!strncmp(line, "ap_player=", 10)' in host and "HOS_AP_FILE_NO_NAME" in host, "ap_files.c: the slot's name not read, or none not said")
@@ -55,6 +56,14 @@ def main():
     check("{TAB_NP_AP, kApFile," in menu and "if (id == HOS_OPT_AP_FILE_SAID)" in menu, "vk_menu.cpp: no Setting File row, or its word not taken")
     replay = (ROOT / "gpu" / "vk" / "vk_replay.cpp").read_text(encoding="utf-8")
     check("if (id == HOS_OPT_AP_FILE_ASK) return menu_take_ap_file_ask();" in replay, "vk_replay.cpp: the ask not answered")
+    check('{tool, "ap-export", "--settings", at, "--seed", seed, "--out", made, NULL}' in host and "stbi_zlib_compress(raw, (int)n, &zn, 8)" in host
+          and "mbedtls_base64_encode(" in host and '"  bundle: \\"%s\\"\\n"' in host and "#define STB_IMAGE_WRITE_STATIC" in host,
+          "ap_files.c: custom settings' world not made into the file as its bundle")
+    check("class TriforceBundle(FreeText):" in patch and "+    bundle: TriforceBundle" in patch and "zlib.decompress(base64.b64decode(packed))" in patch,
+          "02 patch: the apworld does not take a world bundle")
+    sh = (ROOT / "scripts" / "linux" / "appimage.sh").read_text(encoding="utf-8")
+    check(all('cp -a third_party/%s "$T/third_party/"' % d in sh for d in ("mbedtls", "cjson", "archipelago", "stb_image")),
+          "appimage.sh: a library the Archipelago parts compile, or the logo, not in the image")
     if fails:
         sys.exit(1)
     print("multiworld: the apworld packed, the player file made from the Randomizer page's settings")

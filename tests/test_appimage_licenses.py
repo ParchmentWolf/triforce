@@ -29,6 +29,10 @@ WANT = {
     "licenses/openxr/LICENSE": "third_party/openxr/LICENSE",   # ((Triforce VR) the OpenXR headers vk_xr.cpp is compiled against
     "licenses/openxr/PROVENANCE.md": "third_party/openxr/PROVENANCE.md",
     "licenses/monocypher/LICENCE.md": "third_party/monocypher/LICENCE.md",   # ((Triforce) NetPlay's encryption, host/netplay.c
+    "licenses/mbedtls/LICENSE": "third_party/mbedtls/LICENSE",   # ((Triforce) the Archipelago connector's TLS, host/ap_client.c
+    "licenses/cjson/LICENSE": "third_party/cjson/LICENSE",   # ((Triforce) its JSON
+    "licenses/archipelago/LICENSE": "third_party/archipelago/LICENSE",   # ((Triforce) Archipelago's logo, the Game Mode screen's
+    "licenses/archipelago/PROVENANCE.md": "third_party/archipelago/PROVENANCE.md",
 }
 
 

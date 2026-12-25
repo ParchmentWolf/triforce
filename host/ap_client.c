@@ -590,7 +590,7 @@ static char *connect_cmd(const cJSON *room, const char *slot, const char *pass, 
     cJSON *list = cJSON_CreateArray(), *cmd = cJSON_CreateObject();
     cJSON_AddStringToObject(cmd, "cmd", "Connect");
     cJSON_AddStringToObject(cmd, "password", pass);
-    cJSON_AddStringToObject(cmd, "game", "Triforce");
+    cJSON_AddStringToObject(cmd, "game", "Ocarina of Time NX2");   /* (our apworld's game: Triforce's own, beside the official OOTRR world) */
     cJSON_AddStringToObject(cmd, "name", slot);
     cJSON_AddStringToObject(cmd, "uuid", uuid);
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(room, "version");
