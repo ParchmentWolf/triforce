@@ -25,8 +25,9 @@ enum { SAVE_FILES = 3, SAVE_FILE_NAME = 24, SAVE_FILES_CHOSEN_S = 180 /* (a rest
    are folders in a folder of its own beside them (beside "user": the game folder on Windows, the saves' folder on Linux),
    one folder a file, named "user-" and what tells it apart (a randomizer seed's: its seed, settings and version, hashed).
    The file select shows a tab for each mode, the files of the one chosen (SAVE_ENTRIES in all, the three first) */
-enum { SAVE_MODE_VANILLA, SAVE_MODE_RANDO, SAVE_MODES, SAVE_FOLDER_NAME = 40, SAVE_ENTRIES = 32 };
-static const char *const save_mode_dirs[SAVE_MODES] = {"", "randomizer"};   /* (a mode's folder; Vanilla's files are none's) */
+enum { SAVE_MODE_VANILLA, SAVE_MODE_RANDO, SAVE_MODE_AP, SAVE_MODES, SAVE_FOLDER_NAME = 40, SAVE_ENTRIES = 32 };
+/* (a mode's folder; Vanilla's files are none's. ((Triforce) Archipelago's: a multiworld room's slot each, host/ap_seed.c) */
+static const char *const save_mode_dirs[SAVE_MODES] = {"", "randomizer", "archipelago"};   /* (a mode's folder; Vanilla's files are none's) */
 
 typedef struct SaveFiles {
     int current;                                   /* 0 to SAVE_FILES - 1: Vanilla's */

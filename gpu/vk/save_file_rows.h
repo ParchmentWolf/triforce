@@ -19,7 +19,7 @@
 
 namespace save_file_rows {
 constexpr int kSlots = 32;    // (host/save_files.h SAVE_ENTRIES: every mode's files; List::slots has an entry for each)
-constexpr int kModes = 2, kModeShift = 4;   // ((Triforce) game modes: host/save_files.h SAVE_MODES, vk_api.h HOS_FILE_MODE_SHIFT)
+constexpr int kModes = 3, kModeShift = 4;   // ((Triforce) game modes: host/save_files.h SAVE_MODES, vk_api.h HOS_FILE_MODE_SHIFT)
 constexpr int kName = 25, kWhen = 24;
 constexpr int kPath = 600;    // (the file its picture is in: a path of the game folder's)
 constexpr int kPlace = 49;    // (where it was played last: host/save_files.h SAVE_CARD_PLACE and its end)
@@ -107,6 +107,11 @@ struct List {
         bits[slot] = (unsigned char)(file_bits & (kSaved | kCurrent));
         const int mode = file_bits >> kModeShift & 15;
         modes[slot] = mode < kModes ? mode : 0;
+    }
+    /// ((Triforce) Save Select's Delete done: the list emptied, the host names the files again (HOS_OPT_FILES_TEXT on)
+    void reset() {
+        in_n = 0, added = 0;
+        count.store(0, std::memory_order_release);
     }
     /// HOS_OPT_FILES_COUNT: the list is whole: how many, and kChosen
     void done(int value) {

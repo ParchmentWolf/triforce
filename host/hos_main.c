@@ -1034,6 +1034,8 @@ static void oot_inventory_refresh(Ctx *c, int64_t now) {
             oot_first_night_fix(c, map), oot_adult_map_fix(c, map);   /* ((Triforce, 11-30) and the adult's maps, #1576602300313506086) */
         void hos_oot_skips_tick(Ctx *c);   /* ((Triforce) FasterQuest's Skips: host/oot_skips.c */
         if (loaded) hos_oot_skips_tick(c);
+        void hos_ap_game_tick(Ctx *c);   /* ((Triforce) an Archipelago slot's checks and items: host/ap_game.c */
+        if (loaded) hos_ap_game_tick(c);
         /* ((Triforce) the map and Link's age, logged when either changes: the window after a crash says "while you were
            playing" from these lines (host/hos_crash_dialog.h), and a log's reader sees where a problem happened */
         static char logged[100];

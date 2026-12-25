@@ -56,6 +56,8 @@ NX2_RT = os.path.join(kit.HERE, "rt")
 HOST = os.path.join(kit.HERE, "..", "host")
 OPUS = os.path.join(kit.HERE, "..", "third_party", "opus")
 MONOCYPHER = os.path.join(kit.HERE, "..", "third_party", "monocypher")   # ((Triforce) NetPlay's encryption, host/netplay_crypto.h)
+MBEDTLS = os.path.join(kit.HERE, "..", "third_party", "mbedtls")   # ((Triforce) Mbed TLS 3.6.2, Apache-2.0: the Archipelago connector's wss://
+CJSON = os.path.join(kit.HERE, "..", "third_party", "cjson")   # ((Triforce) cJSON 1.7.18, MIT: the Archipelago connector's messages
 # (Triforce) zstd's decoder as the runtime compiles it (third_party/zstd/lib; host/host_zstd.h): every file the decoder needs,
 # and none of the rest. tests/test_host_zstd.py compiles the same list
 HOST_ZSTD_SOURCES = ("common/debug.c", "common/entropy_common.c", "common/error_private.c", "common/fse_decompress.c",
@@ -452,7 +454,7 @@ def HOT_ORDER():
 HOST_LIBS = ["-lpthread", "-ldl", "-lm"] if LINUX else \
     ["-lwinhttp", "-luser32", "-lwinmm", "-ladvapi32", "-lole32", "-lshell32", "-lgdi32", "-ldbghelp",
      "-lsetupapi",   # ((Triforce) host/hos_sdl.c hos_sdl_pad_audio_endpoint, a DualSense's own sound card)
-     "-lws2_32", "-lbcrypt"]   # ((Triforce) host/netplay.c's socket, and its keys' random numbers)
+     "-lws2_32", "-lbcrypt", "-lcrypt32"]   # ((Triforce) host/netplay.c's socket, and its keys' random numbers; host/ap_client.c's root certificates)
 GPU = os.path.join(kit.HERE, "..", "gpu")
 # FFmpeg (libavcodec's VP8/VP9 decoders, swscale) for nn::codec's video decoders (host/nn_video.c): the static build
 # in the Eglantine clone's package cache
@@ -2136,11 +2138,12 @@ def main():
     host_deps += open(os.path.join(GPU, "vk", "vk_api.h"), "rb").read()   # (rx_backend.c's MKWVK_API_VERSION, vr_game.c's MkwVkXr)
     host_deps += open(os.path.join(GPU, "vk", "dlss_math.h"), "rb").read()   # (host/rx_backend.c's DLSS jitter)
     host_blob, host_extras = host_deps, ffmpeg_version_key()
-    host_roots = (HOST, gen, rt64, GPU, os.path.join(OPUS, "include"), os.path.join(kit.HERE, "..", "third_party", "zstd", "lib"), MONOCYPHER)
+    host_roots = (HOST, gen, rt64, GPU, os.path.join(OPUS, "include"), os.path.join(kit.HERE, "..", "third_party", "zstd", "lib"), MONOCYPHER,
+                  os.path.join(MBEDTLS, "include"), CJSON)
     host_objs = [os.path.join(obj_dir, "host_" + os.path.basename(s)[:-2] + ".o") for s in host_srcs]
     DEPFILE_JOBS.update((o, (host_blob, host_roots, host_extras)) for o in host_objs)
     jobs += [(cc, s, o,
-              host_fl + ["-MD", "-I" + os.path.join(OPUS, "include"), "-I" + MONOCYPHER] +
+              host_fl + ["-MD", "-I" + os.path.join(OPUS, "include"), "-I" + MONOCYPHER, "-I" + os.path.join(MBEDTLS, "include"), "-I" + CJSON] +
               (["-I" + os.path.join(FFMPEG, "include")] if FFMPEG else []) +
               (FFMPEG_LX[0] if LINUX and FFMPEG_LX else []) +
               ([stamp_def] if os.path.basename(s) == "hos_main.c" else []) +
@@ -2162,6 +2165,18 @@ def main():
         mflags = target() + CPU + ["-O2", "-g0", "-Wno-everything", "-fvisibility=hidden"]
         jobs.append((cc, os.path.join(MONOCYPHER, "monocypher.c"), os.path.join(obj_dir, "monocypher.o"), mflags,
                      open(os.path.join(MONOCYPHER, "monocypher.h"), "rb").read() + b"monocypher-4.0.2"))
+    # ((Triforce) Mbed TLS 3.6.2 (third_party/mbedtls, Apache-2.0 or GPL-2.0-or-later: its library/ and include/ as released) and
+    # cJSON 1.7.18 (third_party/cjson, MIT): the Archipelago connector's secure websocket and its JSON (host/ap_client.c). Their
+    # names hidden, as Monocypher's
+    if host_srcs:
+        tflags = target() + CPU + ["-O2", "-g0", "-Wno-everything", "-fvisibility=hidden", "-I" + os.path.join(MBEDTLS, "include"),
+                                   "-I" + os.path.join(MBEDTLS, "library")]
+        tdeps = b"mbedtls-3.6.2" + open(os.path.join(MBEDTLS, "include", "mbedtls", "mbedtls_config.h"), "rb").read()
+        for f in sorted(os.listdir(os.path.join(MBEDTLS, "library"))):
+            if f.endswith(".c"):
+                jobs.append((cc, os.path.join(MBEDTLS, "library", f), os.path.join(obj_dir, "mbedtls_" + f[:-2] + ".o"), tflags, tdeps))
+        jobs.append((cc, os.path.join(CJSON, "cJSON.c"), os.path.join(obj_dir, "cjson.o"),
+                     target() + CPU + ["-O2", "-g0", "-Wno-everything", "-fvisibility=hidden"], b"cjson-1.7.18"))
     # (Triforce) zstd's decoder for the runtime too (third_party/zstd: the same files the Vulkan back end compiles into its
     # DLL for the game's fonts, further down, where their names stay inside it). host/hos_zstd.c decodes the game's files
     # with it when HOS_HOST_ZSTD is set (host/host_zstd.h). Its names are hidden (zstd.h marks its functions visible by

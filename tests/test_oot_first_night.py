@@ -43,7 +43,7 @@ static int cleared, live_only;
 
 static void hos_log(const char *fmt, ...) { (void)fmt; }
 static void rx_option_set(int id, int value) { (void)id; (void)value; }
-void hos_oot_skips_tick(Ctx *c) { (void)c; }   /* (FasterQuest's Skips: host/oot_skips.c) */
+void hos_oot_skips_tick(Ctx *c) { (void)c; } void hos_ap_game_tick(Ctx *c) { (void)c; }   /* (FasterQuest's Skips: host/oot_skips.c) */
 static int oot_item_get(Ctx *c, const char *name) { (void)c; (void)name; return 0; }
 static int oot_pouch_count(Ctx *c, const char *name) { (void)c; (void)name; return 0; }   /* (a save is loaded) */
 static int oot_gamedata_bool(Ctx *c, uint32_t hash, int *value) {

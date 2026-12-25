@@ -261,7 +261,8 @@ constexpr char kNpDiffRow[] = "Difficulty";   // ((Triforce) NetPlay's pages
 constexpr char kNpReviveRow[] = "Revival Settings";
 // ((Triforce) NetPlay's Connectors: the Archipelago page's row and its rows (its fields kept in connectors_options.ini, ap_field)
 constexpr char kApRow[] = "Archipelago";
-constexpr char kApIp[] = "IP", kApPort[] = "Port", kApPlayer[] = "Player", kApConnect[] = "Connect";
+constexpr char kApIp[] = "Host", kApPort[] = "Port", kApPlayer[] = "Player", kApConnect[] = "Connect", kApFile[] = "Setting File", kApConsole[] = "Console",
+               kApPassword[] = "Password", kApDefaults[] = "Default Settings";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
 // ((Triforce) and the YTL connector's (its fields in connectors_options.ini too: ytl_ip, ytl_port; its Connect: ytl_connect)
 constexpr char kYtlRow[] = "YTL";
 constexpr char kYtlIp[] = "IP", kYtlPort[] = "Port", kYtlConnect[] = "Connect";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
@@ -2569,7 +2570,7 @@ constexpr char kFilesRow[] = "Save files";  // (the row's name in the table belo
 int files_choice = 0;                       // (the card chosen: its place in the host's list, -1 none (a mode with no files))
 int files_tab = 0;                          // ((Triforce) the game mode whose files are shown (save_file_rows.h kModes): L and R
 int files_top = 0;                          // ((Triforce) the first of its files shown (three at once), the chosen one kept in sight
-constexpr const char* kFileModes[save_file_rows::kModes] = {"Vanilla", "Rando"};
+constexpr const char* kFileModes[save_file_rows::kModes] = {"Vanilla", "Rando", "Archipelago"};
 // ((Triforce) the title's Game Mode tab (its button the one + is bound to): a card for each game mode, as the file select's, its
 // picture, its name where a save's place is and what it is under it. Vanilla opens Save Select on its files; Randomizer asks
 // whether to make a seed from the Randomizer settings (a file of its own, the game started again in it)
@@ -2577,16 +2578,27 @@ constexpr int kGameModePage = 13;           // (page: see kModsPage)
 struct GameMode { const char* name; const char* about; };
 constexpr GameMode kGameModes[save_file_rows::kModes] = {
     {"Vanilla", "The game as it is: your three save files, as they always were."},
-    {"Randomizer", "The items and checks shuffled by your Randomizer settings\n(Options > Gameplay > Game Modes).\nEach seed is a save file of its own."}};
+    {"Randomizer", "The items and checks shuffled by your Randomizer settings\n(Options > Gameplay > Game Modes).\nEach seed is a save file of its own."},
+    {"Archipelago", "A Randomizer slot in an Archipelago multiworld: connect to the room\n(Options > NetPlay > Connectors > Archipelago) and its file is made.\nEach room is a save file of its own."}};
 int modes_choice = 0;                       // (the card chosen)
 bool modes_ask = false;                     // (Randomizer's question: make a seed?)
 int modes_ask_sel = 0;                      // (its choice: 0 Generate, 1 Cancel)
 const char* modes_note = nullptr;           // (a word under the cards: what became of the last choice)
 bool modes_making = false;                  // (a seed asked of the host, until it answers: host/rando_seed.c)
+bool modes_from_net = false;                // ((Triforce) that seed the NetPlay lobby's (the Status row's Get it): its answer said there too
 std::atomic<int> rando_ask{0}, rando_said{0};   // (HOS_OPT_RANDO_ASK for the host; HOS_OPT_RANDO_SAID, its word)
+std::atomic<int> ap_file_ask{0}, ap_file_said{0};
+std::atomic<int> ap_connect_ask{0}, ap_state{0};   // ((Triforce) HOS_OPT_AP_CONNECT_ASK for host/ap_client.c; HOS_OPT_AP_STATE, its word   // ((Triforce) HOS_OPT_AP_FILE_ASK for host/ap_files.c; HOS_OPT_AP_FILE_SAID, its word
 bool files_at_title = false;                // (the page was opened by the title, not by its row: Back and Play give the game its list)
 int files_wait = -1;                        // (the file asked of the host, until it answers)
 bool files_failed = false;                  // (the host could not keep the last choice)
+// ((Triforce) Save Select's Delete (X): its question (Yes / No, No first), the file it is for, what became of the last; the ask
+// for the host (HOS_OPT_FILES_DELETE: host/save_files.c) and its word (HOS_OPT_FILES_DELETED)
+bool files_del_ask = false;
+int files_del_sel = 1, files_del_file = -1;
+std::string files_del_name;
+const char* files_del_note = nullptr;
+std::atomic<int> files_delete{0}, files_deleted{0};
 bool is_files_row(const Row& r) { return r.tab == TAB_SYSTEM && !r.value && !strcmp(r.name, kFilesRow); }
 /// The System tab's Achievements row: confirm opens their page
 bool is_ach_row(const Row& r) { return r.tab == TAB_GAMEPLAY && !r.value && !strcmp(r.name, kAchRow); }
@@ -3763,11 +3775,21 @@ Row rows[] = {
     MENU_HEADING(TAB_NETPLAY, "Connectors"),
     {TAB_NETPLAY, kApRow, nullptr, 0, 0, 0, nullptr, "Plays a Randomizer seed in an Archipelago multiworld: its server and your slot."},
     {TAB_NETPLAY, kYtlRow, nullptr, 0, 0, 0, nullptr, "Connects the game to a YTL server: its address and port."},
-    MENU_HEADING(TAB_NP_AP, "Archipelago"),
-    {TAB_NP_AP, kApIp, nullptr, 0, 0, 0, nullptr, "The Archipelago server's address (archipelago.gg, or the host's own)."},
-    {TAB_NP_AP, kApPort, nullptr, 0, 0, 0, nullptr, "The room's port, as its host gives it (38281 unless they chose another)."},
+    MENU_HEADING(TAB_NP_AP, "Multiworld Settings"),   // ((Triforce) the player's own: their slot and their settings file)
     {TAB_NP_AP, kApPlayer, nullptr, 0, 0, 0, nullptr, "Your slot's name in the multiworld: the player name in your Archipelago YAML."},
-    {TAB_NP_AP, kApConnect, nullptr, 0, 0, 0, nullptr, "Connects to the Archipelago room. Under Development."},
+    {TAB_NP_AP, kApFile, nullptr, 0, 0, 0, nullptr,
+     "Creates a Player/Setting file from your current randomizer settings in Gameplay>Game Modes>Randomizer at "
+     "'./multiworld/<player>.yaml'. Pass the yaml and .apworld to the host to generate custom multiworlds using Triforce."},
+    MENU_HEADING(TAB_NP_AP, "Archipelago"),   // (the room: its server, and the connection)
+    {TAB_NP_AP, kApIp, nullptr, 0, 0, 0, nullptr,
+     "The Archipelago server's address: archipelago.gg when left empty, or the host's own (localhost for a room on this computer)."},
+    {TAB_NP_AP, kApPort, nullptr, 0, 0, 0, nullptr, "The room's port, as its host gives it (38281 when left empty)."},
+    {TAB_NP_AP, kApPassword, nullptr, 0, 0, 0, nullptr, "The room's password, when its host set one."},
+    {TAB_NP_AP, kApDefaults, nullptr, 0, 0, 0, nullptr, "Sets Host, Port and Password back to their defaults: archipelago.gg, 38281, none."},
+    {TAB_NP_AP, kApConnect, nullptr, 0, 0, 0, nullptr,
+     "Connects to the Archipelago room as your Player's slot (wss:// first, then ws://; put either before the Host to keep to it)."},
+    MENU_HEADING(TAB_NP_AP, "Server"),   // ((Triforce) the room as it goes: its log, and a line for it
+    {TAB_NP_AP, kApConsole, nullptr, 0, 0, 0, nullptr, ""},   // ((Triforce) Console: the room's log as its help; typed into: a line said to the room
     MENU_HEADING(TAB_NP_YTL, "YTL"),
     {TAB_NP_YTL, kYtlIp, nullptr, 0, 0, 0, nullptr, "The YTL server's address."},
     {TAB_NP_YTL, kYtlPort, nullptr, 0, 0, 0, nullptr, "The YTL server's port."},
@@ -4480,8 +4502,12 @@ int apply_slot[kRows];               // (a row's slot in apply_state, -1 none)
 const char* apply_names[mr::kMax];
 /// A row taken at Apply
 bool applies(const Row& r) { return r.value == &opts.dlss || r.value == &opts.resolution || r.value == &opts.upscale_pre; }
-enum { kQuestionRestart = 0, kQuestionApply = 1 };
-int ask_kind = kQuestionRestart;     // (page 5's question: the restart question, or Apply's)
+enum { kQuestionRestart = 0, kQuestionApply = 1, kQuestionSeed = 2, kQuestionAp = 3 };
+int ask_kind = kQuestionRestart;     // (page 5's question: the restart question, or Apply's; (Triforce) or a randomizer lobby's seed's)
+std::string seed_ask_name;           // ((Triforce) the lobby's seed the question names, and the last one asked (asked once a seed)
+char seed_ask_ids[5][48] = {};
+bool seed_ask_had = false;
+bool ap_ask_new = false;             // ((Triforce) the Archipelago room's file was just made (else made before): the question's words           // ((Triforce) a Randomizer file of it made before: the question offers to change to it, nothing made       // ((Triforce) its five icons (OOTRR's seed hash, the game's icon ids), drawn under the question; "" none
 constexpr int kApplyGuide = 40;      // (the options' Apply guide, a kButton of the mouse's: none of page 0's other parts is one)
 void apply_values(int* now) {
     for (int i = 0; i < kRows; i++)
@@ -6576,8 +6602,9 @@ void draw_tabs(ui::Ctx& c, int sel, bool game, bool hit) {
 /// ((Triforce) the NetPlay tab: a row's field (HOS_NETPLAY_*), -1 none; the field's text and the connection's state from the host
 /// ((Triforce) the Archipelago connector's fields: the menu's own, kept in connectors_options.ini beside triforce_options.ini
 /// (no host side yet: the connector is under development)
-enum { AP_FIELD_IP = 1000, AP_FIELD_PORT, AP_FIELD_PLAYER };
-std::string ap_values[3];
+enum { AP_FIELD_IP = 1000, AP_FIELD_PORT, AP_FIELD_PLAYER, AP_FIELD_PASSWORD, AP_FIELD_SAY };   // ((Triforce) SAY: Status's line, sent, not kept
+constexpr int kApFields = 4;   // (the kept ones: IP to PASSWORD)
+std::string ap_values[kApFields];
 /// ((Triforce) the YTL connector's fields, kept beside Archipelago's (ytl_ip, ytl_port), its Connect ytl_connect below: the
 /// connector itself is the YTL service's own, to come in its own changes
 enum { YTL_FIELD_IP = 1100, YTL_FIELD_PORT };
@@ -6587,7 +6614,7 @@ std::string connectors_path() {
     const std::string p = ini_path();
     return p.substr(0, p.find_last_of("\\/") + 1) + "connectors_options.ini";
 }
-const char* const kApKeys[3] = {"ap_ip", "ap_port", "ap_player"};
+const char* const kApKeys[kApFields] = {"ap_ip", "ap_port", "ap_player", "ap_password"};
 void connectors_load() {
     FILE* f = fopen(connectors_path().c_str(), "r");
     if (!f) return;
@@ -6598,7 +6625,7 @@ void connectors_load() {
         *eq = 0;
         std::string v = eq + 1;
         while (!v.empty() && (v.back() == '\n' || v.back() == '\r')) v.pop_back();
-        for (int k = 0; k < 3; k++)
+        for (int k = 0; k < kApFields; k++)
             if (!strcmp(line, kApKeys[k])) ap_values[k] = v;
         for (int k = 0; k < 2; k++)
             if (!strcmp(line, kYtlKeys[k])) ytl_values[k] = v;
@@ -6607,7 +6634,7 @@ void connectors_load() {
 }
 void connectors_save() {
     std::string out = "# The connectors to other multiplayer services (Options > NetPlay > Connectors).\n";
-    for (int k = 0; k < 3; k++) out += std::string(kApKeys[k]) + "=" + ap_values[k] + "\n";
+    for (int k = 0; k < kApFields; k++) out += std::string(kApKeys[k]) + "=" + ap_values[k] + "\n";
     for (int k = 0; k < 2; k++) out += std::string(kYtlKeys[k]) + "=" + ytl_values[k] + "\n";
     if (!file_writers::write_whole(connectors_path(), out) && !file_writers::stopping())
         if (FILE* f = fopen(connectors_path().c_str(), "wb")) fwrite(out.data(), 1, out.size(), f), fclose(f);
@@ -6617,6 +6644,8 @@ void connectors_save() {
 void ytl_connect() {}
 int net_field(const Row& r) {
     if (r.name == kYtlIp || r.name == kYtlPort) return r.name == kYtlIp ? YTL_FIELD_IP : YTL_FIELD_PORT;
+    if (r.name == kApConsole) return AP_FIELD_SAY;
+    if (r.name == kApPassword) return AP_FIELD_PASSWORD;
     if (r.name == kApIp || r.name == kApPort || r.name == kApPlayer) return r.name == kApIp ? AP_FIELD_IP : r.name == kApPort ? AP_FIELD_PORT : AP_FIELD_PLAYER;
     return r.name == kNetAddress ? HOS_NETPLAY_ADDRESS : r.name == kNetPort ? HOS_NETPLAY_PORT : r.name == kNetLobby ? HOS_NETPLAY_LOBBY
          : r.name == kNetPassword ? HOS_NETPLAY_PASSWORD : r.name == kNetName ? HOS_NETPLAY_NAME : r.name == kNetJoinCode ? HOS_NETPLAY_JOIN : -1;
@@ -6624,6 +6653,7 @@ int net_field(const Row& r) {
 bool net_usable() { return host && host->netplay; }
 std::string net_get(int field) {
     if (field >= YTL_FIELD_IP) return ytl_values[field - YTL_FIELD_IP];   // ((Triforce) the YTL connector's: the menu's own
+    if (field == AP_FIELD_SAY) return std::string();   // ((Triforce) the Console's line: each one new
     if (field >= AP_FIELD_IP) return ap_values[field - AP_FIELD_IP];   // ((Triforce) the Archipelago connector's: the menu's own
     char t[160] = "";
     if (net_usable()) host->netplay(HOS_NETPLAY_GET, field, t, (int)sizeof t);
@@ -6743,15 +6773,20 @@ bool net_field_locked(int nf) {
            (nf == HOS_NETPLAY_ADDRESS || nf == HOS_NETPLAY_PORT || nf == HOS_NETPLAY_LOBBY || nf == HOS_NETPLAY_PASSWORD || nf == HOS_NETPLAY_JOIN);
 }
 size_t net_cap(int field) {
+    if (field == AP_FIELD_SAY) return 250;   // ((Triforce) the Console's line: a hint's item name, a chat line
     return field == HOS_NETPLAY_ADDRESS || field == AP_FIELD_IP || field == YTL_FIELD_IP ? 127
          : field == HOS_NETPLAY_PORT || field == AP_FIELD_PORT || field == YTL_FIELD_PORT ? 5
-         : field == HOS_NETPLAY_PASSWORD || field == AP_FIELD_PLAYER ? 63 : 31;
+         : field == HOS_NETPLAY_PASSWORD || field == AP_FIELD_PLAYER || field == AP_FIELD_PASSWORD ? 63 : 31;
 }
 /// ((Triforce) a field's text kept: the host's NetPlay fields, the Archipelago connector's in connectors_options.ini
 void net_set(int field, const std::string& text) {
     if (field >= YTL_FIELD_IP) {
         ytl_values[field - YTL_FIELD_IP] = text;
         connectors_save();
+        return;
+    }
+    if (field == AP_FIELD_SAY) {   // ((Triforce) the Console: the line said to the room (host/ap_client.c), and what it said
+        if (!text.empty()) host->netplay(HOS_NETPLAY_AP_SAY, 0, const_cast<char*>(text.c_str()), (int)text.size() + 1);
         return;
     }
     if (field >= AP_FIELD_IP) {
@@ -6799,14 +6834,33 @@ float row_value_cell(ui::Ctx& c, const Row& r, ImVec2 va, ImVec2 vb, bool select
         if (pending == &r) choice_cell(c, va, vb, "Press again", selected, false, false);
         else if (const int nf = net_field(r); nf >= 0) {   // ((Triforce) a NetPlay field: its text, a caret while typed into)
             std::string v = net_edit == nf ? net_text : net_get(nf);
-            if (nf == HOS_NETPLAY_PASSWORD) v.assign(v.size(), '*');
+            if (nf == HOS_NETPLAY_PASSWORD || nf == AP_FIELD_PASSWORD) v.assign(v.size(), '*');
             if (net_edit == nf) v += "_";
-            else if (v.empty()) v = nf == HOS_NETPLAY_PASSWORD ? "None" : "Not set";
+            else if (v.empty())   // ((Triforce) the Archipelago fields' defaults shown, as host/ap_client.c takes them
+                v = nf == HOS_NETPLAY_PASSWORD || nf == AP_FIELD_PASSWORD ? "None" : nf == AP_FIELD_SAY ? "Type a line" : nf == AP_FIELD_IP ? "archipelago.gg"
+                  : nf == AP_FIELD_PORT ? "38281" : "Not set";
             choice_cell(c, va, vb, v, selected, false, false, (nf < AP_FIELD_IP && !net_usable()) || net_field_locked(nf));
         } else if (r.name == kYtlConnect) {   // ((Triforce) the YTL connector: not yet (ytl_connect)
             action_cell(c, va, vb, "Under Development", selected, true);
-        } else if (r.name == kApConnect) {   // ((Triforce) the Archipelago connector: not yet
-            action_cell(c, va, vb, "Under Development", selected, true);
+        } else if (r.name == kApFile) {   // ((Triforce) the player file: what became of the last, or Make
+            const int said = ap_file_said.load(std::memory_order_acquire);
+            action_cell(c, va, vb, said == HOS_AP_FILE_MAKING ? "Exporting..." : said == HOS_AP_FILE_DONE ? "Exported"
+                                   : said == HOS_AP_FILE_NO_NAME ? "Set Player first" : said == HOS_AP_FILE_NO_TOOL ? "No OOTRR in this build"
+                                   : said == HOS_AP_FILE_FAILED ? "Failed: Try again" : "Export", selected, said == HOS_AP_FILE_MAKING);
+        } else if (r.name == kApConnect) {   // ((Triforce) the Archipelago connector: its state, and what a press does
+            static const char* const kSay[] = {"Connect", "Connecting...", "Connected: Disconnect", "Not a Triforce slot: Disconnect",
+                                              "Set Player first", "Unreachable: Retry", "Untrusted server: Retry", "No such slot: Retry",
+                                              "Not a Triforce slot: Retry", "Password needed", "Version refused: Retry", "Refused: Retry",
+                                              "Lost: Reconnect"};
+            const int st = ap_state.load(std::memory_order_acquire);
+            // ((Triforce) connected: the room's save as it goes (host/ap_seed.c), then the connection's state as before
+            const int af = st == HOS_AP_CONNECTED && host && host->netplay ? host->netplay(HOS_NETPLAY_AP_FILE, 0, nullptr, 0) : HOS_AP_SLOT_NONE;
+            const char* say = af == HOS_AP_SLOT_MAKING ? "Generating save..." : af == HOS_AP_SLOT_READY ? "Restart to play"
+                            : af == HOS_AP_SLOT_FAILED || af == HOS_AP_SLOT_NO_TOOL ? "Save not made: see Console"
+                            : kSay[st >= 0 && st <= HOS_AP_LOST ? st : 0];
+            action_cell(c, va, vb, say, selected, false);
+        } else if (r.name == kApDefaults) {   // ((Triforce) the Archipelago room's fields back to their defaults
+            action_cell(c, va, vb, "Restore", selected, false);
         } else if (r.name == kNetRestore) {
             action_cell(c, va, vb, "Restore", selected, !net_usable() || net_field_locked(HOS_NETPLAY_ADDRESS));
         } else if (r.name == kNetConnect) {
@@ -6938,7 +6992,13 @@ void draw_options(ui::Ctx& c) {
     const char* hint = selr.value && selr.hint ? selr.hint(*selr.value, -1) : nullptr;
     if (selr.name == kTestMic) hint = mic_test_line();   // ((Triforce) 11-24: what the test shows now)
     // ((Triforce) the Status row: the connection's lines as its help; under them the lobby's seed's while it is on its way or offered)
-    const std::string net_lines = selr.name == kNetStatus ? net_status() : std::string();
+    std::string net_lines = selr.name == kNetStatus ? net_status() : std::string();
+    if (selr.name == kApConsole && host && host->netplay) {   // ((Triforce) the Archipelago Console: the room's last lines, the newest last
+        static char log_text[4096];
+        if (host->netplay(HOS_NETPLAY_AP_LOG, 0, log_text, (int)sizeof log_text) > 0) net_lines = log_text;
+        else net_lines = "The room's messages show here once you connect: what is found, what you receive, hints and chat. Press to type "
+                         "a line for the room (a chat line, or a command such as !hint Hookshot).";
+    }
     std::string net_line;
     if (selr.name == kNetStatus) {
         const int sst = net_seed(&net_line);
@@ -9221,7 +9281,7 @@ void files_pictures_load() {
     }
 }/// The file select opened: the choice on the file this run plays
 void files_open(bool at_title) {
-    page = kFilesPage, files_at_title = at_title, files_wait = -1, files_failed = false;
+    page = kFilesPage, files_at_title = at_title, files_wait = -1, files_failed = false, files_del_ask = false, files_del_note = nullptr;
     files_choice = std::max(0, save_files.current());
     files_tab = save_files.mode_of(files_choice), files_top = 0;
     files_pictures_load();
@@ -9305,6 +9365,37 @@ void files_heart(ui::Ctx& c, float mx, float hy, float slot_w) {
 }
 ImTextureData* wheel_icon(const RadialMenuTex& ic);   // ((Triforce) below: the game's item icons, a seed's hash on its card
 int wheel_icon_state(const RadialMenuTex& ic, float box[4]);
+/// ((Triforce) Save Select's Delete question (X), over the page as the Game Mode page's is: the page dimmed, the warning, Yes and
+/// No (No first). Its own buttons: the page's cards are its only choices
+void draw_files_delete(ui::Ctx& c, int64_t now, bool settle) {
+    static focus_anim::Focus files_del_focus[2];   // (its two buttons' cursor, as the Game Mode question's)
+    // ((Triforce) Delete's question, as the Game Mode page's: the page dimmed, the warning, Yes and No (No first)
+    dim_window(c.d, menu_map, menu_grid(menu_window_w, menu_window_h), menu_window_w, menu_window_h, ui::rgba(8, 5, 2, 220));
+    const std::string warn = i18n::tr("Warning: You are about to delete the save file ") + files_del_name +
+                             i18n::tr(". Once this is done, the file cannot be recovered. Do you wish to continue?");
+    {
+        const float px = ui::lu(c, 54 * ui::kType), wrap = ui::lu(c, 1440);
+        float y = ui::at(c, 0, 330).y;
+        for (const char *t = warn.c_str(), *end = t + warn.size(); t < end;) {   // (each line in the middle)
+            const char* cut = c.f.body->CalcWordWrapPosition(px, t, end, wrap);
+            if (cut == t) cut = t + 1;
+            ui::text_mid_centre(c, c.f.body, px, c.w * 0.5f, y, ui::kInk, std::string(t, cut).c_str());
+            y += px * 1.3f;
+            t = cut;
+            while (t < end && *t == ' ') t++;
+        }
+    }
+    const float bw = ui::lu(c, 336), bh = ui::lu(c, 72);
+    static const char* const labels[2] = {"Yes", "No"};
+    hits.clear(0, 0, c.w, c.h);
+    for (int i = 0; i < 2; i++) {
+        const float my = ui::at(c, 0, -10.0f - 188.0f * i).y;
+        const ImVec2 a(c.w * 0.5f - bw, my - bh), b(c.w * 0.5f + bw, my + bh);
+        files_del_focus[i].step(now, i == files_del_sel, settle);
+        ui::button(c, a, b, labels[i], files_del_focus[i].shown);
+        hits.add(a.x, a.y, b.x, b.y, menu_hit::kButton, 20 + i);
+    }
+}
 void draw_files(ui::Ctx& c) {
     const int cur = save_files.current(), n = save_files.count_in(files_tab);   // ((Triforce) the chosen game mode's files
     if (save_files.mode_of(files_choice) != files_tab || files_choice < 0 || files_choice >= save_files.shown()) files_choice = save_files.nth(files_tab, 0);
@@ -9328,7 +9419,7 @@ void draw_files(ui::Ctx& c) {
         header_layer(c, false);
     }
     const char* act = here ? "Play" : "Switch file";
-    const ui::Prompt prompts[] = {{ui::kTabs, "Game mode"}, {ui::kUpDown, "Move"}, {ui::kConfirm, act}, {ui::kBack, "Back"}};
+    const ui::Prompt prompts[] = {{ui::kTabs, "Game mode"}, {ui::kUpDown, "Move"}, {ui::kConfirm, act}, {ui::kApply, "Delete"}, {ui::kBack, "Back"}};
     const float tx = ui::lu(c, 1.5f);   // (a texel of the cards' textures, in pixels)
     const ui::Art* card = ui::art("file_card");
     const ui::Art* tag = ui::art("file_tag");
@@ -9449,11 +9540,12 @@ void draw_files(ui::Ctx& c) {
         const bool saved = save_files.saved(files_choice);
         const char* line = waiting ? "Starting the game on this file..." :
                            files_failed ? "The choice could not be kept: nothing changed." :
+                           files_del_note ? files_del_note :   // ((Triforce) what the last Delete came to
                            here ? "The file the game is playing now. Its saves and autosaves are its own." :
                            saved ? "Another file, with its own saves and autosaves. The game starts again to play it: what is not saved in the "
                                    "file you are playing now is lost." :
                                    "An empty file: a new game of its own. The game starts again to play it.";
-        const ImU32 col = waiting || files_failed ? ui::kGoldHi : ui::kSoft;
+        const ImU32 col = waiting || files_failed || files_del_note ? ui::kGoldHi : ui::kSoft;
         const float px = ui::lu(c, 48), wrap = kFileCardW * tx, mid = ui::at(c, 0, 0).x;
         float y = bottom + ui::lu(c, 110);
         for (const char *t = line, *end = line + strlen(line); t < end;) {   // (each line in the middle, as the game sets a caption's)
@@ -9466,6 +9558,7 @@ void draw_files(ui::Ctx& c) {
         }
     }
     ui::prompt_bar(c, prompts, (int)(sizeof prompts / sizeof prompts[0]));
+    if (files_del_ask) draw_files_delete(c, now, settle);   // ((Triforce) Delete's question, over the page
 }
 
 /// ((Triforce) the Randomizer page's settings as OOTRR's settings file, {"<id>": value, ...} (rando_rows.h kSettings: true or false,
@@ -9513,8 +9606,24 @@ void rando_logo_load() {
     if (mods::decode_image(bytes, 512, rando_logo.rgba, &rando_logo.w, &rando_logo.h) && rando_logo.w > 0 && rando_logo.h > 0) rando_logo.state = 1;
     else logf("menu: Game Mode: OOTRR's logo could not be read (%s)", path.c_str());
 }
+FilePicture ap_logo;   // ((Triforce) Archipelago's logo (multiworld/archipelago.png, MIT: third_party/archipelago), its card's picture
+void ap_logo_load() {
+    if (ap_logo.state) return;
+    ap_logo.state = 3;
+    const std::string dir = mods::game_folder_path();
+    const char sep = dir.find('\\') != std::string::npos ? '\\' : '/';
+    const std::string path = dir + (dir.empty() || dir.back() == sep ? "" : std::string(1, sep)) + "multiworld" + sep + "archipelago.png";
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return;
+    std::string bytes(size_t(1) << 20, '\0');
+    bytes.resize(fread(bytes.data(), 1, bytes.size(), f));
+    fclose(f);
+    if (mods::decode_image(bytes, 512, ap_logo.rgba, &ap_logo.w, &ap_logo.h) && ap_logo.w > 0 && ap_logo.h > 0) ap_logo.state = 1;
+    else logf("menu: Game Mode: Archipelago's logo could not be read (%s)", path.c_str());
+}
 void modes_open() {
     rando_logo_load();
+    ap_logo_load();
     page = kGameModePage, files_at_title = true, modes_ask = false, modes_ask_sel = 0, modes_note = nullptr;
     modes_choice = std::clamp(save_files.mode_of(save_files.current()), 0, save_file_rows::kModes - 1);
 }
@@ -9542,8 +9651,8 @@ void draw_game_modes(ui::Ctx& c) {
         const float cut = 28 * tx;
         const ImVec2 poly[6] = {ImVec2(pa.x + cut, pa.y), ImVec2(pb.x, pa.y), pb, ImVec2(pa.x + cut, pb.y), ImVec2(pa.x, pb.y - cut), ImVec2(pa.x, pa.y + cut)};
         c.d->AddConvexPolyFilled(poly, 6, i ? ui::rgba(30, 18, 40, 255) : ui::rgba(18, 26, 14, 255));
-        FilePicture& logo = rando_logo;
-        if (i == 1 && logo.state == 1) {   // (OOTRR's logo: its texture at the first drawing)
+        FilePicture& logo = i == 2 ? ap_logo : rando_logo;   // ((Triforce) Archipelago's card: its own logo
+        if (i >= 1 && logo.state == 1) {   // (OOTRR's logo, or Archipelago's: its texture at the first drawing)
             logo.texture = IM_NEW(ImTextureData)();
             logo.texture->Create(ImTextureFormat_RGBA32, logo.w, logo.h);
             memcpy(logo.texture->GetPixels(), logo.rgba.data(), logo.rgba.size());
@@ -9560,7 +9669,7 @@ void draw_game_modes(ui::Ctx& c) {
             *a0 = ImVec2(mid.x - iw * k * 0.5f, mid.y - ih * k * 0.5f), *b0 = ImVec2(mid.x + iw * k * 0.5f, mid.y + ih * k * 0.5f);
         };
         ImVec2 la, lb;
-        if (i == 1 && logo.state == 2 && logo.texture) {
+        if (i >= 1 && logo.state == 2 && logo.texture) {
             fit((float)logo.w, (float)logo.h, &la, &lb);
             c.d->AddImage(logo.texture->GetTexRef(), la, lb);
         } else if (game_logo && game_logo->w > 0 && game_logo->h > 0) {
@@ -9681,6 +9790,68 @@ void draw_net_note(ui::Ctx& c) {
     c.d->AddRect(a, b, ui::alpha(ui::kGoldHi, 0.9f), 0, 0, std::max(1.5f, 1.6f * s));
     ui::text_mid(c, c.f.strong, 15 * s, a.x + pad, a.y + pad + 4 * s, ui::kGoldHi, "NetPlay");
     ui::para(c, c.f.body, px, ImVec2(a.x + pad, a.y + pad + 26 * s), ui::kInkBright, net_note, wrap);
+}
+
+// ((Triforce) the Archipelago notices (host/ap_client.c, host->netplay HOS_NETPLAY_AP_TOAST: "Received <item> from <player>",
+// "Sent <item> to <player>"): each slides in from the screen's right edge at its middle, stays kApToastMs and slides out; up to
+// kApToasts at once, stacked about the middle, the newest at the bottom
+constexpr int64_t kApToastMs = 5500;
+constexpr int kApToasts = 4;
+struct ApToast { char text[200]; int64_t at; };
+ApToast ap_toasts[kApToasts];
+int ap_toasts_n = 0;
+bool ap_toasts_now() {
+    static int seen = -1;
+    if (!net_usable()) return false;
+    const int n = host->netplay(HOS_NETPLAY_AP_TOAST, -1, nullptr, 0);
+    if (seen < 0) seen = n;   // (the ones from before the menu first looked: not shown)
+    for (; seen < n; seen++) {
+        if (ap_toasts_n == kApToasts) std::memmove(ap_toasts, ap_toasts + 1, sizeof ap_toasts[0] * (kApToasts - 1)), ap_toasts_n--;
+        ApToast& t = ap_toasts[ap_toasts_n++];
+        host->netplay(HOS_NETPLAY_AP_TOAST, seen, t.text, (int)sizeof t.text);
+        t.at = prof_now() + (int64_t)(ap_toasts_n - 1) * 150000000;   // (several at once: each a little after the one before)
+    }
+    const int64_t now = prof_now();
+    int keep = 0;
+    for (int i = 0; i < ap_toasts_n; i++) if (now - ap_toasts[i].at < kApToastMs * 1000000) ap_toasts[keep++] = ap_toasts[i];
+    ap_toasts_n = keep;
+    return ap_toasts_n > 0;
+}
+void draw_ap_toasts(ui::Ctx& c) {
+    if (ap_logo.state == 0) ap_logo_load();
+    if (ap_logo.state == 1) {   // (Archipelago's logo, its texture at the first drawing: the Game Mode card's)
+        ap_logo.texture = IM_NEW(ImTextureData)();
+        ap_logo.texture->Create(ImTextureFormat_RGBA32, ap_logo.w, ap_logo.h);
+        memcpy(ap_logo.texture->GetPixels(), ap_logo.rgba.data(), ap_logo.rgba.size());
+        ap_logo.texture->UseColors = true;
+        ImGui::RegisterUserTexture(ap_logo.texture);
+        ap_logo.rgba.clear(), ap_logo.rgba.shrink_to_fit();
+        ap_logo.state = 2;
+    }
+    const float s = c.s, pad = 16 * s, px = 17 * s, icon = 40 * s, gap = 10 * s, margin = 28 * s;
+    const float wrap = std::min(c.w * 0.32f, 420 * s);
+    float heights[kApToasts], total = 0;
+    for (int i = 0; i < ap_toasts_n; i++)
+        heights[i] = std::max(icon, ui::para(c, c.f.body, px, ImVec2(), 0, ap_toasts[i].text, wrap, false) + 24 * s) + 2 * pad, total += heights[i] + gap;
+    float y = c.h * 0.5f - (total - gap) * 0.5f;
+    const int64_t now = prof_now();
+    for (int i = 0; i < ap_toasts_n; i++) {
+        const int64_t age = (now - ap_toasts[i].at) / 1000000;
+        const float k = age < 0 ? 0.0f : achievement_rows::notice_in(age, kApToastMs), in = 1 - (1 - k) * (1 - k);
+        const float w = wrap + icon + 3 * pad, h = heights[i];
+        if (k > 0) {
+            const float x = c.w - (w + margin) * in;   // (from past the right edge to its place)
+            const ImVec2 a(x, y), b(x + w, y + h);
+            ui::plate(c, a, b, true);
+            c.d->AddRect(a, b, ui::alpha(ui::kGoldHi, 0.9f), 0, 0, std::max(1.5f, 1.6f * s));
+            if (ap_logo.state == 2 && ap_logo.texture)
+                c.d->AddImage(ap_logo.texture->GetTexRef(), ImVec2(a.x + pad, a.y + (h - icon) * 0.5f), ImVec2(a.x + pad + icon, a.y + (h + icon) * 0.5f));
+            const float tx = a.x + 2 * pad + icon;
+            ui::text_mid(c, c.f.strong, 14 * s, tx, a.y + pad + 4 * s, ui::kGoldHi, "Archipelago");
+            ui::para(c, c.f.body, px, ImVec2(tx, a.y + pad + 22 * s), ui::kInkBright, ap_toasts[i].text, wrap);
+        }
+        y += h + gap;
+    }
 }
 
 // ((Triforce) NetPlay's death (host/oot_death.c): Link down, "(A) Respawn (B) Rebirth" at the bottom middle; reborn, the fairy
@@ -9998,13 +10169,22 @@ void draw_ask(ui::Ctx& c) {
     const float s = c.s;
     // ((Triforce, 11-26) Apply's question (ask_kind) is this one's, as the owner asked ("Same prompt as the Restart pop up"):
     // its title, what it would take, the same two buttons with Apply Now in Restart Now's place, the same guides)
-    const bool apply = ask_kind == kQuestionApply;
+    const bool apply = ask_kind == kQuestionApply, seed = ask_kind == kQuestionSeed, apq = ask_kind == kQuestionAp;
     // (the dialog over the page: darker still; the whole window, the Full panel with it. ((Triforce, 11-26) Inside the game's own
     // Options screen (over_game) nothing of ours dims it first, and the game's list showed through under the question's text (the
     // lab's first run of Apply's question): as dark as the game's own Quit dialog makes the pause menu behind it)
     dim_page(c, ui::rgba(8, 5, 2, c.over_game ? 215 : 110));
-    ui::banner(c, 0, apply ? "Apply Settings" : "Restart Needed");
-    const std::string ask = apply ? i18n::tr("Apply ") + apply_list_shown(i18n::tr(" and ")) + "?"
+    ui::banner(c, 0, apq ? "Archipelago" : seed ? "Randomizer Lobby" : apply ? "Apply Settings" : "Restart Needed");
+    // ((Triforce) a randomizer lobby whose seed is not ours (host/netplay_rando.c): Continue plays it (its file, made first when
+    // new, then a restart), Leave Lobby disconnects)
+    const std::string ask = apq ? i18n::tr(ap_ask_new ? "Your Archipelago file for this room is ready. Restart with it now?"
+                                                      : "You already have this room's file. Restart with it now?")
+                          : seed && seed_ask_had
+                                ? i18n::tr("This lobby is running a randomizer ") + seed_ask_name +
+                                      i18n::tr(" which is already generated. Would you like to restart with this file now?")
+                          : seed ? i18n::tr("This lobby is running a randomizer on seed ") + seed_ask_name +
+                                       i18n::tr(" and requires you to generate the seed and restart to play. Would you like to continue?")
+                          : apply ? i18n::tr("Apply ") + apply_list_shown(i18n::tr(" and ")) + "?"
                                   : i18n::tr("Restart to apply ") + restart_list_shown(i18n::tr(" and ")) + "?";   // ((Triforce) translated)
     const float wrap = ui::lu(c, 1440), px = ui::lu(c, 54 * ui::kType);
     const float th = ui::para(c, c.f.body, px, ImVec2(), 0, ask.c_str(), wrap, false);
@@ -10022,19 +10202,37 @@ void draw_ask(ui::Ctx& c) {
             while (t < end && (*t == ' ' || *t == '\n')) t++;
         }
     }
+    if (seed && seed_ask_ids[0][0]) {   // ((Triforce) the seed's hash: its five icons, as Save Select's card shows them
+        const float side = ui::lu(c, 96), gap = ui::lu(c, 14), x0 = c.w * 0.5f - (5 * side + 4 * gap) * 0.5f;
+        y += px * 0.4f;
+        for (int k = 0; k < 5 && seed_ask_ids[k][0]; k++) {
+            RadialMenuTex ic{};
+            snprintf(ic.file, sizeof ic.file, "UI/Tex/Icon/%s.bntx.zs", seed_ask_ids[k]);
+            snprintf(ic.tex, sizeof ic.tex, "%s", seed_ask_ids[k]);
+            const ImVec2 a0(x0 + k * (side + gap), y), b0(x0 + k * (side + gap) + side, y + side);
+            c.d->AddRectFilled(a0, b0, ui::rgba(10, 8, 6, 150), ui::lu(c, 10));
+            float box[4] = {0, 0, 1, 1};
+            if (ImTextureData* t = wheel_icon(ic); t && wheel_icon_state(ic, box) == 1)
+                c.d->AddImage(t->GetTexRef(), a0, b0, ImVec2(box[0], box[1]), ImVec2(box[2], box[3]));
+        }
+        y += side + px * 0.3f;
+    }
     ui::text_mid_centre(c, c.f.body, ui::lu(c, 52), c.w * 0.5f, y + 16 * s, ui::kSoft,
                         apply ? "The game goes on where it is. The picture may pause for a moment."
+                              : apq ? "Progress since your last save is lost. The game connects to the room again by itself."
+                              : seed && seed_ask_had ? "Progress since your last save is lost. That file's saves are kept as they are."
+                              : seed ? "Progress since your last save is lost. A new seed takes a minute or two to make."
                               : "Progress since your last save is lost.");
     // (SystemWindow_00's buttons: PaCommonBtnThin's plate, 684 x 156 units, 188 apart; the upper one acts, the lower one backs out)
     const float bw = ui::lu(c, 336), bh = ui::lu(c, 72);
-    const char* labels[2] = {"Later", apply ? "Apply Now" : "Restart Now"};
+    const char* labels[2] = {seed ? "Leave Lobby" : "Later", seed ? (seed_ask_had ? "Change Now" : "Continue") : apply ? "Apply Now" : "Restart Now"};   // (Archipelago's: Later, Restart Now)
     for (int i = 0; i < 2; i++) {
         const float my = ui::at(c, 0, i ? -330.0f : -518.0f).y;
         const ImVec2 a(c.w * 0.5f - bw, my - bh), b(c.w * 0.5f + bw, my + bh);
         ui::button(c, a, b, labels[i], i == ask_sel);
         hits.add(a.x, a.y, b.x, b.y, menu_hit::kButton, i);
     }
-    const ui::Prompt prompt_list[] = {{ui::kConfirm, "Confirm"}, {ui::kBack, "Later"}};
+    const ui::Prompt prompt_list[] = {{ui::kConfirm, "Confirm"}, {ui::kBack, seed ? "Leave Lobby" : "Later"}};
     ui::prompt_bar(c, prompt_list, 2);
 }
 
@@ -13597,6 +13795,9 @@ int menu_take_amiibo_ask() {
 }
 int menu_take_mod_cheat() { return mod_cheats.take(); }   // (Triforce: a mod's cheat the player switched, for the host)
 int menu_take_file_ask() { return save_files.take_ask(); }
+int menu_take_ap_file_ask() { return ap_file_ask.exchange(0); }
+int menu_take_ap_connect_ask() { return ap_connect_ask.exchange(0); }   // ((Triforce) the Archipelago connector, for host/ap_client.c   // ((Triforce) the Archipelago player file, for host/ap_files.c
+int menu_take_file_delete() { return files_delete.exchange(0); }
 int menu_take_rando_ask() { return rando_ask.exchange(0); }   // ((Triforce) Game Mode's Generate, for host/rando_seed.c   // (Triforce: the save file chosen that is not this run's, for the host)
 
 // ---- (Triforce) the options' own sounds: the game's interface sounds, after NX2navi's menu sounds. menu_tick says which
@@ -14617,7 +14818,9 @@ int menu_bench_option(int id) {
 
 extern std::recursive_mutex menu_mu;
 void menu_option_set(int id, int value) {
-    if (id == HOS_OPT_RANDO_SAID) return rando_said.store(value, std::memory_order_release);   // ((Triforce) host/rando_seed.c's word
+    if (id == HOS_OPT_RANDO_SAID) return rando_said.store(value, std::memory_order_release);
+    if (id == HOS_OPT_AP_STATE) return ap_state.store(value, std::memory_order_release), (void)(menu_refresh = true);   // ((Triforce) host/ap_client.c
+    if (id == HOS_OPT_AP_FILE_SAID) return ap_file_said.store(value, std::memory_order_release), (void)(menu_refresh = true);   // ((Triforce) host/ap_files.c   // ((Triforce) host/rando_seed.c's word
     if (id == HOS_OPT_OCARINA_CLASSIC) {
         ocarina_keys_classic.store(value != 0, std::memory_order_relaxed);
         return;
@@ -14701,6 +14904,12 @@ void menu_option_set(int id, int value) {
     }
     if (id == HOS_OPT_FILES_SAID) {
         save_files.said(value);
+        menu_refresh = true;
+        return;
+    }
+    if (id == HOS_OPT_FILES_DELETED) {   // ((Triforce) Save Select's Delete: done, the list emptied for the host's naming again
+        if (value == HOS_FILES_DELETED_DONE) save_files.reset();
+        files_deleted.store(value, std::memory_order_release);
         menu_refresh = true;
         return;
     }
@@ -15502,7 +15711,7 @@ void menu_tick() {
     if (modes_making) {
         const int said = rando_said.load(std::memory_order_acquire);
         if (said == HOS_RANDO_DONE) {
-            modes_making = false, rando_said.store(0), menu_refresh = true;
+            modes_making = false, modes_from_net = false, rando_said.store(0), menu_refresh = true;
             save();
             pipeline_cache_save(true);
             memory_trial_orderly_end();
@@ -15518,7 +15727,51 @@ void menu_tick() {
                 "The seed's save file could not be made."};
             modes_making = false, rando_said.store(0), menu_refresh = true;
             modes_note = why[std::clamp(said - HOS_RANDO_NO_TOOL, 0, 4)];
+            if (modes_from_net) net_seed_why = modes_note, modes_from_net = false;
             logf("menu: Game Mode: the Randomizer seed was not made (%d)", said);
+        }
+    }
+    // ((Triforce) a randomizer lobby's seed that is not ours, fetched (host/netplay_rando.c): asked at once, over whatever is open, a
+    // seed once; not while a seed is being made or another question is up. Checked twice a second)
+    {
+        static int64_t seed_check;
+        const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now_ns >= seed_check && net_usable() && !modes_making && page != 5) {
+            seed_check = now_ns + 500000000LL;
+            char name[64] = "";
+            static int64_t seen_at;   // (when this seed was first seen offered: its icons waited for 4 s at most)
+            static std::string seen;
+            char ids[200] = "";
+            int named = 0;
+            {   // ((Triforce) the Archipelago room's file: asked once a connection, when it is made and is not the file played
+                static bool asked = false, saw_making = false;
+                const int af = host->netplay(HOS_NETPLAY_AP_FILE, 0, nullptr, 0);
+                if (af == HOS_AP_SLOT_NONE) asked = false, saw_making = false;
+                if (af == HOS_AP_SLOT_MAKING) saw_making = true;
+                if (af == HOS_AP_SLOT_READY && !asked) {
+                    asked = true, ap_ask_new = saw_making;
+                    logf("menu: the Archipelago room's file is %s: asked", saw_making ? "made" : "there");
+                    open_now = true, embed_open = false, listening = 0;
+                    page = 5, ask_kind = kQuestionAp, ask_sel = 1, menu_refresh = true;
+                }
+            }
+            if (page != 5 && net_seed(nullptr) == HOS_NETPLAY_SEED_OFFER && host->netplay(HOS_NETPLAY_SEED, 1, name, (int)sizeof name) == 1 &&
+                seed_ask_name != name && (seen != name ? (seen = name, seen_at = now_ns, false) : true) &&
+                ((named = host->netplay(HOS_NETPLAY_SEED, 2, ids, (int)sizeof ids)) != 0 || now_ns - seen_at > 4000000000LL)) {
+                seed_ask_name = name;
+                seed_ask_had = host->netplay(HOS_NETPLAY_SEED, 3, nullptr, 0) == 1;
+                memset(seed_ask_ids, 0, sizeof seed_ask_ids);
+                int k = 0;
+                for (const char* t = named == 1 ? ids : ""; *t && k < 5; k++) {
+                    const char* e = strchr(t, ',');
+                    const size_t n = e ? (size_t)(e - t) : strlen(t);
+                    snprintf(seed_ask_ids[k], sizeof seed_ask_ids[k], "%.*s", (int)std::min(n, sizeof seed_ask_ids[k] - 1), t);
+                    t += n + (e ? 1 : 0);
+                }
+                logf("menu: the lobby's seed %s is not ours: asked", name);
+                open_now = true, embed_open = false, listening = 0;
+                page = 5, ask_kind = kQuestionSeed, ask_sel = 1, menu_refresh = true;
+            }
         }
     }
     // (Triforce) the host's word on a file chosen at the file select: kept as the next start's, the game restarts as Restart now does; or not kept)
@@ -16174,7 +16427,31 @@ void menu_tick() {
             if (ptr.pressed & HOS_MOUSE_RIGHT) press[5] = true;
         }
         if (press[1] || press[2] || press[3] || press[4] || tab_left || tab_right) ask_sel ^= 1, changed = true;
-        if (press[5] || (press[7] && ask_sel == 0)) {
+        if (ask_kind == kQuestionAp && (press[5] || press[7])) {   // ((Triforce) the Archipelago room's file: Later, or Restart Now
+            const bool go = press[7] && ask_sel == 1;
+            open_now = false, page = 0, ask_kind = kQuestionRestart, changed = true;
+            if (go) {
+                char why[192] = "";
+                if (host->netplay(HOS_NETPLAY_AP_PLAY, 0, why, (int)sizeof why) == 1) logf("menu: restart (the Archipelago room's file)"), end_game(true);
+                else logf("menu: the Archipelago room's file not played: %s", why);
+            }
+        } else if (ask_kind == kQuestionSeed && (press[5] || press[7])) {   // ((Triforce) the lobby's seed: Leave Lobby, or Continue
+            const bool go = press[7] && ask_sel == 1;
+            open_now = false, page = 0, ask_kind = kQuestionRestart, changed = true;
+            if (!go) {
+                logf("menu: the lobby's seed %s declined: the lobby is left", seed_ask_name.c_str());
+                host->netplay(HOS_NETPLAY_DISCONNECT, 0, nullptr, 0);
+            } else {
+                char why[192] = "";
+                const int got = host->netplay(HOS_NETPLAY_SEED_GET, 0, why, (int)sizeof why);
+                logf("menu: the lobby's seed %s taken: %s", seed_ask_name.c_str(), why);
+                if (got == 1) end_game(true);
+                else {
+                    net_seed_why = why;
+                    if (got == 2) modes_making = true, modes_from_net = true, rando_said.store(0);
+                }
+            }
+        } else if (press[5] || (press[7] && ask_sel == 0)) {
             later();
         } else if (press[7] && ask_kind == kQuestionApply) {   // ((Triforce, 11-26) Apply Now: then the restart question, if one waits)
             menu_apply("the question's Apply Now");
@@ -16375,6 +16652,33 @@ void menu_tick() {
             for (int i = 0; i < K_N; i++) press[i] = false;
             ptr.pressed = 0;
         }
+        // ((Triforce) Save Select's Delete: X (the options' Apply key and button), the host's word on the last one first
+        bool x_press = false;
+        {
+            static bool x_held = false;
+            const bool x_down = mine && apply_key && (GetAsyncKeyState(apply_key) & 0x8000) != 0;
+            const bool x_queued = apply_key && host && host->take_key_press && host->take_key_press(apply_key) && mine;
+            x_press = (!x_held && (x_down || x_queued)) || (pad_apply >= 0 && pad(pad_apply));
+            x_held = x_down;
+        }
+        static bool del_vanilla = false;
+        if (const int d = files_deleted.exchange(0)) {
+            files_del_note = d == HOS_FILES_DELETED_DONE ? (del_vanilla ? "The file was deleted: it is an empty file now." : "The file was deleted.")
+                           : d == HOS_FILES_DELETED_PLAYING ? "That is the file the game is playing now: switch to another file to delete it."
+                           : "The file could not be wholly deleted: see the game's log.";
+            logf("menu: Save Select: Delete answered %d", d);
+            changed = true;
+        }
+        if (x_press && files_choice >= 0 && files_wait < 0) {   // (X: the question, for the card chosen; the file in play: why not)
+            if (files_choice == save_files.current())
+                files_del_note = "That is the file the game is playing now: switch to another file to delete it.";
+            else {
+                files_del_ask = true, files_del_sel = 1, files_del_file = files_choice;
+                files_del_name = save_files.names[files_choice];
+                mods_sound(HOS_MENU_SOUND_SYS_DECIDE);
+            }
+            changed = true;
+        }
         if (mouse) {   // (the card under the mouse chosen, a click on it plays it; a right click goes back)
             // ((Triforce, 11-25) the page's own Play button is gone (the owner's "fix the out-of-place buttons"): the chosen
             // card is the button, as the game's Load list takes a click. ((11-26) The owner: "add hovering effects, so when you
@@ -16395,15 +16699,37 @@ void menu_tick() {
             else page = 0;
             changed = true;
         };
+        if (files_del_ask) {   // ((Triforce) Delete's question: Up and Down its buttons, A chooses, B is No; the mouse as on the Game Mode page
+            if (mouse) {
+                const menu_hit::Hit hit = hits.at((float)mx, (float)my);
+                if (hit.part == menu_hit::kButton && hit.index >= 20 && hit.index < 22 && hit.index - 20 != files_del_sel && (moved || ptr.pressed))
+                    files_del_sel = hit.index - 20, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+                else if (hit.part == menu_hit::kButton && hit.index >= 20 && (ptr.pressed & HOS_MOUSE_LEFT)) press[7] = true;
+                if (ptr.pressed & HOS_MOUSE_RIGHT) press[5] = true;
+            }
+            if (press[1] && files_del_sel > 0) files_del_sel--, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+            else if (press[2] && files_del_sel < 1) files_del_sel++, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+            else if (press[5] || (press[7] && files_del_sel == 1)) files_del_ask = false, mods_sound(HOS_MENU_SOUND_PAUSE_BACK), changed = true;
+            else if (press[7]) {   // (Yes: the host deletes it, host/save_files.c, and names the files again)
+                files_del_ask = false, changed = true;
+                mods_sound(HOS_MENU_SOUND_SYS_DECIDE);
+                del_vanilla = save_files.mode_of(files_del_file) == 0;
+                files_delete.store(files_del_file + 1);
+                files_del_note = "Deleting the file...";
+                logf("menu: Save Select: file %d (%s) to be deleted", files_del_file + 1, files_del_name.c_str());
+            }
+            for (int i = 0; i < K_N; i++) press[i] = false;
+            ptr.pressed = 0, x_press = false, tab_left = tab_right = false;
+        }
         if (files_wait >= 0) {}   // (asked of the host: its word comes at the next tick or two, menu_tick's top)
         else if (press[5] || !n) leave(false);
         else if (tab_left || tab_right) {   // ((Triforce) the game modes: L and R, round; the file this run plays where it is one of them
             files_tab = (files_tab + (tab_right ? 1 : save_file_rows::kModes - 1)) % save_file_rows::kModes;
             files_choice = save_files.mode_of(save_files.current()) == files_tab ? save_files.current() : save_files.nth(files_tab, 0);
-            files_top = 0, files_failed = false, changed = true;
+            files_top = 0, files_failed = false, files_del_note = nullptr, changed = true;
             mods_sound(tab_left ? HOS_MENU_SOUND_TAB_LEFT : HOS_MENU_SOUND_TAB_RIGHT);
         } else if (press[7] && files_choice >= 0) {
-            files_failed = false;
+            files_failed = false, files_del_note = nullptr;
             if (save_files.choose(files_choice)) leave(true);   // (the file this run plays: on with it)
             else files_wait = files_choice, changed = true;
         } else if (files_choice >= 0) {   // ((Triforce) Up and Down among the shown mode's files
@@ -16450,6 +16776,12 @@ void menu_tick() {
                 files_open(true);
                 files_tab = 0;
                 files_choice = save_files.mode_of(save_files.current()) == 0 ? save_files.current() : save_files.nth(0, 0);
+            } else if (modes_choice == 2) {   // ((Triforce) Archipelago: Save Select on its rooms' files, or where they come from
+                if (save_files.nth(2, 0) >= 0) {
+                    files_open(true);
+                    files_tab = 2;
+                    files_choice = save_files.mode_of(save_files.current()) == 2 ? save_files.current() : save_files.nth(2, 0);
+                } else modes_note = "No Archipelago files yet: connect to a room (Options > NetPlay > Connectors > Archipelago) to make one.";
             } else modes_ask = true, modes_ask_sel = 0;
             logf("menu: Game Mode: %s chosen", kGameModes[modes_choice].name);
         } else if (press[1] || press[2]) {
@@ -16790,6 +17122,12 @@ void menu_tick() {
                               0, nullptr, 0);
             press[7] = false, changed = true;
         }
+        else if (press[7] && r.name == kApDefaults) {   // ((Triforce) Archipelago: archipelago.gg, 38281, no password (empty: the defaults)
+            ap_values[AP_FIELD_IP - AP_FIELD_IP].clear(), ap_values[AP_FIELD_PORT - AP_FIELD_IP].clear();
+            ap_values[AP_FIELD_PASSWORD - AP_FIELD_IP].clear();
+            connectors_save();
+            press[7] = false, changed = true;
+        }
         else if (press[7] && r.name == kNetRestore) {   // ((Triforce) NetPlay: the official server's address and port again
             if (net_usable() && !net_field_locked(HOS_NETPLAY_ADDRESS)) {
                 char a[] = HOS_NETPLAY_DEFAULT_ADDRESS, p[] = HOS_NETPLAY_DEFAULT_PORT;
@@ -16802,7 +17140,15 @@ void menu_tick() {
             if (net_usable()) host->netplay(HOS_NETPLAY_HOST, 0, nullptr, 0);
             press[7] = false, changed = true;
         }
-        else if (press[7] && r.name == kApConnect) press[7] = false;   // ((Triforce) the Archipelago connector: under development
+        else if (press[7] && r.name == kApFile) {   // ((Triforce) the player file: the Randomizer page's settings written, then the host asked
+            if (ap_file_said.load() != HOS_AP_FILE_MAKING && rando_settings_write()) ap_file_said.store(HOS_AP_FILE_MAKING), ap_file_ask.store(1);
+            press[7] = false, changed = true;
+        }
+        else if (press[7] && r.name == kApConnect) {   // ((Triforce) Connect, or Disconnect while connected or connecting
+            const int st = ap_state.load();
+            ap_connect_ask.store(st == HOS_AP_CONNECTING || st == HOS_AP_CONNECTED || st == HOS_AP_NO_PATCH ? 2 : 1);
+            press[7] = false, changed = true;
+        }   // ((Triforce) the Archipelago connector: under development
         else if (press[7] && r.name == kYtlConnect) ytl_connect(), press[7] = false;   // ((Triforce) the YTL connector: ytl_connect
         else if (press[7] && (r.name == kNetConnect || net_field(r) >= 0)) {   // ((Triforce) NetPlay: join, or leave or stop trying)
             if (r.name == kNetConnect && net_usable())
@@ -16821,8 +17167,14 @@ void menu_tick() {
             else {
                 char why[192] = "";
                 net_seed_armed = false;
-                if (host->netplay(HOS_NETPLAY_SEED_GET, 0, why, (int)sizeof why) == 1) end_game(true);
-                else net_seed_why = why;
+                // ((Triforce) 1: the lobby's seed's file made before, the game restarts on it now; 2: being made, the game
+                // restarts on it as on a Generated seed (modes_making); else why not)
+                const int got = host->netplay(HOS_NETPLAY_SEED_GET, 0, why, (int)sizeof why);
+                if (got == 1) end_game(true);
+                else {
+                    net_seed_why = why;
+                    if (got == 2) modes_making = true, modes_from_net = true, rando_said.store(0);
+                }
             }
             press[7] = false, changed = true;
         }
@@ -17036,6 +17388,7 @@ struct Showing {
     bool cbtn = false;   // ((Triforce) the R Stick Mode's C buttons at the HUD's right (draw_c_buttons)
     bool vr_tip = false;   // ((Triforce VR) draw_vr_tip
     bool net_note = false;   // ((Triforce) draw_net_note
+    bool ap_toast = false;   // ((Triforce) draw_ap_toasts
     bool navi = false;   // ((Triforce) draw_navi_balloon
     bool found = false;   // ((Triforce) draw_found
     int net_down = 0;   // ((Triforce) draw_net_respawn: 1 down, 2 a fairy
@@ -17064,6 +17417,7 @@ Showing showing_now() {
     s.earned = !s.start && ach_notice >= 0 && prof_now() - ach_notice_at < kAchNoticeMs * 1000000;   // ((Triforce) an achievement's notice)
     s.vr_tip = vr_tip_now(s.start) && !s.open;
     s.net_note = !s.start && net_note_now();
+    s.ap_toast = !s.start && ap_toasts_now();
     s.navi = !s.start && !s.open && navi_now();
     s.found = !s.start && found_now();
     s.net_down = !s.start && !s.open && net_usable() ? host->netplay(HOS_NETPLAY_DOWN, 0, nullptr, 0) : 0;
@@ -17112,6 +17466,7 @@ void draw_overlays(uint32_t w, uint32_t h, const Showing& s, ImDrawList* under) 
     if (s.earned) draw_ach_notice(c);   // ((Triforce, 11-23) flat on top, as the notice
     else if (s.vr_tip) draw_vr_tip(c);
     else if (s.net_note) draw_net_note(c);
+    if (s.ap_toast) draw_ap_toasts(c);   // ((Triforce) at the right, beside whatever comes down from the top
     if (s.navi) draw_navi_balloon(c);
     if (s.found) draw_found(c);
     for (int i = 0; i < s.net_fairies; i++)

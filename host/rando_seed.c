@@ -8,7 +8,9 @@
    and the whole folder becomes user-<id>, its id from the seed file's bytes: the same seed, settings and release are the same
    file (made again: the one there kept, nothing made twice). That file is kept as the next start's (host/save_files.c
    hos_save_files_pick) and the menu restarts the game on it; host/mods.c serves its seed\romfs over every mod's then.
-   The menu is told what became of it (HOS_OPT_RANDO_SAID) at the game's present, from here alone. */
+   The menu is told what became of it (HOS_OPT_RANDO_SAID) at the game's present, from here alone.
+   A seed file given (hos_rando_seed_take: a NetPlay lobby's, host/netplay_rando.c) is made the same way without `ootrr
+   generate`: its own bytes are the world, so a file of it made before is played as it is, and none is built twice. */
 #include "hos.h"
 #include "hos_paths.h"
 #include "save_files.h"
@@ -32,6 +34,7 @@ extern const char *hos_romfs_dir;
 enum { SEED_PATH = MAX_PATH + 96 };
 static volatile LONG seed_state;   /* (HOS_RANDO_*: the thread's, told to the menu by the present) */
 static char seed_folder[SAVE_FOLDER_NAME + 1];
+static char seed_given[SEED_PATH];   /* (the seed file to make, hos_rando_seed_take; "" Generate's own) */
 
 /* the game folder, with its separator at the end ("" none) */
 static int game_dir(char *out, size_t cap) {
@@ -157,7 +160,8 @@ static DWORD WINAPI make_seed(void *unused) {
         hos_log("randomizer: OOTRR is not in the game folder (%s): build the game again with Rust installed", tool);
         return InterlockedExchange(&seed_state, HOS_RANDO_NO_TOOL), 0;
     }
-    if (GetFileAttributesA(wanted) == INVALID_FILE_ATTRIBUTES) return InterlockedExchange(&seed_state, HOS_RANDO_NO_SETTINGS), 0;
+    const int given = seed_given[0] != 0;
+    if (!given && GetFileAttributesA(wanted) == INVALID_FILE_ATTRIBUTES) return InterlockedExchange(&seed_state, HOS_RANDO_NO_SETTINGS), 0;
     if (!hos_save_files_mode_root(SAVE_MODE_RANDO, root, sizeof root) || !hos_romfs_dir) return InterlockedExchange(&seed_state, HOS_RANDO_FOLDER_FAILED), 0;
     CreateDirectoryA(root, NULL);
     snprintf(making, sizeof making, "%s%c.making", root, sep);
@@ -167,18 +171,23 @@ static DWORD WINAPI make_seed(void *unused) {
     snprintf(seed_file, sizeof seed_file, "%s%cseed.ootrr", making, sep);
     snprintf(spoiler, sizeof spoiler, "%s%cspoiler.txt", making, sep);   /* (OOTRR writes its spoiler as text) */
     snprintf(mods, sizeof mods, "%s%cmod", making, sep);
-    if (!CreateDirectoryA(making, NULL) || !CopyFileA(wanted, settings, FALSE)) return InterlockedExchange(&seed_state, HOS_RANDO_FOLDER_FAILED), 0;
+    char hash[SEED_PATH];
+    snprintf(hash, sizeof hash, "%s%chash.txt", making, sep);
+    if (!CreateDirectoryA(making, NULL)) return InterlockedExchange(&seed_state, HOS_RANDO_FOLDER_FAILED), 0;
     snprintf(seed, sizeof seed, "%u", (unsigned)(((uint64_t)time(NULL) * 2654435761u) ^ (uint64_t)hos_now_ns()) % 1000000000u);
-    hos_log("randomizer: making seed %s with OOTRR (%s)", seed, tool);
-    snprintf(log, sizeof log, "%s%cgenerate.log", making, sep);
-    const char *gen[] = {tool, "generate", settings, seed, seed_file, "--spoiler", spoiler, NULL};
-    if (!run(gen, log)) {
-        hos_log("randomizer: OOTRR could not make the seed: its words are in %s", log);
-        return InterlockedExchange(&seed_state, HOS_RANDO_GENERATE_FAILED), 0;
-    }
-    {   /* (its five icons, Save Select's card's: OOTRR's own hash, ootrr_patches/01-seed-hash-always.patch prints it) */
-        char hash[SEED_PATH];
-        snprintf(hash, sizeof hash, "%s%chash.txt", making, sep);
+    if (given) {   /* (the file given, as it is: no settings, no spoiler; its icons from the build's words) */
+        if (!CopyFileA(seed_given, seed_file, FALSE)) return InterlockedExchange(&seed_state, HOS_RANDO_FOLDER_FAILED), 0;
+        hos_log("randomizer: making the seed in %s with OOTRR (%s)", seed_given, tool);
+    } else {
+        if (!CopyFileA(wanted, settings, FALSE)) return InterlockedExchange(&seed_state, HOS_RANDO_FOLDER_FAILED), 0;
+        hos_log("randomizer: making seed %s with OOTRR (%s)", seed, tool);
+        snprintf(log, sizeof log, "%s%cgenerate.log", making, sep);
+        const char *gen[] = {tool, "generate", settings, seed, seed_file, "--spoiler", spoiler, NULL};
+        if (!run(gen, log)) {
+            hos_log("randomizer: OOTRR could not make the seed: its words are in %s", log);
+            return InterlockedExchange(&seed_state, HOS_RANDO_GENERATE_FAILED), 0;
+        }
+        /* (its five icons, Save Select's card's: OOTRR's own hash, ootrr_patches/01-seed-hash-always.patch prints it) */
         if (!hash_keep(log, hash)) hos_log("randomizer: OOTRR named no seed hash (%s): the card has no icons", log);
     }
     char id[SAVE_FOLDER_NAME + 1], final_dir[SEED_PATH];
@@ -195,6 +204,7 @@ static DWORD WINAPI make_seed(void *unused) {
             hos_log("randomizer: OOTRR could not build the seed's game files: its words are in %s", log);
             return InterlockedExchange(&seed_state, HOS_RANDO_BUILD_FAILED), 0;
         }
+        if (given && !hash_keep(log, hash)) hos_log("randomizer: OOTRR named no seed hash (%s): the card has no icons", log);
         remove_tree(mods);   /* (its zip of the same files) */
         if (!MoveFileA(making, final_dir)) return InterlockedExchange(&seed_state, HOS_RANDO_FOLDER_FAILED), 0;
         hos_log("randomizer: seed %s made: %s", seed, final_dir);
@@ -218,7 +228,98 @@ void hos_rando_frame(void) {
     }
     if (now == HOS_RANDO_MAKING || rx_option(HOS_OPT_RANDO_ASK, 0) != 1) return;
     InterlockedExchange(&seed_state, HOS_RANDO_MAKING);
+    seed_given[0] = 0;
     HANDLE t = CreateThread(NULL, 0, make_seed, NULL, 0, NULL);
     if (!t) InterlockedExchange(&seed_state, HOS_RANDO_FOLDER_FAILED);
     else CloseHandle(t);
 }
+
+/* host/netplay_rando.c: a seed file given (a NetPlay lobby's) played: 1 when a file of that world was made before (kept as the
+   next start's: the menu restarts the game on it), 2 when it is being made (the menu is told as for Generate, HOS_RANDO_*, and
+   restarts on it then), 0 when it cannot be (another being made, or no folder): why in text */
+int hos_rando_seed_take(const char *path, char *text, int cap) {
+    char root[SEED_PATH], id[SAVE_FOLDER_NAME + 1], dir[SEED_PATH];
+    const char *why = NULL;
+#ifdef _WIN32
+    const char sep = '\\';
+#else
+    const char sep = '/';
+#endif
+    if (InterlockedCompareExchange(&seed_state, 0, 0) == HOS_RANDO_MAKING) why = "A seed is being made already.";
+    else if (!hos_save_files_mode_root(SAVE_MODE_RANDO, root, sizeof root)) why = "The randomizer's save folder was not found.";
+    else if (!seed_id(path, id, sizeof id)) why = "The lobby's seed file could not be read.";
+    if (why) {
+        if (text && cap > 0) snprintf(text, (size_t)cap, "%s", why);
+        return 0;
+    }
+    snprintf(dir, sizeof dir, "%s%c%s", root, sep, id);
+    if (GetFileAttributesA(dir) != INVALID_FILE_ATTRIBUTES) {   /* (made before: that file, its saves as they are) */
+        snprintf(seed_folder, sizeof seed_folder, "%s", id);
+        if (!hos_save_files_pick(SAVE_MODE_RANDO, seed_folder)) {
+            if (text && cap > 0) snprintf(text, (size_t)cap, "The seed's save file could not be chosen.");
+            return 0;
+        }
+        hos_log("randomizer: the seed given is %s's world: that file is played", id);
+        if (text && cap > 0) snprintf(text, (size_t)cap, "Restarting on the lobby's seed...");
+        return 1;
+    }
+    snprintf(seed_given, sizeof seed_given, "%s", path);
+    InterlockedExchange(&seed_state, HOS_RANDO_MAKING);
+    HANDLE t = CreateThread(NULL, 0, make_seed, NULL, 0, NULL);
+    if (!t) {
+        InterlockedExchange(&seed_state, HOS_RANDO_FOLDER_FAILED);
+        if (text && cap > 0) snprintf(text, (size_t)cap, "The seed could not be made.");
+        return 0;
+    }
+    CloseHandle(t);
+    if (text && cap > 0) snprintf(text, (size_t)cap, "Making the lobby's seed: the game restarts on it when it is ready.");
+    return 2;
+}
+
+/* host/netplay_rando.c: a seed file's five icons (OOTRR's `seed-hash`, ootrr_patches/01-seed-hash-always.patch: the game's icon
+   ids, comma-separated, as hash.txt keeps them) into out, before it is built: a lobby's seed shown by its hash. Runs OOTRR, so
+   not on a thread that must not wait. 1 when named */
+int hos_rando_seed_hash(const char *path, char *out, size_t cap) {
+    char game[MAX_PATH], tool[SEED_PATH], log[SEED_PATH], kept[SEED_PATH];
+#ifdef _WIN32
+    const char sep = '\\';
+#else
+    const char sep = '/';
+#endif
+    if (cap) out[0] = 0;
+    if (!cap || !game_dir(game, sizeof game)) return 0;
+    snprintf(tool, sizeof tool, "%srandomizer-tool%c%s", game, sep,
+#ifdef _WIN32
+             "ootrr.exe"
+#else
+             "ootrr"
+#endif
+    );
+    snprintf(log, sizeof log, "%snetplay_seed_hash.log", game);
+    snprintf(kept, sizeof kept, "%snetplay_seed_hash.txt", game);
+    const char *argv[] = {tool, "seed-hash", path, NULL};
+    if (GetFileAttributesA(tool) == INVALID_FILE_ATTRIBUTES || !run(argv, log) || !hash_keep(log, kept)) return 0;
+    FILE *f = fopen(kept, "rb");
+    if (!f) return 0;
+    if (!fgets(out, (int)cap, f)) out[0] = 0;
+    fclose(f);
+    out[strcspn(out, "\r\n")] = 0;
+    return out[0] != 0;
+}
+
+/* host/netplay_rando.c: whether a Randomizer file of a seed file's world was made before (its folder, named by the file's
+   bytes, is there): hos_rando_seed_take then changes to it, nothing made */
+int hos_rando_seed_had(const char *path) {
+    char root[SEED_PATH], id[SAVE_FOLDER_NAME + 1], dir[SEED_PATH];
+#ifdef _WIN32
+    const char sep = '\\';
+#else
+    const char sep = '/';
+#endif
+    if (!hos_save_files_mode_root(SAVE_MODE_RANDO, root, sizeof root) || !seed_id(path, id, sizeof id)) return 0;
+    snprintf(dir, sizeof dir, "%s%c%s", root, sep, id);
+    return GetFileAttributesA(dir) != INVALID_FILE_ATTRIBUTES;
+}
+
+/* host/ap_files.c: OOTRR run as Generate runs it (its words into log): 1 when it ended well */
+int hos_rando_run(const char *const *argv, const char *log) { return run(argv, log); }

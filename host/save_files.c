@@ -358,7 +358,8 @@ int hos_save_files_pick(int mode, const char *folder) {
 static void hash_of(const FileEntry *e, char *out, size_t cap) {
     char path[FILES_PATH + 16];
     out[0] = 0;
-    if (e->mode != SAVE_MODE_RANDO || snprintf(path, sizeof path, "%s%chash.txt", e->dir, strchr(e->dir, '\\') ? '\\' : '/') >= (int)sizeof path) return;
+    if ((e->mode != SAVE_MODE_RANDO && e->mode != SAVE_MODE_AP) ||   /* ((Triforce) an Archipelago room's file too: host/ap_seed.c */
+        snprintf(path, sizeof path, "%s%chash.txt", e->dir, strchr(e->dir, '\\') ? '\\' : '/') >= (int)sizeof path) return;
     FILE *f = fopen(path, "rb");
     if (!f) return;
     char text[256];
@@ -387,6 +388,73 @@ static void name_files(void) {
     }
     rx_option_set(HOS_OPT_FILES_COUNT, entry_n | (after_choice ? HOS_FILES_CHOSEN : 0));
 }
+#ifndef FILE_ATTRIBUTE_REPARSE_POINT
+#define FILE_ATTRIBUTE_REPARSE_POINT 0x400   /* (a link: removed as an entry, never followed) */
+#endif
+/* ((Triforce) Save Select's Delete) a folder and all it holds gone (links are removed as entries, never followed): 1 when it is */
+static int remove_tree(const char *dir) {
+    char pat[FILES_PATH + 8];
+    WIN32_FIND_DATAA fd;
+    int ok = 1;
+    snprintf(pat, sizeof pat, "%s\\*", dir);
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, "..")) continue;
+            char path[FILES_PATH + 128];
+            snprintf(path, sizeof path, "%s\\%s", dir, fd.cFileName);
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) ok &= remove_tree(path);
+            else if (!DeleteFileA(path) && !RemoveDirectoryA(path)) ok = 0;
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    return RemoveDirectoryA(dir) && ok;
+}
+/* a file deleted: a Vanilla one's saves alone (the game's save data, its backups, its card: an empty file, its folder and its
+   listing kept, and what else File 1's folder holds, the builder's and the game's own, untouched); another mode's whole folder,
+   its listing with it (a Randomizer seed's, or an Archipelago room's, with its built mod and its Console's choices). 1 done */
+static int delete_entry(const FileEntry *e) {
+    if (e->mode != SAVE_MODE_VANILLA) return remove_tree(e->dir);
+    static const char *const dirs[] = {"save", "save-backup", "save-tx", "temp"}, *const plain[] = {"save.lock", "triforce_card.txt"};
+    int ok = 1;
+    char path[FILES_PATH + 32];
+    for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
+        snprintf(path, sizeof path, "%s\\%s", e->dir, dirs[i]);
+        if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) ok &= remove_tree(path);
+    }
+    for (size_t i = 0; i < sizeof plain / sizeof *plain; i++) {
+        snprintf(path, sizeof path, "%s\\%s", e->dir, plain[i]);
+        if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES && !DeleteFileA(path)) ok = 0;
+    }
+    return ok;
+}
+/* the menu's Delete (HOS_OPT_FILES_DELETE): the file deleted, the menu told, and the files named to it again from the first
+   (another mode's gone from the list); never the file this run plays (its saves are open, the game would write them again) */
+static void files_delete(int ask) {
+    if (ask < 1 || ask > entry_n) return;
+    const FileEntry *e = &entries[ask - 1];
+    char name[SAVE_FILE_NAME + 24];
+    entry_name(e, name, sizeof name);
+    if (ask - 1 == entry_now) {
+        hos_log("save files: \"%s\" not deleted: it is the file this run plays", name);
+        rx_option_set(HOS_OPT_FILES_DELETED, HOS_FILES_DELETED_PLAYING);
+        return;
+    }
+    const int ok = delete_entry(e);
+    if (ok && e->mode == SAVE_MODE_AP) {   /* ((Triforce) an Archipelago room's file: the connector forgets it, host/ap_seed.c */
+        void hos_ap_seed_deleted(const char *folder);
+        hos_ap_seed_deleted(e->folder);
+    }
+    hos_log("save files: %s file \"%s\" deleted (%s)%s", e->mode ? save_mode_dirs[e->mode] : "Vanilla", name, e->dir, ok ? "" : ": not all of it");
+    char now_dir[FILES_PATH];
+    snprintf(now_dir, sizeof now_dir, "%s", entries[entry_now].dir);
+    entries_list();   /* (the list as the folders are now: the file this run plays found again in it) */
+    entry_now = 0;
+    for (int i = 0; i < entry_n; i++) if (!strcmp(entries[i].dir, now_dir)) entry_now = i;
+    rx_option_set(HOS_OPT_FILES_DELETED, ok ? HOS_FILES_DELETED_DONE : HOS_FILES_DELETED_FAILED);
+    if (ok) name_files();
+}
+
 /* host/nvn_native.c, at each present of the game's: the files named to the menu once it answers, and the file it chose
    made the next start's */
 void hos_save_files_frame(void) {
@@ -395,6 +463,7 @@ void hos_save_files_frame(void) {
     const int ask = rx_option(HOS_OPT_FILES_ASK, -1);
     if (ask < 0) return;   /* (no renderer that shows them yet) */
     if (!named) named = 1, name_files();
+    files_delete(rx_option(HOS_OPT_FILES_DELETE, 0));   /* ((Triforce) Save Select's Delete */
     if (ask < 1 || ask > entry_n || ask - 1 == entry_now) return;
     const SaveFiles was = files;
     const FileEntry *e = &entries[ask - 1];

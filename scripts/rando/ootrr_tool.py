@@ -104,15 +104,80 @@ def place_logo(src, dest):
     return True
 
 
+MULTIWORLD_DIR = "multiworld"
+
+
+def place_apworld(src, tool, game, want, say):
+    """(Triforce) OOTRR's Archipelago world, with our patches (02-triforce-archipelago.patch: the slot's whole patch in its slot
+    data, so the game builds its mod from the room itself), packed by OOTRR's own tools/build_apworld.py into
+    <game>/multiworld/triforce.apworld (its own game, Triforce, beside the official OOTRR world: the patch renames it): the
+    room's host puts it in Archipelago's custom_worlds. Each player's own file is written
+    there by the game (its NetPlay tab). True when it is there for this release and these patches"""
+    dest = Path(game) / MULTIWORLD_DIR
+    out, mark = dest / "triforce.apworld", dest / "built_from.txt"
+    if out.is_file() and mark.is_file() and mark.read_text(encoding="utf-8").strip() == want:
+        return True
+    script = Path(src) / "tools" / "build_apworld.py"
+    if not script.is_file():
+        say("OOTRR: no tools/build_apworld.py in its source: the Archipelago world was not made")
+        return False
+    dest.mkdir(parents=True, exist_ok=True)
+    made = dest / "triforce.apworld.new"
+    r = subprocess.run([sys.executable, "-I", str(script), "--ootrr", str(tool), "--out", str(made), "--name", "triforce"], cwd=src,
+                       capture_output=True, text=True)
+    if r.returncode or not made.is_file():
+        say("OOTRR: the Archipelago world was not made: %s" % (r.stderr or r.stdout).strip()[-300:])
+        if made.is_file():
+            made.unlink()
+        return False
+    os.replace(made, out)
+    old = dest / "ootrr.apworld"   # (an earlier build's, under the official world's name: ours is triforce.apworld now)
+    if old.is_file():
+        old.unlink()
+    mark.write_text(want + "\n", encoding="utf-8")
+    say("OOTRR %s: its Archipelago world is in %s" % (pinned()[0], out))
+    return True
+
+
+def place_ap_logo(game):
+    """(Triforce) Archipelago's logo (third_party/archipelago/icon.png, MIT, with its license) as <game>/multiworld/archipelago.png,
+    for the Game Mode screen's Archipelago card (gpu/vk/vk_menu.cpp ap_logo_load). True when it is there"""
+    src = Path(__file__).resolve().parent.parent.parent / "third_party" / "archipelago"
+    dest = Path(game) / MULTIWORLD_DIR
+    if not (src / "icon.png").is_file():
+        return False
+    dest.mkdir(parents=True, exist_ok=True)
+    for name, out in (("icon.png", "archipelago.png"), ("LICENSE", "archipelago-LICENSE.txt")):
+        if not (dest / out).is_file() or (dest / out).read_bytes() != (src / name).read_bytes():
+            shutil.copy2(src / name, dest / out)
+    return True
+
+
+def put_program(built, dest):
+    """The program copied in beside it and renamed over the one there: a copy of it still running (Linux: "text file busy")
+    keeps its own, the next start takes this one"""
+    fresh = dest / (program_name() + ".new")
+    shutil.copy2(built, fresh)
+    os.replace(fresh, dest / program_name())
+
+
 def build(work, game, say=print):
     """The program into <game>/randomizer-tool: True when it is there for this release and these patches"""
     work, game = Path(work), Path(game)
+    place_ap_logo(game)   # (the Archipelago card's picture: no OOTRR needed for it)
     dest = game / TOOL_DIR
     mark = dest / "built_from.txt"
     want = stamp()
     if (dest / program_name()).is_file() and mark.is_file() and mark.read_text(encoding="utf-8").strip() == want:
         place_logo(work / "ootrr-src", dest)   # (a folder built before the logo was placed: its logo now)
         say("OOTRR %s: the randomizer is the one built before (the same release and patches)" % pinned()[0])
+        mw = Path(game) / MULTIWORLD_DIR / "built_from.txt"
+        if not (mw.is_file() and mw.read_text(encoding="utf-8").strip() == want):   # (the world not made for it yet: its source again, then it)
+            try:
+                fetch(work / "ootrr-src", say)
+                place_apworld(work / "ootrr-src", dest / program_name(), game, want, say)
+            except (OSError, RuntimeError) as e:
+                say("OOTRR: its source could not be had (%s): the Archipelago world was not made" % e)
         return True
     tool = cargo()
     if not tool:
@@ -133,7 +198,7 @@ def build(work, game, say=print):
         say("OOTRR: the randomizer did not build (cargo's lines above say why): Game Mode's Randomizer is not there this build.")
         return False
     dest.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(built, dest / program_name())
+    put_program(built, dest)
     for name in ("LICENSE", "NOTICE"):   # (GPL: its license and the notices of the work it builds on, beside it)
         if (src / name).is_file():
             shutil.copy2(src / name, dest / name)
@@ -143,6 +208,7 @@ def build(work, game, say=print):
     place_logo(src, dest)
     mark.write_text(want + "\n", encoding="utf-8")
     say("OOTRR %s: the randomizer is in %s" % (pinned()[0], dest))
+    place_apworld(src, dest / program_name(), game, want, say)
     return True
 
 
