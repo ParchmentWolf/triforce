@@ -13,7 +13,8 @@
    f_83b5bfb0 is their only starter (EventTransition's call at 0x80eaba00), and leaving bit 0 of the timeline player's
    +0xf25 clear makes that caller take its own exit at 0x80eac5e0, which finishes the action, in place of the one at
    0x80eac640 that leaves the timeline running. The skip query is answered yes only while one of these two requests is
-   the current one, so the short edge runs and a title demo that uses the same query does not.
+   the current one, so the short edge runs and a title demo that uses the same query does not. Another request while the
+   opening runs (a randomizer seed's own, in its opening flow) does not end it: only Link let go does (mode 3).
 
    nx2/oot_patches.py (patch_opening) calls hos_oot_opening at the head of those three functions. mode 0 sees a request,
    1 a timeline's start (returns 1: do not start it), 2 the skip query (returns 1: x0 is 1), 3 Link is updated and no
@@ -83,10 +84,16 @@ int hos_oot_opening(Ctx *c, int mode) {
                 logged[i] = 0;
                 hos_log("opening skip: %s request sent", name);
             }
-        } else if (name[0]) {
-            /* (another event, Meet_DekuTree among them, is not skipped and ends the watch) */
-            armed = 0;
-            logged[0] = 0;
+        } else if (name[0] && armed) {
+            /* (another request while the opening runs, a randomizer seed's own in its opening flow among them (OOTRR's start
+               state and key log, ahead of Navi's scene): the watch goes on till Link is let go (mode 3), so Navi's scene is
+               still not started) */
+            if (strcmp(logged, name)) {
+                size_t i = 0;
+                for (; name[i] && i + 1 < sizeof logged; i++) logged[i] = name[i];
+                logged[i] = 0;
+                hos_log("opening skip: %s requested during the opening: the skip goes on", name);
+            }
         }
         return 0;   /* (the request is still sent) */
     }
