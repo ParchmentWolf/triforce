@@ -1,5 +1,5 @@
 diff --git a/archipelago/ootrr/__init__.py b/archipelago/ootrr/__init__.py
-index 20eae77..2ccb733 100644
+index 20eae77..d54bb84 100644
 --- a/archipelago/ootrr/__init__.py
 +++ b/archipelago/ootrr/__init__.py
 @@ -2,7 +2,6 @@ import typing
@@ -153,13 +153,15 @@ index 20eae77..2ccb733 100644
  
      def fill_slot_data(self) -> Mapping[str, Any]:
          patch: Dict[str, Any] = self.patch()
-@@ -495,4 +448,7 @@ class OOTRRWorld(World):
+@@ -495,4 +448,9 @@ class OOTRRWorld(World):
              "ids": {n: self.location_name_to_id[n] for n in detect},
              "spare": {str(self.item_name_to_id[n]): keys for n, keys in self.spares().items()},
              "quiet": [r["key"] for r in patch["remote"] + patch["start"] + patch["extra"] if r["item"] in QUIET],
 +            # (Triforce) the slot's whole patch, as its .apootrr holds it: a game that connects builds its mod from the room
 +            # itself, with nothing downloaded or installed
 +            "patch": patch,
++            # (Triforce) Death Link: the game joins the room's DeathLink tag with it on
++            "death_link": bool(self.options.death_link.value),
          }
 diff --git a/archipelago/ootrr/archipelago.json b/archipelago/ootrr/archipelago.json
 index 3551ddd..9da371e 100644
@@ -212,7 +214,7 @@ index 5d50939..2929ddd 100644
 -components.append(Component("OOTRR Client", func=run_client, game_name="OOTRR", component_type=Type.CLIENT, supports_uri=True))
 +# (Triforce) no launcher client: the game connects to the room itself (Triforce's NetPlay tab, Connectors > Archipelago)
 diff --git a/archipelago/ootrr/options.py b/archipelago/ootrr/options.py
-index 6697238..1e5cbc3 100644
+index 6697238..9fbebbb 100644
 --- a/archipelago/ootrr/options.py
 +++ b/archipelago/ootrr/options.py
 @@ -1,28 +1,87 @@
@@ -221,7 +223,7 @@ index 6697238..1e5cbc3 100644
 +from typing import Any, Dict, List
  
 -from Options import Choice, FreeText, OptionDict, PerGameCommonOptions
-+from Options import Choice, DefaultOnToggle, OptionDict, OptionSet, PerGameCommonOptions, Range, Toggle
++from Options import Choice, DeathLink, DefaultOnToggle, OptionDict, OptionSet, PerGameCommonOptions, Range, Toggle
  
 -from .tables import presets
 +from . import port
@@ -319,7 +321,7 @@ index 6697238..1e5cbc3 100644
  
  
  class OOTRRPlando(OptionDict):
-@@ -33,8 +92,52 @@ class OOTRRPlando(OptionDict):
+@@ -33,8 +92,53 @@ class OOTRRPlando(OptionDict):
      default = {}
  
  
@@ -340,6 +342,7 @@ index 6697238..1e5cbc3 100644
 +        fields.append((s["id"], cls))
 +        kinds[s["id"]] = s["kind"]
 +    fields.append(("ootrr_plando", OOTRRPlando))
++    fields.append(("death_link", DeathLink))
 +    dc = make_dataclass("OOTRROptions", fields, bases=(PerGameCommonOptions,))
 +    dc.__module__ = __name__
 +    return dc, kinds
@@ -4062,10 +4065,10 @@ index 0000000..fead810
 +}
 diff --git a/randomizer/cli/src/ap_port.rs b/randomizer/cli/src/ap_port.rs
 new file mode 100644
-index 0000000..d9c38b3
+index 0000000..5525b7b
 --- /dev/null
 +++ b/randomizer/cli/src/ap_port.rs
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,371 @@
 +//! (Triforce) The fixed tables and checks of the Archipelago world's own Python logic (archipelago/ootrr/port): ap-port-data
 +//! writes the tables the world builds a slot's logic from, ap-port-dump and ap-port-verdict are its comparison helpers.
 +
@@ -4406,10 +4409,11 @@ index 0000000..d9c38b3
 +    }
 +}
 +
-+/// `ap-yaml <settings string|@file> <player> <out.yaml>`: the player file of the apworld (game Ocarina of Time NX2), every
-+/// setting it offers by name with OOTRR's own words for it.
++/// `ap-yaml <settings string|@file> <player> <out.yaml> [--death-link]`: the player file of the apworld (game Ocarina of
++/// Time NX2), every setting it offers by name with OOTRR's own words for it, and Archipelago's Death Link.
 +pub fn yaml(a: &[String]) -> Res<()> {
-+    let usage = || Error::Format("ap-yaml <settings string|@file> <player> <out.yaml>");
++    let usage = || Error::Format("ap-yaml <settings string|@file> <player> <out.yaml> [--death-link]");
++    let death: bool = a.iter().skip(3).any(|x| x == "--death-link");
 +    let text: &str = a.first().map(|s| s.as_str()).ok_or_else(usage)?;
 +    let held: String = match text.strip_prefix('@') { Some(f) => std::fs::read_to_string(f)?, None => text.to_string() };
 +    let name: &str = a.get(1).map(|s| s.as_str()).ok_or_else(usage)?;
@@ -4431,6 +4435,8 @@ index 0000000..d9c38b3
 +        o.push_str(&format!("  # {}{}\n", st.label, if tip.is_empty() { String::new() } else { format!(": {tip}") }));
 +        o.push_str(&format!("  {id}: {}\n", yaml_value(v)));
 +    }
++    o.push_str("  # Death Link: when you die, everyone in the room with Death Link on dies too, and theirs reach you.\n");
++    o.push_str(&format!("  death_link: {death}\n"));
 +    std::fs::write(out, o)?;
 +    Ok(())
 +}

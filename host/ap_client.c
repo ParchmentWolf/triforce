@@ -32,6 +32,7 @@ typedef SOCKET ApSock;
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #ifndef _WIN32
@@ -72,6 +73,11 @@ void hos_log(const char *fmt, ...);
 void hos_ap_seed_offer(const char *key, const char *patch_json);   /* host/ap_seed.c: the room's slot's file */
 void hos_ap_seed_forget(void);
 void hos_ap_game_room(const char *key, const cJSON *sd, const cJSON *checked);   /* host/ap_game.c: the slot played */
+void hos_ap_game_death_link(int on);   /* host/ap_game.c: Death Link, its deaths queued and told */
+int hos_ap_game_death_link_on(void);
+void hos_ap_game_death_in(void);
+int hos_ap_game_death_take(void);
+static volatile LONG death_tags_due;   /* (the DeathLink tag to tell the room again: Connected with it on, or /deathlink) */
 void hos_ap_game_items(int index, const cJSON *items);
 void hos_ap_game_checked(const cJSON *checked);
 void hos_ap_game_reset(void);
@@ -746,7 +752,31 @@ static void send_cmd(Conn *c, cJSON *cmd) {   /* (one command, sent and freed) *
 }
 
 /* what the game found (host/ap_game.c): its checks as LocationChecks, the goal as StatusUpdate; and each item it took, told */
+static void death_send(Conn *c) {
+    if (InterlockedExchange(&death_tags_due, 0)) {   /* (the room's DeathLink tag, on or off: ConnectUpdate) */
+        cJSON *cmd = cJSON_CreateObject(), *tags = cJSON_AddArrayToObject(cmd, "tags");
+        cJSON_AddStringToObject(cmd, "cmd", "ConnectUpdate");
+        if (hos_ap_game_death_link_on()) cJSON_AddItemToArray(tags, cJSON_CreateString("DeathLink"));
+        send_cmd(c, cmd);
+    }
+    if (!hos_ap_game_death_take()) return;
+    char who[AP_TEXT], cause[AP_LINE];
+    AcquireSRWLockExclusive(&ap_lock);
+    snprintf(who, sizeof who, "%s", slot_seen);
+    ReleaseSRWLockExclusive(&ap_lock);
+    snprintf(cause, sizeof cause, "%s died.", who);
+    cJSON *cmd = cJSON_CreateObject(), *tags = cJSON_AddArrayToObject(cmd, "tags"), *data = cJSON_AddObjectToObject(cmd, "data");
+    cJSON_AddStringToObject(cmd, "cmd", "Bounce");
+    cJSON_AddItemToArray(tags, cJSON_CreateString("DeathLink"));
+    cJSON_AddNumberToObject(data, "time", (double)time(NULL));
+    cJSON_AddStringToObject(data, "source", who);
+    cJSON_AddStringToObject(data, "cause", cause);
+    send_cmd(c, cmd);
+    ap_note("Death Link: your death was sent to the room.");
+}
+
 static void game_send(Conn *c) {
+    death_send(c);
     int64_t ids[256];
     int goal = 0, n;
     while ((n = hos_ap_game_take(ids, 256, &goal)) > 0 || goal) {
@@ -843,6 +873,11 @@ static int console_command(const char *t) {
             }
         } else if (n > h || !hos_ap_game_resend(idx[n - 1])) ap_note("No received item %d (type /resend to see them).", n);
         else entry_words(idx[n - 1], line, sizeof line), ap_note("Handing over again: %s.", line);
+    } else if (!strcmp(cmd, "deathlink")) {
+        const int on = !strcmp(arg, "on") ? 1 : !strcmp(arg, "off") ? 0 : !hos_ap_game_death_link_on();
+        hos_ap_game_death_link(on), InterlockedExchange(&death_tags_due, 1);
+        ap_note(on ? "Death Link is on for this session: deaths in the room reach you, and yours reach them."
+                   : "Death Link is off for this session.");
     } else if (!strcmp(cmd, "link")) {
         const int keep = !strcmp(arg, "keep");
         if (arg[0] && !keep) ap_note("/link, or /link keep.");
@@ -850,7 +885,7 @@ static int console_command(const char *t) {
     } else {
         if (strcmp(cmd, "help")) ap_note("Not a command: %s", t);
         ap_note("The game's commands: /queue (waiting items), /pause and /resume (items), /skip [n] and /unskip (an item that "
-                "crashes), /resend [n] (an item again), /link [keep] (a save not started on this file). Other lines go to the room "
+                "crashes), /resend [n] (an item again), /link [keep] (a save not started on this file), /deathlink [on|off]. Other lines go to the room "
                 "(!hint, !help...).");
     }
     return 1;
@@ -960,6 +995,11 @@ static DWORD WINAPI ap_main(void *unused) {
                     slots = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(cmd, "slot_info"), 1);
                     ap_note(patch ? "Connected as %s." : "Connected as %s, but this slot is not a Triforce one: its game cannot be played here.", slot);
                     if (patch) flag_set(1);   /* (a start on the room's file connects again by itself) */
+                    if (patch) {   /* (Death Link: the room's setting for this slot) */
+                        const int dl = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(sd, "death_link"));
+                        hos_ap_game_death_link(dl);
+                        if (dl) InterlockedExchange(&death_tags_due, 1), ap_note("Death Link is on in this room.");
+                    }
                     my_slot = cJSON_IsNumber(num) ? num->valueint : 0;
                     if (patch) hos_ap_game_room(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(sd, "seed_key"))
                                                     ? cJSON_GetObjectItemCaseSensitive(sd, "seed_key")->valuestring : NULL,
@@ -994,6 +1034,19 @@ static DWORD WINAPI ap_main(void *unused) {
                     hos_ap_game_checked(cJSON_GetObjectItemCaseSensitive(cmd, "checked_locations"));
                 } else if (!strcmp(name->valuestring, "DataPackage")) {
                     take_data_package(cmd);
+                } else if (!strcmp(name->valuestring, "Bounced")) {   /* (Death Link: another player's death) */
+                    const cJSON *tags = cJSON_GetObjectItemCaseSensitive(cmd, "tags"), *t, *data = cJSON_GetObjectItemCaseSensitive(cmd, "data");
+                    int dl = 0;
+                    cJSON_ArrayForEach(t, tags) dl |= cJSON_IsString(t) && !strcmp(t->valuestring, "DeathLink");
+                    const cJSON *src = cJSON_GetObjectItemCaseSensitive(data, "source"), *why = cJSON_GetObjectItemCaseSensitive(data, "cause");
+                    if (dl && hos_ap_game_death_link_on() && !(cJSON_IsString(src) && !strcmp(src->valuestring, slot))) {
+                        char t2[AP_LINE];
+                        const char *who = cJSON_IsString(src) ? src->valuestring : "Someone";
+                        if (cJSON_IsString(why) && why->valuestring[0]) snprintf(t2, sizeof t2, "Death Link: %s", why->valuestring);
+                        else snprintf(t2, sizeof t2, "Death Link: %s died", who);
+                        ap_note("%s", t2), ap_toast(t2);
+                        hos_ap_game_death_in();
+                    }
                 } else if (!strcmp(name->valuestring, "PrintJSON")) {
                     print_json(cmd);
                 } else if (!strcmp(name->valuestring, "ConnectionRefused")) {

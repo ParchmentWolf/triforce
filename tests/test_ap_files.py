@@ -38,7 +38,7 @@ def main():
     check('Some("settings-string") => slice_cmd::settings_string' in patch and "pub fn settings_string(" in patch,
           "02 patch: no settings-string command")
     host = (ROOT / "host" / "ap_files.c").read_text(encoding="utf-8")
-    check('{tool, "settings-string", wanted, NULL}' in host and '"settings string: "' in host and '{tool, "ap-yaml", at, name, out, NULL}' in host
+    check('{tool, "settings-string", wanted, NULL}' in host and '"settings string: "' in host and '{tool, "ap-yaml", at, name, out, death_link(game) ? "--death-link" : NULL, NULL}' in host
           and 'snprintf(out, sizeof out, "%s%c%s.yaml", dir, sep, file);' in host, "ap_files.c: the player file not written by OOTRR's ap-yaml")
     check('Some("ap-yaml") => ap_port::yaml' in patch and '+    o.push_str(&format!("name: {}\\ngame: Ocarina of Time NX2\\nOcarina of Time NX2:\\n", yaml_text(name)));' in patch
           and '+        Value::Str(c) if c == "random" => "randomized".to_string(),' in patch, "02 patch: no ap-yaml, or it not the apworld's game and names")
@@ -71,6 +71,18 @@ def main():
     check("+fn donor_parts(rf: &mut Romfs, work: &P, donor: &str) -> Res<Parts> {" in patch
           and "super::item::stage_models(rf, work, outs, &foreign, &forms, &models)" in patch and "+    pub games: BM<String, String>," in patch,
           "02 patch: other games' items not given the remake's own model")
+    check('+    fields.append(("death_link", DeathLink))' in patch and '+            "death_link": bool(self.options.death_link.value),' in patch
+          and '+    o.push_str(&format!("  death_link: {death}\\n"));' in patch, "02 patch: no Death Link option, slot data or player file line")
+    client = (ROOT / "host" / "ap_client.c").read_text(encoding="utf-8")
+    check('"Bounced"' in client and 'cJSON_AddStringToObject(cmd, "cmd", "Bounce");' in client and '"ConnectUpdate"' in client
+          and 'cJSON_GetObjectItemCaseSensitive(sd, "death_link")' in client and '!strcmp(cmd, "deathlink")' in client,
+          "ap_client.c: Death Link not joined, sent or taken")
+    game = (ROOT / "host" / "ap_game.c").read_text(encoding="utf-8")
+    check("oot_game_free_play() && !hos_oot_menu_front()" in game and "hos_oot_death_kill()" in game and "DEATH_ECHO_NS" in game,
+          "ap_game.c: a death from the room not held till Link is in control, or ours sent back")
+    death = (ROOT / "host" / "oot_death.c").read_text(encoding="utf-8")
+    check("if (!has_fairy()) hos_ap_game_died();" in death and "int hos_oot_death_kill(void)" in death, "oot_death.c: Link's death not told to Death Link")
+    check("kApDeathLink" in menu and '"ap_death_link="' in menu, "vk_menu.cpp: no Death Link row, or it not kept")
     sh = (ROOT / "scripts" / "linux" / "appimage.sh").read_text(encoding="utf-8")
     check(all('cp -a third_party/%s "$T/third_party/"' % d in sh for d in ("mbedtls", "cjson", "archipelago", "stb_image")),
           "appimage.sh: a library the Archipelago parts compile, or the logo, not in the image")

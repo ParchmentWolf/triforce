@@ -107,6 +107,8 @@ int hos_netplay_fallen_near(const float at[3]);
 void hos_netplay_give_fairy(int to);
 static int g_give;
 static int64_t g_gave_at;
+static int has_fairy(void);
+void hos_ap_game_died(void);
 int hos_oot_death_request(const char *name) {
     if (!strcmp(name, "Dm_SY_OutBottleFairy")) {   /* (a bottled fairy used by a fallen player's body: theirs, not ours) */
         const int64_t now = hos_now_ns();
@@ -119,6 +121,7 @@ int hos_oot_death_request(const char *name) {
         return 1;
     }
     if (strcmp(name, GAME_OVER)) return 0;
+    if (!has_fairy()) hos_ap_game_died();   /* (Archipelago's Death Link: a death no fairy saves, host/ap_game.c) */
     if (g_release) {   /* (Respawn: this one through, the game over runs) */
         g_release = 0, g_down = 0;
         hos_log("netplay death: respawn, the game over goes on");
@@ -332,6 +335,13 @@ void hos_oot_death_revive_go(void) {
     hos_log("netplay death: revived: the game over lets the fairy in the bottle revive us");
 }
 int hos_oot_link_life(void) { return link_life(); }
+/* (Archipelago's Death Link, host/ap_game.c) Link's life 0: the game's own death follows, a bottled fairy's revive with it.
+   1 written */
+int hos_oot_death_kill(void) {
+    const uint64_t lc = oot_link_component(0x2b8 / 8), v = lc ? oot_game_ptr(lc + 0x1c10) : 0;
+    const int32_t zero = 0;
+    return v && oot_game_poke(v + 8, &zero, 4);
+}
 
 /* the revive's bottles (the game keeps them in its game data, not the pouch: PlayerStatus.AssignableItem.BottleInfo.Bottle<A-E>
    .IsValid, a bool, and .BottleItem, an enum of Empty, Fairy, BlueFire...): all five as they are (keys and values), and the one
