@@ -68,6 +68,8 @@ def main():
     check("+++ b/data/ap_models.json" in patch and '"Progressive Sword": "Kokiri Sword",' in patch and '"Progressive Bow": "Bow",' in patch
           and '"same_names": [' in patch and "+pub fn donor(d: &Data, game: &str, item: &str) -> Option<String> {" in patch,
           "02 patch: no table of the remake's own models for other games' items")
+    check('"2 Ship 2 Harkinian (MM)"' in patch and '"Hero\'s Shield": "Hylian Shield",' in patch and '"Gilded Sword": "Biggoron Sword",' in patch,
+          "02 patch: 2 Ship 2 Harkinian's items not given the remake's own models")
     check("+fn donor_parts(rf: &mut Romfs, work: &P, donor: &str) -> Res<Parts> {" in patch
           and "super::item::stage_models(rf, work, outs, &foreign, &forms, &models)" in patch and "+    pub games: BM<String, String>," in patch,
           "02 patch: other games' items not given the remake's own model")
