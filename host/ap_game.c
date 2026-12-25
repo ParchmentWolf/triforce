@@ -77,6 +77,14 @@ static Got got_events[64];
 static unsigned got_w, got_r;
 static int link_said;        /* (the save is not the room's: said once) */
 static int64_t busy_since, last_poll;
+/* (Death Link, the room's DeathLink tag: host/ap_client.c) */
+static int death_on, death_due, death_out, death_down;
+static int64_t death_dealt;   /* (when a death came in and Link's life was set to 0: his game over then is not told again) */
+#define DEATH_ECHO_NS 20000000000LL
+int oot_game_free_play(void);
+int hos_oot_menu_front(void);
+int hos_oot_link_life(void);
+int hos_oot_death_kill(void);
 /* (the Console's recovery commands, host/ap_client.c: kept in the room's folder, ap_console.txt, a choice a line; done on the
    game's thread: link_ask 1 /link, 2 /link keep; again: a record to hand over once more, /resend) */
 static int paused, link_ask, handing_told;
@@ -153,6 +161,7 @@ static void clear_locked(void) {
     for (int i = 0; i < nquiet; i++) free(quiet[i]);
     free(quiet), quiet = NULL, nquiet = 0;
     nout = 0, goal_due = goal_sent = 0, room_on = 0, link_said = 0, busy_since = 0, asked[0] = 0;
+    death_due = death_out = death_down = 0, death_dealt = 0;
     paused = link_ask = handing_told = 0, again_n = 0, handing[0] = 0;
 }
 
@@ -364,6 +373,42 @@ int hos_ap_game_entry(int i, int64_t *item, int *player, int *skipped) {
     return ok;
 }
 int hos_ap_game_on(void) { return room_on; }
+
+/* host/ap_client.c: the slot plays Death Link (its slot data's death_link, or the Console's /deathlink) */
+void hos_ap_game_death_link(int on) {
+    AcquireSRWLockExclusive(&g_lock);
+    death_on = on;
+    if (!on) death_due = 0, death_out = 0;
+    ReleaseSRWLockExclusive(&g_lock);
+}
+int hos_ap_game_death_link_on(void) { return death_on; }
+
+/* host/ap_client.c: another player's death came: Link dies once he is in control again */
+void hos_ap_game_death_in(void) {
+    AcquireSRWLockExclusive(&g_lock);
+    if (death_on) death_due = 1;
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
+/* host/ap_client.c: our death to tell the room, 1 once per death */
+int hos_ap_game_death_take(void) {
+    AcquireSRWLockExclusive(&g_lock);
+    const int d = death_out;
+    death_out = 0;
+    ReleaseSRWLockExclusive(&g_lock);
+    return d;
+}
+
+/* host/oot_death.c, on the game's thread: Link's game over asked for and no fairy to save him (each frame while it is held) */
+void hos_ap_game_died(void) {
+    AcquireSRWLockExclusive(&g_lock);
+    if (room_on && death_on && !death_down) {
+        death_down = 1;
+        if (death_dealt && hos_now_ns() - death_dealt < DEATH_ECHO_NS) hos_log("archipelago: Link died of the room's Death Link: not told again");
+        else death_out = 1, hos_log("archipelago: Link died: the room's Death Link is told");
+    }
+    ReleaseSRWLockExclusive(&g_lock);
+}
 int hos_ap_game_paused(void) { return paused; }
 void hos_ap_game_pause(int on) {
     AcquireSRWLockExclusive(&g_lock);
@@ -517,6 +562,12 @@ void hos_ap_game_tick(Ctx *c) {
         return;
     }
     link_said = 0;
+    if (hos_oot_link_life() > 0) death_down = 0;   /* (alive again: his next death is a new one) */
+    if (death_due && death_on && oot_game_free_play() && !hos_oot_menu_front() && hos_oot_link_life() > 0) {   /* (in control: it lands now) */
+        death_due = 0;
+        if (hos_oot_death_kill()) death_dealt = now, hos_log("archipelago: another player's death: Link's life set to 0");
+        else hos_log("archipelago: another player's death: Link's life could not be written");
+    }
     /* (the checks: found in two reads in a row) */
     for (int i = 0; i < nlocs; i++) {
         Loc *L = &locs[i];

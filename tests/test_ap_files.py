@@ -6,7 +6,9 @@
 - our patch puts the slot's whole patch in its slot data (the game builds its mod from the room, nothing downloaded), and
   OOTRR's settings-string makes a settings file a settings string;
 - NetPlay's Archipelago page's Setting File (Export) writes the Randomizer page's settings, then asks the host (HOS_OPT_AP_FILE_ASK),
-  which writes multiworld/<Player>.yaml: name, game OOTRR, the settings string; and says what became of it.
+  which writes multiworld/<Player>.yaml with OOTRR's ap-yaml: name, game, every setting by name; and says what became of it;
+- the apworld makes each slot's world itself from those settings (its Python port of OOTRR's logic, archipelago/ootrr/port,
+  with the tables OOTRR's ap-port-data writes at the pack), so no host needs OOTRR.
 
 python -I -B tests/test_ap_files.py
 """
@@ -36,12 +38,11 @@ def main():
     check('Some("settings-string") => slice_cmd::settings_string' in patch and "pub fn settings_string(" in patch,
           "02 patch: no settings-string command")
     host = (ROOT / "host" / "ap_files.c").read_text(encoding="utf-8")
-    check('{tool, "settings-string", wanted, NULL}' in host and '"settings string: "' in host and '"game: Ocarina of Time NX2\\n"' in host and '"Ocarina of Time NX2:\\n"' in host
-          and '"  settings_string: \\"%s\\"\\n"' in host and 'snprintf(out, sizeof out, "%s%c%s.yaml", dir, sep, file);' in host,
-          "ap_files.c: the player file not written from OOTRR's settings string")
-    check('{tool, "settings-string", "triforce", NULL}' in host and '"  preset: triforce\\n"' in host and "!strcmp(code, preset)" in host,
-          "ap_files.c: settings as the Triforce preset's not written as the preset")
-    check('+GAME = "Ocarina of Time NX2"' in patch and '+PATCH_EXT = ".aptriforce"' in patch and 'no host.yaml group: no host runs OOTRR' in patch and "has no world bundle: export the Setting File again" in patch
+    check('{tool, "settings-string", wanted, NULL}' in host and '"settings string: "' in host and '{tool, "ap-yaml", at, name, out, death_link(game) ? "--death-link" : NULL, NULL}' in host
+          and 'snprintf(out, sizeof out, "%s%c%s.yaml", dir, sep, file);' in host, "ap_files.c: the player file not written by OOTRR's ap-yaml")
+    check('Some("ap-yaml") => ap_port::yaml' in patch and '+    o.push_str(&format!("name: {}\\ngame: Ocarina of Time NX2\\nOcarina of Time NX2:\\n", yaml_text(name)));' in patch
+          and '+        Value::Str(c) if c == "random" => "randomized".to_string(),' in patch, "02 patch: no ap-yaml, or it not the apworld's game and names")
+    check('+GAME = "Ocarina of Time NX2"' in patch and '+PATCH_EXT = ".aptriforce"' in patch and 'no host.yaml group: no host runs OOTRR' in patch and "A slot's world is made here from its settings (port/)" in patch
           and '"game": "OOTRR",   # (Triforce)' in patch and '"game": "Ocarina of Time NX2"' in patch, "02 patch: the world not its own game, Triforce")
     check("+++ b/data/presets/triforce.json" in patch and '("triforce", include_str!' in patch and '"skip_tower_escape": false' in patch,
           "02 patch: no Triforce preset")
@@ -56,17 +57,38 @@ def main():
     check("{TAB_NP_AP, kApFile," in menu and "if (id == HOS_OPT_AP_FILE_SAID)" in menu, "vk_menu.cpp: no Setting File row, or its word not taken")
     replay = (ROOT / "gpu" / "vk" / "vk_replay.cpp").read_text(encoding="utf-8")
     check("if (id == HOS_OPT_AP_FILE_ASK) return menu_take_ap_file_ask();" in replay, "vk_replay.cpp: the ask not answered")
-    check('{tool, "ap-export", "--settings", at, "--seed", seed, "--out", made, NULL}' in host and "stbi_zlib_compress(raw, (int)n, &zn, 8)" in host
-          and "mbedtls_base64_encode(" in host and '"  bundle: \\"%s\\"\\n"' in host and "#define STB_IMAGE_WRITE_STATIC" in host,
-          "ap_files.c: custom settings' world not made into the file as its bundle")
-    check("class TriforceBundle(FreeText):" in patch and "+    bundle: TriforceBundle" in patch and "zlib.decompress(base64.b64decode(packed))" in patch,
-          "02 patch: the apworld does not take a world bundle")
+    check("ap-export" not in host and "bundle" not in host and "stbi_" not in host and "base64" not in host,
+          "ap_files.c: a world bundle still made into the file")
+    check("+    bundle: TriforceBundle" not in patch and "+class TriforceBundle" not in patch, "02 patch: the apworld still takes a world bundle")
+    check('Some("ap-port-data") => ap_port::port_all' in patch and '+    r = subprocess.run([a.ootrr, "ap-port-data", os.path.join(data, "port")])' in patch
+          and "+++ b/archipelago/ootrr/port/prepare.py" in patch and "self.b = Bundle(port.make(values, f\"ap{self.multiworld.seed}p{self.player}\"))" in patch,
+          "02 patch: the apworld does not make the slot's world itself")
+    check("+OOTRROptions, KINDS = _dataclass()" in patch and "+    options_presets = option_presets()" in patch and '+AP_NAME: Dict[str, str] = {"random": "randomized"}' in patch,
+          "02 patch: OOTRR's settings not the apworld's options, or its presets not option presets")
+    check("+++ b/data/ap_models.json" in patch and '"Progressive Sword": "Kokiri Sword",' in patch and '"Progressive Bow": "Bow",' in patch
+          and '"same_names": [' in patch and "+pub fn donor(d: &Data, game: &str, item: &str) -> Option<String> {" in patch,
+          "02 patch: no table of the remake's own models for other games' items")
+    check("+fn donor_parts(rf: &mut Romfs, work: &P, donor: &str) -> Res<Parts> {" in patch
+          and "super::item::stage_models(rf, work, outs, &foreign, &forms, &models)" in patch and "+    pub games: BM<String, String>," in patch,
+          "02 patch: other games' items not given the remake's own model")
+    check('+    fields.append(("death_link", DeathLink))' in patch and '+            "death_link": bool(self.options.death_link.value),' in patch
+          and '+    o.push_str(&format!("  death_link: {death}\\n"));' in patch, "02 patch: no Death Link option, slot data or player file line")
+    client = (ROOT / "host" / "ap_client.c").read_text(encoding="utf-8")
+    check('"Bounced"' in client and 'cJSON_AddStringToObject(cmd, "cmd", "Bounce");' in client and '"ConnectUpdate"' in client
+          and 'cJSON_GetObjectItemCaseSensitive(sd, "death_link")' in client and '!strcmp(cmd, "deathlink")' in client,
+          "ap_client.c: Death Link not joined, sent or taken")
+    game = (ROOT / "host" / "ap_game.c").read_text(encoding="utf-8")
+    check("oot_game_free_play() && !hos_oot_menu_front()" in game and "hos_oot_death_kill()" in game and "DEATH_ECHO_NS" in game,
+          "ap_game.c: a death from the room not held till Link is in control, or ours sent back")
+    death = (ROOT / "host" / "oot_death.c").read_text(encoding="utf-8")
+    check("if (!has_fairy()) hos_ap_game_died();" in death and "int hos_oot_death_kill(void)" in death, "oot_death.c: Link's death not told to Death Link")
+    check("kApDeathLink" in menu and '"ap_death_link="' in menu, "vk_menu.cpp: no Death Link row, or it not kept")
     sh = (ROOT / "scripts" / "linux" / "appimage.sh").read_text(encoding="utf-8")
     check(all('cp -a third_party/%s "$T/third_party/"' % d in sh for d in ("mbedtls", "cjson", "archipelago", "stb_image")),
           "appimage.sh: a library the Archipelago parts compile, or the logo, not in the image")
     if fails:
         sys.exit(1)
-    print("multiworld: the apworld packed, the player file made from the Randomizer page's settings")
+    print("multiworld: the apworld packed and makes each world itself, the player file every setting by name")
     print("PASS")
 
 

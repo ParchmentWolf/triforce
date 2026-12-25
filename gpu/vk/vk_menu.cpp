@@ -261,7 +261,7 @@ constexpr char kNpDiffRow[] = "Difficulty";   // ((Triforce) NetPlay's pages
 constexpr char kNpReviveRow[] = "Revival Settings";
 // ((Triforce) NetPlay's Connectors: the Archipelago page's row and its rows (its fields kept in connectors_options.ini, ap_field)
 constexpr char kApRow[] = "Archipelago";
-constexpr char kApIp[] = "Host", kApPort[] = "Port", kApPlayer[] = "Player", kApConnect[] = "Connect", kApFile[] = "Setting File", kApConsole[] = "Console",
+constexpr char kApIp[] = "Host", kApPort[] = "Port", kApPlayer[] = "Player", kApDeathLink[] = "Death Link", kApConnect[] = "Connect", kApFile[] = "Setting File", kApConsole[] = "Console",
                kApPassword[] = "Password", kApDefaults[] = "Default Settings";   // ((Triforce) the Graphics tab's row that opens the DLSS 5 page)
 // ((Triforce) and the YTL connector's (its fields in connectors_options.ini too: ytl_ip, ytl_port; its Connect: ytl_connect)
 constexpr char kYtlRow[] = "YTL";
@@ -3777,6 +3777,9 @@ Row rows[] = {
     {TAB_NETPLAY, kYtlRow, nullptr, 0, 0, 0, nullptr, "Connects the game to a YTL server: its address and port."},
     MENU_HEADING(TAB_NP_AP, "Multiworld Settings"),   // ((Triforce) the player's own: their slot and their settings file)
     {TAB_NP_AP, kApPlayer, nullptr, 0, 0, 0, nullptr, "Your slot's name in the multiworld: the player name in your Archipelago YAML."},
+    {TAB_NP_AP, kApDeathLink, nullptr, 0, 0, 0, nullptr,
+     "Death Link, written into your Setting File: when you die, everyone in the room with Death Link on dies too, and their deaths "
+     "reach you (held until you are back in control of Link). The room's own setting is the one played."},
     {TAB_NP_AP, kApFile, nullptr, 0, 0, 0, nullptr,
      "Creates a Player/Setting file from your current randomizer settings in Gameplay>Game Modes>Randomizer at "
      "'./multiworld/<player>.yaml'. Pass the yaml and .apworld to the host to generate custom multiworlds using Triforce."},
@@ -6615,6 +6618,7 @@ std::string connectors_path() {
     return p.substr(0, p.find_last_of("\\/") + 1) + "connectors_options.ini";
 }
 const char* const kApKeys[kApFields] = {"ap_ip", "ap_port", "ap_player", "ap_password"};
+bool ap_death_link = false;   // ((Triforce) the Death Link row's, connectors_options.ini ap_death_link: for the Setting File
 void connectors_load() {
     FILE* f = fopen(connectors_path().c_str(), "r");
     if (!f) return;
@@ -6629,6 +6633,7 @@ void connectors_load() {
             if (!strcmp(line, kApKeys[k])) ap_values[k] = v;
         for (int k = 0; k < 2; k++)
             if (!strcmp(line, kYtlKeys[k])) ytl_values[k] = v;
+        if (!strcmp(line, "ap_death_link")) ap_death_link = v == "1";
     }
     fclose(f);
 }
@@ -6636,6 +6641,7 @@ void connectors_save() {
     std::string out = "# The connectors to other multiplayer services (Options > NetPlay > Connectors).\n";
     for (int k = 0; k < kApFields; k++) out += std::string(kApKeys[k]) + "=" + ap_values[k] + "\n";
     for (int k = 0; k < 2; k++) out += std::string(kYtlKeys[k]) + "=" + ytl_values[k] + "\n";
+    out += std::string("ap_death_link=") + (ap_death_link ? "1" : "0") + "\n";
     if (!file_writers::write_whole(connectors_path(), out) && !file_writers::stopping())
         if (FILE* f = fopen(connectors_path().c_str(), "wb")) fwrite(out.data(), 1, out.size(), f), fclose(f);
 }
@@ -6842,6 +6848,8 @@ float row_value_cell(ui::Ctx& c, const Row& r, ImVec2 va, ImVec2 vb, bool select
             choice_cell(c, va, vb, v, selected, false, false, (nf < AP_FIELD_IP && !net_usable()) || net_field_locked(nf));
         } else if (r.name == kYtlConnect) {   // ((Triforce) the YTL connector: not yet (ytl_connect)
             action_cell(c, va, vb, "Under Development", selected, true);
+        } else if (r.name == kApDeathLink) {   // ((Triforce) Death Link, for the Setting File
+            choice_cell(c, va, vb, ap_death_link ? "On" : "Off", selected, true, true, false);
         } else if (r.name == kApFile) {   // ((Triforce) the player file: what became of the last, or Make
             const int said = ap_file_said.load(std::memory_order_acquire);
             action_cell(c, va, vb, said == HOS_AP_FILE_MAKING ? "Exporting..." : said == HOS_AP_FILE_DONE ? "Exported"
@@ -17139,6 +17147,11 @@ void menu_tick() {
         else if (press[7] && r.name == kNetHost) {   // ((Triforce) NetPlay: host and join, or end the session
             if (net_usable()) host->netplay(HOS_NETPLAY_HOST, 0, nullptr, 0);
             press[7] = false, changed = true;
+        }
+        else if ((press[7] || press[3] || press[4]) && r.name == kApDeathLink) {   // ((Triforce) Death Link: on or off, kept
+            ap_death_link = !ap_death_link;
+            connectors_save();
+            press[7] = press[3] = press[4] = false, changed = true;
         }
         else if (press[7] && r.name == kApFile) {   // ((Triforce) the player file: the Randomizer page's settings written, then the host asked
             if (ap_file_said.load() != HOS_AP_FILE_MAKING && rando_settings_write()) ap_file_said.store(HOS_AP_FILE_MAKING), ap_file_ask.store(1);

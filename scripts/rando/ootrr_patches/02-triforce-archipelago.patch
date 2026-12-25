@@ -1,5 +1,5 @@
 diff --git a/archipelago/ootrr/__init__.py b/archipelago/ootrr/__init__.py
-index 20eae77..5c1a87b 100644
+index 20eae77..d54bb84 100644
 --- a/archipelago/ootrr/__init__.py
 +++ b/archipelago/ootrr/__init__.py
 @@ -2,7 +2,6 @@ import typing
@@ -10,7 +10,7 @@ index 20eae77..5c1a87b 100644
  import sys
  import zipfile
  from typing import Any, Dict, List, Mapping, Optional, Set
-@@ -12,7 +11,6 @@ from Fill import FillError, fill_restrictive
+@@ -12,16 +11,15 @@ from Fill import FillError, fill_restrictive
  from worlds.AutoWorld import LogicMixin, WebWorld, World
  from worlds.Files import APPlayerContainer
  
@@ -18,7 +18,10 @@ index 20eae77..5c1a87b 100644
  
  from . import components as _components
  from .logic import Bundle, Sweep
-@@ -21,7 +19,7 @@ from .tables import FILLER, GAME, GIVE, ITEM_GROUPS, ITEM_NAME_TO_ID, LOCATION_N
+-from .options import OOTRROptions
+-from .tables import FILLER, GAME, GIVE, ITEM_GROUPS, ITEM_NAME_TO_ID, LOCATION_NAME_TO_ID, QUIET, bundle, presets
++from .options import OOTRROptions, option_presets
++from .tables import FILLER, GAME, GIVE, ITEM_GROUPS, ITEM_NAME_TO_ID, LOCATION_NAME_TO_ID, QUIET
  
  PATCH_FORMAT = "ootrr-ap-patch"
  PATCH_VERSION = 1
@@ -78,46 +81,56 @@ index 20eae77..5c1a87b 100644
  class OOTRRItem(Item):
      game = GAME
  
-@@ -133,8 +87,7 @@ class OOTRRWorld(World):
+@@ -116,6 +70,7 @@ class OOTRRState(LogicMixin):
+ 
+ class OOTRRWeb(WebWorld):
+     theme = "grass"
++    options_presets = option_presets()
+ 
+ 
+ class OOTRRWorld(World):
+@@ -133,8 +88,7 @@ class OOTRRWorld(World):
      location_name_to_id = LOCATION_NAME_TO_ID
      item_name_groups = ITEM_GROUPS
      origin_region_name = "Menu"
 -    settings_key = "ootrr_options"
 -    settings: typing.ClassVar[OOTRRSettings]
-+    # (Triforce) no host.yaml group: no host runs OOTRR. A world is a preset or the bundle a player's Triforce made
++    # (Triforce) no host.yaml group: no host runs OOTRR. A slot's world is made here from its settings (port/)
  
      b: Bundle
      dead: List[str]
-@@ -146,14 +99,22 @@ class OOTRRWorld(World):
+@@ -146,18 +100,18 @@ class OOTRRWorld(World):
          bad: List[str] = sorted(n for n, k in self.options.start_inventory.value.items() if k > 0 and n not in GIVE)
          if bad:
              raise ValueError(f"OOTRR: {self.player_name}'s start_inventory has {', '.join(bad)}, which OOTRR cannot hand over. Remove it, or use the starting items of the OOTRR settings")
-+        packed: str = "".join(str(self.options.bundle.value or "").split())
-         text: str = str(self.options.settings_string.value or "").strip()
+-        text: str = str(self.options.settings_string.value or "").strip()
 -        if text:
-+        if packed:   # (Triforce) the world made by the player's game (its Setting File): nothing to run here
-+            import base64
-+            import zlib
-             try:
+-            try:
 -                exe: str = str(self.settings.ootrr_exe)
 -            except FileNotFoundError as e:
 -                raise ValueError(f"OOTRR: {self.player_name} uses an OOTRR settings string, which needs the OOTRR app on this computer. Set ootrr_options.ootrr_exe in host.yaml") from e
 -            pid: str = "custom settings"
 -            self.b = export_custom(exe, text, f"ap{self.multiworld.seed}p{self.player}")
-+                raw: Dict[str, Any] = json.loads(zlib.decompress(base64.b64decode(packed)).decode("utf-8"))
-+                self.b = Bundle(raw)
-+            except Exception as e:
-+                raise ValueError(f"Triforce: {self.player_name}'s world bundle could not be read ({e}). Export the Setting File again") from e
-+            unknown = [n for n in self.b.free_names if n not in LOCATION_NAME_TO_ID] + [n for n in set(self.b.pool) if n not in ITEM_NAME_TO_ID]
-+            if unknown:
-+                raise ValueError(f"Triforce: {self.player_name}'s Setting File is from another Triforce version than this apworld ({len(unknown)} unknown names, for example {unknown[0]!r}). Use the apworld of the same Triforce build")
-+            pid: str = "Triforce world bundle"
-+        elif text:   # (Triforce) a settings string alone: its world is made by the player's Triforce, not here
-+            raise ValueError(f"Triforce: {self.player_name}'s file has no world bundle: export the Setting File again from Triforce (Options > NetPlay > Connectors > Archipelago)")
-         else:
-             pid = presets()[self.options.preset.value]["id"]
-             self.b = bundle(pid)
-@@ -446,7 +407,7 @@ class OOTRRWorld(World):
+-        else:
+-            pid = presets()[self.options.preset.value]["id"]
+-            self.b = bundle(pid)
+-            pid += " preset"
++        # (Triforce) the slot's logic from its own settings, made here by the apworld's Python port of OOTRR's logic
++        from . import port
++        from .options import values_of
++        values = values_of(self.options)
++        bad = port.problems(values)
++        if bad:
++            raise ValueError(f"Triforce: {self.player_name}'s settings cannot go together: {bad[0]}")
++        try:
++            self.b = Bundle(port.make(values, f"ap{self.multiworld.seed}p{self.player}"))
++        except (port.SettingsError, port.RuleError) as e:
++            raise ValueError(f"Triforce: {self.player_name}'s settings make no world: {e}") from e
++        pid: str = "settings"
+         held: Dict[str, int] = {}
+         for n in self.b.pool:
+             held[n] = held.get(n, 0) + 1
+@@ -446,7 +400,7 @@ class OOTRRWorld(World):
              "format": PATCH_FORMAT,
              "version": PATCH_VERSION,
              "app": self.b.app,
@@ -126,7 +139,7 @@ index 20eae77..5c1a87b 100644
              "preset": self.b.preset,
              "settings": self.b.settings,
              "seed": self.b.seed,
-@@ -474,10 +435,9 @@ class OOTRRWorld(World):
+@@ -474,10 +428,9 @@ class OOTRRWorld(World):
          return record_key("archipelago", self.multiworld.seed_name, self.player)
  
      def generate_output(self, output_directory: str) -> None:
@@ -140,13 +153,15 @@ index 20eae77..5c1a87b 100644
  
      def fill_slot_data(self) -> Mapping[str, Any]:
          patch: Dict[str, Any] = self.patch()
-@@ -495,4 +455,7 @@ class OOTRRWorld(World):
+@@ -495,4 +448,9 @@ class OOTRRWorld(World):
              "ids": {n: self.location_name_to_id[n] for n in detect},
              "spare": {str(self.item_name_to_id[n]): keys for n, keys in self.spares().items()},
              "quiet": [r["key"] for r in patch["remote"] + patch["start"] + patch["extra"] if r["item"] in QUIET],
 +            # (Triforce) the slot's whole patch, as its .apootrr holds it: a game that connects builds its mod from the room
 +            # itself, with nothing downloaded or installed
 +            "patch": patch,
++            # (Triforce) Death Link: the game joins the room's DeathLink tag with it on
++            "death_link": bool(self.options.death_link.value),
          }
 diff --git a/archipelago/ootrr/archipelago.json b/archipelago/ootrr/archipelago.json
 index 3551ddd..9da371e 100644
@@ -159,6 +174,30 @@ index 3551ddd..9da371e 100644
  	"minimum_ap_version": "0.6.7",
  	"world_version": "0.4.2",
  	"authors": ["OOTRR team"]
+diff --git a/archipelago/ootrr/client.py b/archipelago/ootrr/client.py
+index 261da1b..c4732af 100644
+--- a/archipelago/ootrr/client.py
++++ b/archipelago/ootrr/client.py
+@@ -12,7 +12,7 @@ from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Sequence, S
+ from CommonClient import ClientCommandProcessor, CommonContext, get_base_parser, gui_enabled, handle_url_arg, logger, server_loop
+ from NetUtils import ClientStatus
+ 
+-from .tables import GAME, LOCATION_NAME_TO_ID, bundle
++from .tables import GAME, LOCATION_NAME_TO_ID
+ 
+ # Skip Zelda Meeting gives these checks' items at new game, so the scene that would set their own
+ # flags never plays. The send off after that scene is marked as played at new game then, and
+@@ -395,8 +395,8 @@ class OOTRRContext(CommonContext):
+         room = self.room
+         if "detect" in sd:
+             raw = {n: (list(v[0]), list(v[1])) for n, v in sd["detect"].items()}
+-        else:
+-            raw = bundle(sd.get("preset", "default")).detect
++        else:   # (Triforce) every slot's data has its detect table: there are no preset bundles to fall back on
++            raw = {}
+         uses: Dict[str, int] = {}
+         for f, k in raw.values():
+             for x in set(f) | set(k):
 diff --git a/archipelago/ootrr/components.py b/archipelago/ootrr/components.py
 index 5d50939..2929ddd 100644
 --- a/archipelago/ootrr/components.py
@@ -175,46 +214,3594 @@ index 5d50939..2929ddd 100644
 -components.append(Component("OOTRR Client", func=run_client, game_name="OOTRR", component_type=Type.CLIENT, supports_uri=True))
 +# (Triforce) no launcher client: the game connects to the room itself (Triforce's NetPlay tab, Connectors > Archipelago)
 diff --git a/archipelago/ootrr/options.py b/archipelago/ootrr/options.py
-index 6697238..9f8bb3f 100644
+index 6697238..9fbebbb 100644
 --- a/archipelago/ootrr/options.py
 +++ b/archipelago/ootrr/options.py
-@@ -18,13 +18,20 @@ Preset = _preset_choice()
+@@ -1,28 +1,87 @@
+-from dataclasses import dataclass
++from dataclasses import make_dataclass
++from typing import Any, Dict, List
  
+-from Options import Choice, FreeText, OptionDict, PerGameCommonOptions
++from Options import Choice, DeathLink, DefaultOnToggle, OptionDict, OptionSet, PerGameCommonOptions, Range, Toggle
  
- class SettingsString(FreeText):
+-from .tables import presets
++from . import port
+ 
++# (Triforce) OOTRR's own skips and speedups: Triforce's FasterQuest settings do them in the game, so a slot keeps them off
++FORCED: Dict[str, Any] = {"skip_intro": False, "skip_cutscenes": "off", "faster_chests": False, "skip_first_pickup_text": False,
++                          "skip_area_intros": False, "skip_tower_escape": False}
+ 
+-def _preset_choice() -> type:
+-    ps = presets()
+-    attrs = {"__doc__": "The OOTRR settings preset this world is built from. Each one is a full set of OOTRR settings:\n\n" + "\n".join(f"{p['name']}: {p['tip']}" for p in ps), "display_name": "Preset"}
+-    for k, p in enumerate(ps):
+-        attrs[f"option_{p['id']}"] = k
+-    attrs["default"] = next((k for k, p in enumerate(ps) if p["id"] == "default"), 0)
+-    return type("Preset", (Choice,), attrs)
+ 
++# Archipelago keeps "random" for its own roll: OOTRR's Random choice (OOTRR rolls it from the room's seed) is "randomized" here
++AP_NAME: Dict[str, str] = {"random": "randomized"}
++OOTRR_ID: Dict[str, str] = {v: k for k, v in AP_NAME.items()}
+ 
+-Preset = _preset_choice()
+ 
++def _doc(s: Dict[str, Any], extra: str = "") -> str:
++    tip = s.get("tip") or s["label"]
++    return tip + (("\n\n" + extra) if extra else "")
+ 
+-class SettingsString(FreeText):
 -    """An OOTRR settings string, copied from the OOTRR app. When it is set, it replaces the preset.
--
+ 
 -    Generating a world from a settings string runs the OOTRR app on the computer that generates the room, so that computer needs ootrr_options.ootrr_exe in its host.yaml."""
-+    """(Triforce) The settings Triforce's Setting File was exported from, as OOTRR's settings string: for the reader. The world
-+    is the bundle beside it (made by the player's Triforce); a settings string alone is refused (export the file again)."""
-     display_name = "OOTRR settings string"
-     default = ""
- 
- 
-+class TriforceBundle(FreeText):
-+    """(Triforce) The world these settings make, as Triforce's Setting File writes it (its Export: the world's OOTRR bundle,
-+    zlib-compressed and base64): when it is set, it replaces the settings string and the preset, and the computer that
-+    generates the room needs no OOTRR of its own. Item placement is the room's, rolled anew at every generate."""
-+    display_name = "Triforce world bundle"
-+    default = ""
+-    display_name = "OOTRR settings string"
+-    default = ""
++def _class_name(sid: str) -> str:
++    return "".join(p.capitalize() for p in sid.split("_"))
 +
 +
++def offered() -> Dict[str, List[Any]]:
++    """The settings offered here, with the choices OOTRR takes on their own (one it never applies is left out). A value
++    refused only together with others (like silver rupees without chests) stays: the generate names the clash."""
++    from .port.plan import APPLIED, UNCHANGED, plan
++    sch = port.schema()
++    base = sch.defaults()
++    base.update(FORCED)
++    out: Dict[str, List[Any]] = {}
++    for s in sch.settings:
++        sid = s["id"]
++        if s.get("unsupported") or s.get("legacy") or sid in FORCED:
++            continue
++        if sid in UNCHANGED and sid not in APPLIED:
++            continue
++        if sid in ("shuffle_scrubs", "shuffle_hideoutkeys"):
++            continue
++        if s["kind"] != "choice":
++            out[sid] = []
++            continue
++        keep = []
++        for c in s["choices"]:
++            v = dict(base)
++            v[sid] = c["id"]
++            p = plan(v)
++            never = (sid == "bridge" and c["id"] not in ("vanilla", "dungeons", "medallions")) or (sid == "shuffle_entrances" and c["id"] in ("overworld", "everything"))
++            if not p.r.bad and not never:
++                keep.append(c["id"])
++        if len(keep) > 1:
++            out[sid] = keep
++    return out
++
++
++def _option(s: Dict[str, Any], values: List[Any]) -> type:
++    name = _class_name(s["id"])
++    kind = s["kind"]
++    attrs: Dict[str, Any] = {"display_name": s["label"], "__module__": __name__}
++    if kind == "toggle":
++        attrs["__doc__"] = _doc(s)
++        return type(name, (DefaultOnToggle if s["default"] else Toggle,), attrs)
++    if kind == "choice":
++        labels = {c["id"]: c for c in s["choices"]}
++        attrs["__doc__"] = _doc(s, "\n".join(f"{AP_NAME.get(c, c)}: {labels[c].get('tip') or labels[c]['label']}" for c in values))
++        for k, c in enumerate(values):
++            attrs[f"option_{AP_NAME.get(c, c)}"] = k
++        attrs["default"] = values.index(s["default"]) if s["default"] in values else 0
++        return type(name, (Choice,), attrs)
++    if kind == "number":
++        attrs["__doc__"] = _doc(s)
++        attrs["range_start"], attrs["range_end"], attrs["default"] = s["min"], s["max"], s["default"]
++        return type(name, (Range,), attrs)
++    if kind == "multi":
++        attrs["__doc__"] = _doc(s, "Any of: " + ", ".join(c["id"] for c in s["choices"]))
++        attrs["valid_keys"] = frozenset(c["id"] for c in s["choices"])
++        attrs["default"] = frozenset(s["default"])
++        return type(name, (OptionSet,), attrs)
++    attrs["__doc__"] = _doc(s, "Location names, as OOTRR spells them.")
++    attrs["default"] = frozenset(s["default"])
++    return type(name, (OptionSet,), attrs)
+ 
+ 
  class OOTRRPlando(OptionDict):
-     """The OOTRR app's Plandomizer: puts one of your own items at one of your own locations, as location: item.
+@@ -33,8 +92,53 @@ class OOTRRPlando(OptionDict):
+     default = {}
  
-@@ -37,4 +44,5 @@ class OOTRRPlando(OptionDict):
- class OOTRROptions(PerGameCommonOptions):
-     preset: Preset
-     settings_string: SettingsString
-+    bundle: TriforceBundle
-     ootrr_plando: OOTRRPlando
+ 
+-@dataclass
+-class OOTRROptions(PerGameCommonOptions):
+-    preset: Preset
+-    settings_string: SettingsString
+-    ootrr_plando: OOTRRPlando
++def _dataclass():
++    fields = []
++    kinds: Dict[str, str] = {}
++    for s in port.schema().settings:
++        vals = OFFERED.get(s["id"])
++        if vals is None:
++            continue
++        cls = _option(s, vals)
++        globals()[cls.__name__] = cls
++        fields.append((s["id"], cls))
++        kinds[s["id"]] = s["kind"]
++    fields.append(("ootrr_plando", OOTRRPlando))
++    fields.append(("death_link", DeathLink))
++    dc = make_dataclass("OOTRROptions", fields, bases=(PerGameCommonOptions,))
++    dc.__module__ = __name__
++    return dc, kinds
++
++
++OFFERED: Dict[str, List[Any]] = offered()
++OOTRROptions, KINDS = _dataclass()
++
++
++def values_of(options: Any) -> Dict[str, Any]:
++    """The OOTRR settings these options make (every other setting at its default, OOTRR's skips off)."""
++    v = port.schema().defaults()
++    v.update(FORCED)
++    for sid, kind in KINDS.items():
++        o = getattr(options, sid)
++        if kind == "toggle":
++            v[sid] = bool(o.value)
++        elif kind == "choice":
++            v[sid] = OOTRR_ID.get(o.current_key, o.current_key)
++        elif kind == "number":
++            v[sid] = int(o.value)
++        else:
++            v[sid] = sorted(o.value)
++    return v
++
++
++def option_presets() -> Dict[str, Dict[str, Any]]:
++    """OOTRR's presets as option presets (their settings that are options here)."""
++    out: Dict[str, Dict[str, Any]] = {}
++    for p in port.schema().raw.get("presets", []):
++        o: Dict[str, Any] = {}
++        for sid, x in p.get("settings", {}).items():
++            if sid not in KINDS or (KINDS[sid] == "choice" and x not in OFFERED[sid]):
++                continue
++            o[sid] = sorted(x) if isinstance(x, list) else (AP_NAME.get(x, x) if KINDS[sid] == "choice" else x)
++        out[p["name"]] = o
++    return out
+diff --git a/archipelago/ootrr/port/__init__.py b/archipelago/ootrr/port/__init__.py
+new file mode 100644
+index 0000000..e7831b2
+--- /dev/null
++++ b/archipelago/ootrr/port/__init__.py
+@@ -0,0 +1,75 @@
++"""(Triforce) OOTRR's logic in Python: a slot's world and its shuffle (the bundle OOTRR's ap-export makes) from its settings,
++so the host needs no OOTRR program. The tables it reads are OOTRR's own, written by `ootrr ap-port-data` when the apworld is
++packed; its output is checked to match ap-export's, byte for byte, on many rolls."""
++from typing import Any, Dict, List, Optional
++
++from .settings import Schema, SettingsError
++from .rules import RuleError
++
++_cache: Dict[str, Any] = {}
++
++
++def _load(name: str):
++    from ..logic import load_json
++    if name not in _cache:
++        _cache[name] = load_json(f"port/{name}.json")
++    return _cache[name]
++
++
++def schema() -> Schema:
++    if "schema_obj" not in _cache:
++        _cache["schema_obj"] = Schema(_load("schema"))
++    return _cache["schema_obj"]
++
++
++def tables():
++    if "tables" not in _cache:
++        from .spec import Data
++        from .pick import Facts
++        from .prepare import Facts2
++        _cache["tables"] = (Data(_load("data")), Facts(_load("facts")), Facts2(_load("facts2")))
++    return _cache["tables"]
++
++
++def all_names():
++    """Every location and item name a slot can have."""
++    f2 = _load("facts2")
++    return [x["name"] for x in f2["locs"]], [x["name"] for x in f2["items"]] + [x["name"] for x in f2["shop_items"]]
++
++
++def problems(values: Dict[str, Any]) -> List[str]:
++    """Why OOTRR refuses these settings: empty when it takes them."""
++    from .plan import plan, refusals
++    sch = schema()
++    v = dict(values)
++    try:
++        sch.normalize(v)
++        sch.validate(v)
++    except SettingsError as e:
++        return [str(e)]
++    d, f, f2 = tables()
++    return refusals(plan(v), sch.defaults(), f2.kit)
++
++
++def app() -> str:
++    return _load("app")["app"]
++
++
++def make(values: Dict[str, Any], seed: str, preset: str = "custom") -> Dict[str, Any]:
++    """The slot's bundle, as `ootrr ap-export --settings <string> --seed <seed>` writes it."""
++    from .plan import plan, refusals
++    from .prepare import export
++    sch = schema()
++    v = dict(values)
++    sch.normalize(v)
++    sch.validate(v)
++    d, f, f2 = tables()
++    p = plan(v)
++    bad = refusals(p, sch.defaults(), f2.kit)
++    if bad:
++        raise SettingsError("; ".join(bad))
++    b = export(d, f, f2, p, sch.encode(v), preset, seed)
++    b["app"] = app()
++    b["warnings"] = []
++    b["notes"] = []
++    return b
+diff --git a/archipelago/ootrr/port/entr.py b/archipelago/ootrr/port/entr.py
+new file mode 100644
+index 0000000..2a6143c
+--- /dev/null
++++ b/archipelago/ootrr/port/entr.py
+@@ -0,0 +1,143 @@
++from typing import Dict, List, Tuple
++
++from .rng import Rng
++from .rules import RuleError
++from .world import world_json
++
++STEPS = 600
++
++
++def _key_home(name: str):
++    for pre in ("Boss Key (", "Small Key ("):
++        if name.startswith(pre) and name.endswith(")"):
++            return name[len(pre):-1]
++    return None
++
++
++class Wires:
++    def __init__(self, w, tab):
++        ix = {x.name: i for i, x in enumerate(w.exits)}
++
++        def exit_of(a, b):
++            k = f"{a} -> {b}"
++            if k not in ix:
++                raise RuleError(f"the logic has no exit {k}")
++            return ix[k]
++        self.entry, self.exit, self.inner, self.outer, self.land, self.warp = [], [], [], [], [], []
++        for c in tab["spots"]:
++            self.land.append(w.region(c["land"]))
++            self.entry.append(exit_of(*c["entry"]))
++            self.exit.append(exit_of(*c["exit"]))
++            self.inner.append(w.region(c["entry"][1]))
++            self.outer.append(w.region(c["exit"][1]))
++        for d, frm in tab["warps"]:
++            self.warp.append((d, exit_of(frm, tab["spots"][d]["land"])))
++
++
++def wire(w, aw, x: Wires, at: List[int]) -> None:
++    for spot, d in enumerate(at):
++        for e, to in ((x.entry[spot], x.inner[d]), (x.exit[d], x.outer[spot])):
++            w.exits[e].to = to
++            aw.exit_to[e] = to
++    for d, e in x.warp:
++        to = x.land[at.index(d) if d in at else d]
++        w.exits[e].to = to
++        aw.exit_to[e] = to
++
++
++def choose(w, mode: str, seed: str, vanilla: Dict[int, int], free: List[int], tab, aplogic):
++    if mode == "off":
++        return None
++    if mode != "dungeons":
++        raise RuleError(f"shuffle_entrances is {mode}, which this build cannot apply yet")
++    fixed = dict(vanilla)
++    prog = []
++    for l in free:
++        i = fixed.get(l)
++        if i is not None and w.items.adv[i]:
++            prog.append(i)
++        fixed.pop(l, None)
++    keys = []
++    for i in prog:
++        h = _key_home(w.items.names[i])
++        if h is not None and not any(k[0] == i for k in keys):
++            keys.append((i, h))
++    aw = aplogic.World(world_json(w))
++    x = Wires(w, tab)
++
++    base_of = {}
++
++    def fresh():
++        """The search after its start and the fixed items: one per wiring, each search goes on from a copy of it."""
++        key = tuple(aw.exit_to)
++        s = base_of.get("s") if base_of.get("k") == key else None
++        if s is None:
++            s = aplogic.Search(aw)
++            for i, n in w.start:
++                s.cnt[i] += n
++            s.settle(fixed)
++            base_of["k"], base_of["s"] = key, s
++        c = aplogic.Search.__new__(aplogic.Search)
++        c.w = s.w
++        c.cnt = list(s.cnt)
++        c.visited = list(s.visited)
++        c.reached = [list(s.reached[0]), list(s.reached[1])]
++        c.tods = [list(s.tods[0]), list(s.tods[1])]
++        c.open = [list(s.open[0]), list(s.open[1])]
++        c.queued = [list(s.queued[0]), list(s.queued[1])]
++        c.queue = [list(s.queue[0]), list(s.queue[1])]
++        c.dirty = s.dirty
++        c.place = s.place
++        return c
++
++    def search(items):
++        s = fresh()
++        for i in items:
++            s.add(i, 1)
++        s.settle(fixed)
++        return s
++
++    def reach():
++        s = search(prog)
++        return s.won(), [s.loc_access(l) for l in w.real]
++
++    def keys_fit():
++        for k, home in keys:
++            pr = list(prog)
++            if k in pr:
++                at = pr.index(k)
++                pr[at] = pr[-1]
++                pr.pop()
++            s = search(pr)
++            if not any(w.regions[w.locs[l].region].dungeon == home and s.loc_access(l) for l in free):
++                return False
++        return True
++    won, base = reach()
++    if not won:
++        raise RuleError("the logic cannot reach the goal with the shuffled items even before the entrances move")
++    r = Rng.from_text(f"{seed}/entrances")
++    n = len(tab["spots"])
++    cur = list(range(n))
++    tried: Dict[Tuple[int, ...], bool] = {}
++    for _ in range(STEPS):
++        i = r.below(n)
++        k = r.below(n - 1)
++        j = k + 1 if k >= i else k
++        nxt = list(cur)
++        nxt[i], nxt[j] = nxt[j], nxt[i]
++        key = tuple(nxt)
++        if key in tried:
++            good = tried[key]
++        else:
++            good = all(tab["spots"][s]["ok"][d] for s, d in enumerate(nxt))
++            if good:
++                wire(w, aw, x, nxt)
++                ok, got = reach()
++                good = ok and all((not b) or g for b, g in zip(base, got)) and keys_fit()
++            tried[key] = good
++        if good:
++            cur = nxt
++    wire(w, aw, x, cur)
++    if sum(1 for i, d in enumerate(cur) if i != d) == 0:
++        raise RuleError(f"no dungeon entrance could move in {STEPS} tries under these settings, try another seed text")
++    return cur
+diff --git a/archipelago/ootrr/port/pick.py b/archipelago/ootrr/port/pick.py
+new file mode 100644
+index 0000000..1d889b7
+--- /dev/null
++++ b/archipelago/ootrr/port/pick.py
+@@ -0,0 +1,192 @@
++import json
++from typing import Any, Dict, List
++
++from .plan import ALL, DUNGEON, DUNGEONS, OFF, OVERWORLD, VANILLA, Plan, keys_roam
++
++SARIA = "LW Gift from Saria"
++OCARINA_OF_TIME = "HF Ocarina of Time Item"
++KAKARIKO_EXCLUDED = ("HC Malon Egg",)
++EGG_LOC = "HC Malon Egg"
++GERUDO_CARD_LOC = "Hideout Gerudo Membership Card"
++TREASURE_LOC = "Market Treasure Chest Game Reward"
++SWORD_CHEST = "KF Kokiri Sword Chest"
++DUNGEON_REWARD_CAT = "dungeon_reward"
++
++
++def _class(kind: str) -> int:
++    return {"SmallKey": 1, "BossKey": 2, "GanonBossKey": 3, "Map": 4, "Compass": 4}.get(kind, 0)
++
++
++def _keep_of(p: Plan, kind: str):
++    c = _class(kind)
++    return {1: p.keys["small"], 2: p.keys["boss"], 3: p.keys["ganon"], 4: p.keys["map"]}.get(c)
++
++
++def scoped(p: Plan, kind: str) -> bool:
++    return _keep_of(p, kind) == DUNGEON
++
++
++def _dungeon(w, l) -> bool:
++    return w.regions[w.locs[l].region].dungeon is not None
++
++
++def _reason(f, w, p: Plan, row) -> bool:
++    """True when the scanned chest is shuffled."""
++    name = row["name"]
++    l = w.loc(name)
++    if l is None or row["rupee"]:
++        return False
++    if not p.remake and (row["remake_gated"] or row["held_gated"]):
++        return False
++    if not p.trap_chests and row["trap_gated"]:
++        return False
++    if row["upgrade_event"]:
++        return False
++    if name in p.excluded:
++        return True
++    dg = _dungeon(w, l)
++    if p.chests == OFF or (p.chests == OVERWORLD and dg) or (p.chests == DUNGEONS and not dg):
++        return False
++    if name == SWORD_CHEST and not p.kokiri_sword:
++        return False
++    if _keep_of(p, row["vkind"]) == VANILLA:
++        return False
++    return True
++
++
++def _rule_key(w, name):
++    l = w.loc(name)
++    if l is None:
++        return None
++    return (w.locs[l].region, json.dumps(w.locs[l].rule.node))
++
++
++def _covers(world_mode: str, piece: bool, dungeon: bool) -> bool:
++    if world_mode == "off":
++        return False
++    if world_mode == "pieces":
++        return piece
++    if world_mode == "dungeons":
++        return piece or dungeon
++    if world_mode == "overworld":
++        return piece or not dungeon
++    return True
++
++
++class Facts:
++    def __init__(self, raw: Dict[str, Any]):
++        self.raw = raw
++        self.pools = {k: v for k, v in raw["pools"]}
++
++
++def pick(f: Facts, w, p: Plan) -> List[int]:
++    raw = f.raw
++    free: List[int] = []
++    for row in raw["scan"]:
++        opn = row["eligible"] or (row["event"] and (row["event_ok"] or (p.treasure and row["name"] == TREASURE_LOC)))
++        if opn and _reason(f, w, p, row):
++            free.append(w.loc(row["name"]))
++    rw = p.rewards
++    for l in raw["flow"]:
++        name = l["name"]
++        ex = name in p.excluded
++        if not rw["on"] and not ex:
++            continue
++        if l["cat"] == "song" and p.songs != "off":
++            continue
++        if l["cat"] == DUNGEON_REWARD_CAT and not rw["dungeon_rewards"] and not ex:
++            continue
++        if l["is_a"] and not rw["scrubs"] and not ex:
++            continue
++        if l["is_b"] and not rw["scrubs_b"] and not ex:
++            continue
++        g = l["gate"]
++        opened = True if g == "always" else rw[g]
++        if not l["flow_ok"] or not opened:
++            continue
++        if name in (SARIA, OCARINA_OF_TIME) and not p.ocarinas and not ex:
++            continue
++        if p.gates["zelda"] and name in KAKARIKO_EXCLUDED:
++            continue
++        if name == EGG_LOC and not p.gates["egg"] and not ex:
++            continue
++        if name == GERUDO_CARD_LOC and not rw["gerudo_card"] and not ex:
++            continue
++        x = w.loc(name)
++        if x is not None:
++            free.append(x)
++    if p.songs != "off":
++        for l in raw["flow"]:
++            if l["cat"] == "song" and l["song_ok"]:
++                x = w.loc(l["name"])
++                if x is not None:
++                    free.append(x)
++    for name in raw["bossheart"]:
++        if p.hearts or name in p.excluded:
++            x = w.loc(name)
++            if x is not None:
++                free.append(x)
++    if p.world != "off":
++        for l in raw["free"]:
++            x = w.loc(l["name"])
++            if x is None:
++                continue
++            dg = _dungeon(w, x)
++            if l["key_spot"]:
++                if keys_roam(p):
++                    free.append(x)
++            elif not _covers(p.world, l["piece"], dg):
++                pass
++            elif l["held_event"]:
++                pass
++            elif l["pool"] is not None:
++                first = _rule_key(w, l["name"])
++                if first is not None and all(_rule_key(w, m) == first for m, _k in f.pools[l["pool"]]):
++                    free.append(x)
++            else:
++                free.append(x)
++    d = p.drops
++    for name, kind, eligible in raw["pots"]:
++        m = {"crate": d["crates"], "beehive": d["hives"], "rock": d["rocks"], "grass": d["grass"], "pot": d["pots"], "flying_pot": d["pots"]}.get(kind)
++        if m is None or m == OFF or not eligible:
++            continue
++        x = w.loc(name)
++        if x is None:
++            continue
++        dg = _dungeon(w, x)
++        if (m == OVERWORLD and dg) or (m == DUNGEONS and not dg):
++            continue
++        free.append(x)
++    if p.skulls != "off":
++        for l in raw["skulls"]:
++            name = l["name"]
++            x = w.loc(name)
++            if x is None:
++                continue
++            if p.skulls == "matched" and l["spot"]:
++                free.append(x)
++                continue
++            if l["contested"] or not l["token"]:
++                continue
++            if l["conf"] in ("item", "forced"):
++                free.append(x)
++            elif p.skulls == "pinned":
++                continue
++            else:
++                members = f.pools.get(l["pool"] or "", [])
++                if not members or any(k != "gs" for _n, k in members):
++                    continue
++                first = _rule_key(w, members[0][0])
++                if first is not None and all(_rule_key(w, n) == first for n, _k in members):
++                    free.append(x)
++        if p.skulls == "matched":
++            for name, spot in raw["skull_extra"]:
++                x = w.loc(name)
++                if x is not None and spot:
++                    free.append(x)
++    if p.silver:
++        for name in raw["silver"]:
++            x = w.loc(name)
++            if x is not None:
++                free.append(x)
++    return sorted(set(free))
+diff --git a/archipelago/ootrr/port/plan.py b/archipelago/ootrr/port/plan.py
+new file mode 100644
+index 0000000..d87d3bf
+--- /dev/null
++++ b/archipelago/ootrr/port/plan.py
+@@ -0,0 +1,395 @@
++from typing import Any, Dict, List, Optional, Tuple
++
++
++class PlanError(Exception):
++    pass
++
++
++OFF, OVERWORLD, DUNGEONS, ALL = "off", "overworld", "dungeons", "all"
++# Keep
++VANILLA, DUNGEON, ANY_DUNGEON, ANYWHERE, K_OVERWORLD, REGIONAL, START, LACS = (
++    "vanilla", "dungeon", "any_dungeon", "anywhere", "overworld", "regional", "start", "lacs")
++ROAMS = (ANY_DUNGEON, ANYWHERE, K_OVERWORLD, REGIONAL)
++
++STRICT_KEYS = [("fire_key_layout", "shuffled"), ("water_key_layout", "shuffled"), ("spirit_key_layout", "shuffled")]
++OWN_STRICT = [("spirit_key_layout", "shuffled")]
++FIRE_LOOP = ("fire_loop_door", "open")
++WATER_NORTH = ("water_north_door", "open")
++KAKARIKO = ("open_kakariko", "open")
++TRADE_LOGIC = [("disable_trade_revert", "true")]
++TRADE_SHUFFLE_LOGIC = ("adult_trade_shuffle", "true")
++TRIALS_LOGIC = ["0", "1", "2", "3", "4", "5", "6"]
++COUNTS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
++
++SMALL_OK = ["vanilla", "dungeon", "any_dungeon", "keysanity"]
++BOSS_OK = ["remove", "vanilla", "dungeon", "regional", "overworld", "any_dungeon", "keysanity"]
++MAP_OK = ["remove", "startwith", "vanilla", "dungeon", "regional", "any_dungeon", "keysanity"]
++GANON_OK = ["remove", "vanilla", "dungeon", "regional", "overworld", "any_dungeon", "keysanity", "lacs_dungeons", "lacs_medallions"]
++
++
++def keep_value(v: str) -> str:
++    return {"vanilla": VANILLA, "dungeon": DUNGEON, "any_dungeon": ANY_DUNGEON, "keysanity": ANYWHERE,
++            "overworld": K_OVERWORLD, "regional": REGIONAL, "lacs_dungeons": LACS, "lacs_medallions": LACS}.get(v, START)
++
++
++class Reader:
++    """Reads settings the way OOTRR's plan does, gathering what it refuses."""
++
++    def __init__(self, vals: Dict[str, Any]):
++        self.v = vals
++        self.bad: List[str] = []
++
++    def text(self, k: str) -> Optional[str]:
++        x = self.v.get(k)
++        if isinstance(x, str):
++            return x
++        self.bad.append(f"setting {k} is missing or not a choice")
++        return None
++
++    def flag(self, k: str) -> bool:
++        x = self.v.get(k)
++        if isinstance(x, bool):
++            return x
++        self.bad.append(f"setting {k} is missing or not a toggle")
++        return False
++
++    def int(self, k: str) -> Optional[int]:
++        x = self.v.get(k)
++        if type(x) is int:
++            return x
++        self.bad.append(f"setting {k} is missing or not a number")
++        return None
++
++    def items(self, k: str) -> List[str]:
++        x = self.v.get(k)
++        return list(x) if isinstance(x, list) else []
++
++    def pick(self, k: str, table: Dict[str, Any], fallback: Any) -> Any:
++        t = self.text(k)
++        if t is None:
++            return fallback
++        if t in table:
++            return table[t]
++        self.bad.append(f"{k} is {t}, which is not a known choice")
++        return fallback
++
++
++def _mode(r: Reader, k: str) -> str:
++    return r.pick(k, {"off": OFF, "overworld": OVERWORLD, "dungeons": DUNGEONS, "all": ALL}, OFF)
++
++
++class Plan:
++    pass
++
++
++def plan(vals: Dict[str, Any]) -> Plan:
++    r = Reader(vals)
++    p = Plan()
++    p.chests = _mode(r, "shuffle_chests")
++    p.world = r.pick("shuffle_freestanding_items", {"off": "pieces", "pieces": "pieces", "dungeons": "dungeons", "overworld": "overworld", "all": "all"}, "off")
++    p.drops = {"pots": _mode(r, "shuffle_pots"), "crates": _mode(r, "shuffle_crates"),
++               "hives": ALL if r.flag("shuffle_beehives") else OFF,
++               "rocks": _mode(r, "shuffle_rocks"), "grass": _mode(r, "shuffle_grass")}
++    p.drops["remake"] = ALL if (p.drops["pots"] != OFF or p.drops["crates"] != OFF) else OFF
++    p.keys = {}
++    for name, k, ok in (("small", "shuffle_smallkeys", SMALL_OK), ("boss", "shuffle_bosskeys", BOSS_OK),
++                        ("map", "shuffle_mapcompass", MAP_OK), ("ganon", "shuffle_ganon_bosskey", GANON_OK)):
++        t = r.text(k)
++        if t is not None and t not in ok:
++            r.bad.append(f"{k} is {t}, which this build cannot apply")
++        p.keys[name] = keep_value(t) if t in ok else VANILLA
++    # rewards
++    on = r.pick("shuffle_rewards", {"off": False, "supported": True}, False)
++    dr = r.pick("shuffle_dungeon_rewards", {"vanilla": (False, False), "anywhere": (on, False), "dungeons": (on, on)}, (False, False))
++    rw = {"on": on, "dungeon_rewards": dr[0], "dungeon_own": dr[1]}
++    for key, sid in (("extra", "shuffle_rewards_extra"), ("trade", "adult_trade_shuffle"), ("cows", "shuffle_cows"),
++                     ("frog_songs", "shuffle_frog_songs"), ("frog_bug", "shuffle_frog_bug_heart"),
++                     ("potion", "shuffle_potion_shop"), ("gerudo_card", "shuffle_gerudo_card"),
++                     ("scrubs", "shuffle_scrubs_a"), ("scrubs_b", "shuffle_scrubs_b")):
++        rw[key] = on and r.flag(sid)
++    rw["cows_other"] = rw["cows"]
++    p.rewards = rw
++    p.hearts = r.flag("shuffle_boss_hearts")
++    p.hints = r.flag("gossip_hints")
++    p.fast = r.flag("faster_chests")
++    p.intro = r.flag("skip_intro")
++    # gates
++    forest = r.pick("open_forest", {"closed": "closed", "open": "open"}, "closed")
++    door = r.flag("open_door_of_time") or r.v.get("door_of_time_condition") == "open"
++    zelda = r.flag("skip_child_zelda")
++    gate = r.pick("open_kakariko", {"open": True, "closed": False}, False)
++    egg = (not zelda) and r.flag("shuffle_weird_egg")
++    p.gates = {"forest": forest, "door": door, "kakariko": gate or zelda, "zelda": zelda, "egg": egg}
++    p.skulls = r.pick("shuffle_skulltulas", {"off": "off", "pinned": "pinned", "matched": "matched"}, "off")
++    p.chus = r.flag("bombchus_in_logic") and False
++    # qol
++    p.qol = {"skip": r.pick("skip_cutscenes", {"off": "off", "story": "story", "all": "all"}, "off"),
++             "anju": r.flag("anju_one_cucco"), "poe": r.flag("big_poe_one"),
++             "suns_skulls": r.flag("night_skulls_suns_song"), "free_scarecrow": r.flag("free_scarecrow"),
++             "skip_escape": r.flag("skip_tower_escape"),
++             "navi": r.pick("navi_return", {"off": "off", "dungeons": "dungeons", "everywhere": "everywhere"}, "off")}
++    for k in ("big_chest_anim", "push_blocks", "owl_skip", "low_health_beep"):
++        pass
++    p.day_skulls = r.flag("skulls_by_day")
++    # open world
++    zora = r.pick("zora_fountain", {"closed": False, "open": True}, False)
++    p.open = {"zora": zora, "jabu": r.flag("jabu_open"), "time": True, "beds": r.flag("early_beds"),
++              "epona": r.flag("skip_epona_race"), "masks": r.flag("skip_mask_quest"), "beans": r.flag("plant_beans"),
++              "bridge": r.flag("gerudo_bridge_open"),
++              "fortress": r.pick("gerudo_fortress", {"normal": None, "fast": "fast", "open": "open"}, None),
++              "navi": "open" if r.v.get("open_forest") == "open" else None}
++    r.flag("time_always_passes")
++    # trials
++    if r.flag("skip_ganon_trials"):
++        n = 0
++    else:
++        n = r.int("trials")
++        n = 6 if n is None else n
++    p.trials = max(0, min(6, n))
++    # shops
++    from .shops import read_opts, on as shops_on_of
++    p.shops = read_opts(r)
++    p.shops_on = shops_on_of(p.shops)
++    # medal / lacs / bridge
++    p.lacs = None
++    if p.keys["ganon"] == LACS:
++        med = r.v.get("shuffle_ganon_bosskey") == "lacs_medallions"
++        key, top = ("lacs_medallions", 6) if med else ("lacs_rewards", 9)
++        n = r.int(key)
++        if n is not None and 1 <= n <= top:
++            p.lacs = ("medallions" if med else "dungeons", min(n, 6 if med else 9))
++    p.rainbow = None
++    b = r.text("bridge")
++    if b is not None and b not in ("vanilla", "dungeons", "medallions"):
++        r.bad.append(f"bridge is {b}, which this build cannot apply yet (only vanilla, medallions and dungeons work)")
++    if b in ("dungeons", "medallions"):
++        key, top = ("bridge_rewards", 9) if b == "dungeons" else ("bridge_medallions", 6)
++        n = r.int(key)
++        if n is not None and 0 <= n <= top:
++            p.rainbow = ("dungeons" if b == "dungeons" else "medallions", min(n, top))
++    # door of time
++    only = (not door) and r.v.get("door_of_time_condition") == "song"
++    own = door or only
++    nk = "door_of_time_escape" if own else "door_of_time_condition"
++    need = r.pick(nk, {"stones": "stones", "vanilla": "vanilla", "open": "vanilla", "song": "vanilla", "moat": "vanilla"}, "vanilla")
++    moat = own and r.v.get("door_of_time_escape") == "moat"
++    song = door or only or r.flag("door_of_time_song")
++    p.door = {"need": need, "song": song, "only": only, "open": door, "moat": moat}
++    p.prelude = r.v.get("prelude_trigger") == "classic"
++    p.songs = r.pick("shuffle_songs", {"off": "off", "own": "own", "anywhere": "anywhere"}, "off")
++    p.treasure = r.flag("shuffle_treasure_reward")
++    p.ocarinas = r.flag("shuffle_ocarinas")
++    p.kokiri_sword = r.flag("shuffle_kokiri_sword")
++    p.trap_chests = r.flag("shuffle_ice_traps")
++    p.silver = r.flag("shuffle_silver_rupees")
++    p.remake = p.chests != OFF
++    p.excluded = r.items("disabled_locations")
++    bean_m, medi_m = r.pick("shuffle_merchants", {"off": (False, False), "beans": (True, False), "no_beans": (False, True), "all": (True, True)}, (False, False))
++    p.rewards["medigoron"] = p.rewards["on"] and medi_m
++    p.rewards["bean_sale"] = p.open["beans"] and bean_m
++    p.own_strict = list(OWN_STRICT) if p.chests in (DUNGEONS, ALL) else []
++    p.start_reward = r.pick("start_reward", {"off": "off", "stone": "stone", "medal": "medal", "any": "any"}, "off")
++    p.chosen = r.items("starting_items")
++    p.chosen_songs = r.items("starting_songs")
++    p.kit_take = None
++    p.start_gear = None
++    k = p.shops["kinds"]
++    p.shop_kinds = {"stacks": k, "upgrades": k, "hearts": k, "songs": k}
++    p.r = r
++    return p
++
++
++def keys_roam(p: Plan) -> bool:
++    return p.keys["small"] in ROAMS
++
++
++def logic(p: Plan) -> List[Tuple[str, str]]:
++    out: List[Tuple[str, str]] = [("open_forest", "open")] if p.gates["forest"] == "open" else []
++    if p.gates["door"]:
++        out.append(("open_door_of_time", "open"))
++    small = p.keys["small"]
++    if small == VANILLA:
++        pass
++    elif small == DUNGEON:
++        out.extend(p.own_strict)
++    else:
++        out.extend(STRICT_KEYS)
++    if small == DUNGEON:
++        out.append(FIRE_LOOP)
++    if small in (DUNGEON, VANILLA):
++        out.append(WATER_NORTH)
++    if p.chus:
++        out.append(("free_bombchu_drops", "true"))
++    if p.gates["kakariko"]:
++        out.append(KAKARIKO)
++    if p.gates["zelda"]:
++        out.append(("skip_child_zelda", "true"))
++    q = p.qol
++    if q["anju"]:
++        out.append(("chicken_count", "1"))
++    if q["poe"]:
++        out.append(("big_poe_count", "1"))
++    if q["suns_skulls"]:
++        out.append(("night_skulls_suns_song", "true"))
++    if q["free_scarecrow"]:
++        out.append(("scarecrow_behavior", "free"))
++    if q["skip_escape"]:
++        out.append(("skip_tower_escape", "true"))
++    o = p.open
++    if o["zora"]:
++        out.append(("zora_fountain", "open"))
++    if o["jabu"]:
++        out.append(("jabu_open", "1"))
++    if not o["time"]:
++        out.append(("time_always_passes", "0"))
++    if o["masks"]:
++        out.append(("complete_mask_quest", "1"))
++    if o["beans"]:
++        out.append(("plant_beans", "1"))
++    if o["bridge"]:
++        out.append(("gerudo_bridge_open", "1"))
++    if o["epona"]:
++        out.append(("skip_epona_race", "1"))
++    if o["fortress"] is not None:
++        out.append(("gerudo_fortress", o["fortress"]))
++    out.extend(TRADE_LOGIC)
++    if p.rewards["trade"]:
++        out.append(TRADE_SHUFFLE_LOGIC)
++    if p.trials != 6:
++        out.append(("trials", TRIALS_LOGIC[p.trials]))
++    if p.skulls != "off":
++        out.append(("skull_rules", "strict"))
++    d = p.drops
++    if d["rocks"] != OFF or d["grass"] != OFF:
++        out.append(("rock_spots", "on"))
++    if d["remake"] != OFF:
++        out.append(("remake_pot_spots", "on"))
++    if p.world in ("dungeons", "overworld", "all"):
++        out.append(("free_remake_spots", "on"))
++    if p.shops_on:
++        out.append(("bombchu_shop_open", "true"))
++    if p.rewards["dungeon_rewards"]:
++        out.append(("medallion_gates", "true"))
++    if p.prelude:
++        out.append(("prelude_medallion", "true"))
++    if p.lacs is not None:
++        kind, n = p.lacs
++        out.append(("lacs_condition", kind))
++        out.append(("lacs_rewards" if kind == "dungeons" else "lacs_medallions", COUNTS[n]))
++    if p.rainbow is not None:
++        kind, n = p.rainbow
++        out.append(("bridge", kind))
++        out.append(("bridge_rewards" if kind == "dungeons" else "bridge_medallions", COUNTS[n]))
++    dr = p.door
++    if dr["need"] == "stones":
++        out.append(("door_of_time_condition", "stones"))
++    if dr["moat"]:
++        out.append(("door_of_time_escape", "moat"))
++    if dr["only"]:
++        out.append(("open_door_of_time", "sot"))
++    elif not dr["song"]:
++        out.append(("open_door_of_time", "req"))
++    if p.rewards["potion"]:
++        out.append(("potion_shop_checks", "on"))
++    if p.day_skulls:
++        out.append(("gold_skulls_ignore_daytime", "true"))
++    return out
++
++
++GEAR = {"kokiri_sword": ("Kokiri Sword", "Weapon_Sword_Kokiri"), "deku_shield": ("Deku Shield", "Weapon_Shield_Deku"), "slingshot": ("Slingshot", "Weapon_Range_SlingShot")}
++
++
++def apply_kit(p: Plan, kit) -> None:
++    groups = {g[0]: g for g in kit["groups"]}
++    opts = {o[0]: o for o in kit["opts"]}
++    songs = {x[0]: x[1] for x in kit["songs"]}
++    refused = {x[0] for x in kit["refused"]}
++    tiers = {}
++    for i in p.chosen:
++        if i in refused:
++            p.r.bad.append(f"starting item {i} cannot be given")
++            continue
++        o = opts.get(i)
++        if o is None:
++            p.r.bad.append(f"starting item {i} is not known")
++            continue
++        tiers[o[1]] = max(tiers.get(o[1], 0), o[2])
++    take = []
++    for gid in sorted(tiers):
++        g = groups.get(gid)
++        if g is None:
++            continue
++        t = tiers[gid]
++        n = g[4] if (g[4] is not None and g[1] == "Magic Bean") else max(0, t - g[2])
++        take.append((g[1], n, g[3]))
++    for i in p.chosen_songs:
++        if i in songs:
++            take.append((songs[i], 1, "unique"))
++        else:
++            p.r.bad.append(f"starting song {i} is not known")
++    if p.open["fortress"] == "open":
++        o = opts.get("gerudo_card")
++        g = groups.get(o[1]) if o else None
++        if g is not None and not any(x[0] == g[1] for x in take):
++            take.append((g[1], 1, g[3]))
++    if "bombchus" in tiers and "bombs" not in tiers:
++        p.r.bad.append("starting_items includes bombchus without a bomb bag")
++    p.kit_take = take
++    gear, pouch = [], []
++    for i in p.chosen:
++        o = opts.get(i)
++        key = "slingshot" if (o is not None and o[1] == "slingshot") else i
++        row = GEAR.get(key)
++        if row is not None and row[1] not in pouch:
++            gear.append(row[0])
++            pouch.append(row[1])
++    p.start_gear = gear
++
++
++UNCHANGED = ["logic_rules", "starting_age", "bridge", "bridge_stones", "bridge_medallions", "bridge_rewards", "bridge_tokens",
++             "bridge_hearts", "trials", "triforce_hunt", "triforce_count_per_world", "triforce_goal_per_world", "starting_hearts",
++             "starting_songs", "ganon_bosskey_stones", "ganon_bosskey_medallions", "ganon_bosskey_rewards", "ganon_bosskey_tokens",
++             "ganon_bosskey_hearts"]
++APPLIED = ["starting_hearts", "starting_songs", "bridge", "bridge_rewards", "bridge_medallions", "trials"]
++CHEST_ROWS = [("shuffle_smallkeys", "small"), ("shuffle_bosskeys", "boss"), ("shuffle_ganon_bosskey", "ganon"), ("shuffle_mapcompass", "map")]
++LACS_NEEDS = "Ganon's Boss Key on the Light Arrows Cutscene needs NPC rewards shuffled and chests shuffled in dungeons"
++
++
++def refusals(p: Plan, defaults: Dict[str, Any], kit=None) -> List[str]:
++    """The settings OOTRR's plan refuses, in OOTRR's own terms."""
++    if kit is not None and p.kit_take is None:
++        apply_kit(p, kit)
++    v = p.r.v
++    bad = list(p.r.bad)
++    for k in UNCHANGED:
++        if k not in v:
++            bad.append(f"no setting named {k}")
++        elif v[k] != defaults.get(k) and k not in APPLIED:
++            bad.append(f"{k} is {v[k]}, which this build cannot apply yet (only the default works)")
++    if v.get("shuffle_scrubs") != "off":
++        bad.append(f"shuffle_scrubs is {v.get('shuffle_scrubs')}, which this build cannot shuffle yet (only off works)")
++    if v.get("shuffle_hideoutkeys") != "vanilla":
++        bad.append(f"shuffle_hideoutkeys is {v.get('shuffle_hideoutkeys')}, which this build cannot place yet (only vanilla works)")
++    for sid, which in CHEST_ROWS:
++        k = p.keys[which]
++        if (p.chests in (OFF, OVERWORLD) and k in ROAMS) or (p.chests == DUNGEONS and k == K_OVERWORLD):
++            bad.append(f"{sid} is {v.get(sid)} while shuffle_chests is {p.chests}, which no seed can satisfy")
++    g = p.gates
++    if g["zelda"] and g["forest"] != "open":
++        bad.append("skip_child_zelda is on while open_forest is closed, which cannot go together")
++    if g["zelda"] and "zeldas_letter" in p.chosen:
++        bad.append("starting_items includes zeldas_letter while skip_child_zelda is on")
++    if g["zelda"] and "zeldas_lullaby" in p.chosen_songs:
++        bad.append("starting_songs includes zeldas_lullaby while skip_child_zelda is on")
++    if p.silver and p.chests == OFF:
++        bad.append("shuffle_silver_rupees needs shuffle_chests on")
++    if p.silver and p.qol["navi"] == "off":
++        bad.append("shuffle_silver_rupees needs navi_return on")
++    if p.lacs is not None and (not p.rewards["on"] or p.chests in (OFF, OVERWORLD)):
++        bad.append(LACS_NEEDS)
++    if p.keys["ganon"] == LACS and p.lacs is None:
++        bad.append("the Light Arrows Cutscene condition count is out of range")
++    mode = v.get("shuffle_entrances", "off")
++    if mode in ("overworld", "everything"):
++        bad.append(f"shuffle_entrances is {mode}, which this build cannot apply yet")
++    return bad
+diff --git a/archipelago/ootrr/port/prepare.py b/archipelago/ootrr/port/prepare.py
+new file mode 100644
+index 0000000..59b610b
+--- /dev/null
++++ b/archipelago/ootrr/port/prepare.py
+@@ -0,0 +1,450 @@
++from typing import Any, Dict, List, Optional, Tuple
++
++from .pick import Facts, pick, scoped
++from .plan import apply_kit, ANY_DUNGEON, ANYWHERE, DUNGEON, K_OVERWORLD, LACS, REGIONAL, START, VANILLA, Plan, keys_roam, logic
++from .rules import RuleError
++from .rng import Rng
++from .entr import choose as entr_choose
++from .shops import Table, deals as shop_deals, extras, logic_item, make
++from .spec import Data, shop_patch, spec
++from .world import World, world_from, world_json
++
++LACS_LOC = "ToT Light Arrows Cutscene"
++LACS_ITEM = "Boss Key (Ganons Castle)"
++JUNK_ITEM = "Rupee (1)"
++SPARE_KEYS = (("Small Key (Fire Temple)", "Fire Temple Highest Goron Chest"), ("Small Key (Water Temple)", "Water Temple Central Bow Target Chest"))
++BEAN_ITEMS = ("Buy Magic Bean", "Magic Bean")
++ZELDA_GONE = ("Zeldas Letter", "Weird Egg", "Chicken")
++COUNTED = (("Small Key (Fire Temple)", "fire_key_layout"), ("Small Key (Water Temple)", "water_key_layout"), ("Small Key (Spirit Temple)", "spirit_key_layout"))
++DUNGEON_REWARD_CAT = "dungeon_reward"
++KAKARIKO_LOCATIONS = ("HC Zeldas Letter", "Song from Impa")
++
++
++class Facts2:
++    def __init__(self, raw: Dict[str, Any]):
++        self.loc: Dict[str, Dict[str, Any]] = {x["name"]: x for x in raw["locs"]}
++        self.items: Dict[str, Dict[str, Any]] = {x["name"]: x for x in raw["items"]}
++        self.shop_items: Dict[str, Dict[str, Any]] = {x["name"]: x for x in raw["shop_items"]}
++        self.families = {f: (n, h) for f, n, h in raw["families"]}
++        self.kit = raw["kit"]
++        self.entrances = raw["entrances"]
++        self.blank: Dict[str, Any] = {k: (None if k in ("vanilla", "pool_item", "flow_cat", "group") else ([] if k in ("flags", "keys") else ("other" if k == "kind" else False))) for k in raw["locs"][0]}
++
++        self.over: Dict[str, Dict[str, Any]] = {}
++        self.shop_table = raw["shop_table"]
++
++    def L(self, name: str) -> Dict[str, Any]:
++        o = self.over.get(name)
++        if o is not None:
++            return o
++        return self.loc.get(name, self.blank)
++
++
++def keep_of(p: Plan, kind: str):
++    return {"BossKey": p.keys["boss"], "GanonBossKey": p.keys["ganon"], "Map": p.keys["map"], "Compass": p.keys["map"]}.get(kind)
++
++
++def fire_loop_open(p: Plan) -> bool:
++    return p.keys["small"] == DUNGEON
++
++
++class Ctx:
++    def __init__(self, f2: Facts2, w: World, p: Plan, items: Dict[str, Dict[str, Any]]):
++        self.f2, self.w, self.p, self.items = f2, w, p, items
++
++
++def allowed(c: Ctx, it: int, l: int) -> bool:
++    w, p, f2 = c.w, c.p, c.f2
++    name = w.locs[l].name
++    item = w.items.names[it]
++    L = f2.L(name)
++    i = c.items.get(item)
++    # setting rules, in order
++    if p.keys["ganon"] == LACS:
++        if name == LACS_LOC:
++            return item == LACS_ITEM
++        if item == LACS_ITEM:
++            return False
++    if p.rewards["dungeon_own"]:
++        is_item = i is not None and i["kind"] == "DungeonReward"
++        is_spot = L["flow_cat"] == DUNGEON_REWARD_CAT
++        if is_item != is_spot:
++            return False
++    if p.excluded and name in p.excluded and not (i is not None and i["junk"]):
++        return False
++    if p.silver:
++        if L["silver_spot"]:
++            return bool(i is not None and i["silver_junk"]) if i is not None else _silver_junk_name(item)
++        if i is not None and i["silver_item"]:
++            return L["silver_chest_ok"]
++    if not p.rewards["trade"] and i is not None and i["chain"] and not i["child_trade"]:
++        keeps = L["vanilla"] == item
++        if not keeps:
++            return False
++    if name in skipped_locations(p) and not (i is not None and i["given_at_start"]):
++        return False
++    if p.songs != "anywhere" and i is not None and i["song_item"] and L["pickup_spot"]:
++        return False
++    if i is None:
++        return False
++    # buildable
++    if not p.rewards["trade"] and L["trade"] and i["chain"] and L["vanilla"] != item:
++        return False
++    if L["shop"] and p.shops_on:
++        cl = i["shop_class"]
++        if cl is None:
++            return False
++        if not _class_on(cl, p):
++            return False
++    elif p.skulls != "off" and L["skull"]:
++        if not i["skull_ok"]:
++            return False
++    elif L["world"]:
++        if not i["ground_ok"]:
++            return False
++    elif L["pot"]:
++        if not (i["pot_ok"] and L["pot_kind"]):
++            return False
++    here = w.regions[w.locs[l].region].dungeon
++    if scoped(p, i["kind"]):
++        return i["dungeon"] is not None and i["dungeon"] == here
++    k = keep_of(p, i["kind"])
++    if k is not None and k not in (VANILLA, DUNGEON):
++        if k == ANY_DUNGEON:
++            ok = here is not None
++        elif k == K_OVERWORLD:
++            ok = here is None
++        elif k == REGIONAL:
++            ok = here == i["dungeon"] or (i["home"] is not None and i["home"] == L["group"])
++        elif k in (ANYWHERE, START):
++            ok = True
++        else:
++            ok = False
++        return ok and i["dungeon"] is not None
++    if keys_roam(p) and i["kind"] == "SmallKey":
++        return i["dungeon"] is not None and (p.keys["small"] != ANY_DUNGEON or here is not None)
++    if p.songs == "own":
++        if i["song"] != L["song_ok"]:
++            return False
++    return True
++
++
++def _silver_junk_name(item: str) -> bool:
++    return False
++
++
++def _class_on(cl: str, p: Plan) -> bool:
++    k = p.shop_kinds
++    if cl == "unique":
++        return True
++    if cl == "stack":
++        return k["stacks"]
++    if cl == "upgrade":
++        return k["upgrades"]
++    if cl == "heart":
++        return k["hearts"]
++    return k["songs"] and p.songs == "anywhere"
++
++
++def skipped_locations(p: Plan):
++    return KAKARIKO_LOCATIONS if p.gates["zelda"] else ()
++
++
++def build_world(d: Data, p: Plan, lay=None, extra_items=(), table=None) -> World:
++    s = spec(d, logic(p), extra_items)
++    if lay is None:
++        shop_patch(s, d.home_shops)
++    else:
++        shop_patch(s, [(x.loc, extras(table, x)) for x in lay])
++    return world_from(s)
++
++
++def vanilla_place(w: World, f2: Facts2) -> Dict[int, int]:
++    out = {}
++    for l in w.real:
++        v = f2.L(w.locs[l].name)["vanilla"]
++        if v is None:
++            continue
++        i = w.item(v)
++        if i is None:
++            raise RuleError(f"vanilla item {v} of {w.locs[l].name} is not in the item list")
++        out[l] = i
++    return out
++
++
++def restore_upgrades(c: Ctx, vanilla: Dict[int, int], free: List[int]) -> Dict[int, int]:
++    w, f2 = c.w, c.f2
++    out = dict(vanilla)
++    back = []
++    for l in free:
++        L = f2.L(w.locs[l].name)
++        pi = L["pool_item"]
++        if pi is not None and pi != L["vanilla"]:
++            i = w.item(pi)
++            if i is not None:
++                out[l] = i
++                back.append(i)
++    if not back:
++        return out
++    copies = sum(1 for l in free if out.get(l) in back)
++
++    def holds(l):
++        L = f2.L(w.locs[l].name)
++        return L["chest"] or L["flow"]
++    room = sum(1 for l in free if holds(l) and any(allowed(c, i, l) for i in back))
++    if room < 2 * copies:
++        return dict(vanilla)
++    return out
++
++
++def gone_kinds(p: Plan) -> List[str]:
++    out = []
++    if p.keys["map"] == START:
++        out += ["Map", "Compass"]
++    if p.keys["boss"] == START:
++        out.append("BossKey")
++    if p.keys["ganon"] == START:
++        out.append("GanonBossKey")
++    return out
++
++
++def pool_base(c: Ctx, vanilla: Dict[int, int], free: List[int]) -> Dict[int, int]:
++    w, p = c.w, c.p
++    out = dict(vanilla)
++    takes = [t for t in p.kit_take if t[2] != "keep" and t[1] > 0]
++    if not (fire_loop_open(p) or p.open["beans"] or p.gates["zelda"] or gone_kinds(p) or takes):
++        return out
++    junk = w.item(JUNK_ITEM)
++    kinds = gone_kinds(p)
++
++    def kind_of(i):
++        x = c.items.get(w.items.names[i])
++        return x["kind"] if x else ""
++    if kinds:
++        for l in free:
++            if l in out and kind_of(out[l]) in kinds:
++                out[l] = junk
++    if fire_loop_open(p):
++        for key, spot in SPARE_KEYS:
++            k = w.item(key)
++            if k is None:
++                continue
++            sl = w.loc(spot)
++            cand = sl if (sl is not None and sl in free and out.get(sl) == k) else next((x for x in free if out.get(x) == k), None)
++            if cand is not None:
++                out[cand] = junk
++    for names, on in ((BEAN_ITEMS, p.open["beans"]), (ZELDA_GONE, p.gates["zelda"])):
++        if on:
++            ids = [w.item(n) for n in names if w.item(n) is not None]
++            for l in free:
++                if out.get(l) in ids:
++                    out[l] = junk
++    free_set = set(free)
++    for lg, count, strip in takes:
++        it = w.item(lg)
++        if it is None:
++            raise RuleError(f"{lg} is not in the logic item list")
++        left = count
++        if strip in ("unique", "family"):
++            for l in w.real:
++                if left == 0:
++                    break
++                if l in free_set or out.get(l) != it:
++                    continue
++                if strip == "unique":
++                    tier = 0
++                else:
++                    x = c.items.get(lg)
++                    fam = x["family"] if x else None
++                    tier = c.f2.L(w.locs[l].name)["native"].get(fam) if fam else None
++                if tier is not None and tier < count:
++                    out[l] = junk
++                    left -= 1
++        x = c.items.get(lg)
++        if p.songs == "own" and x is not None and x["song"]:
++            continue
++        for l in free:
++            if left == 0:
++                break
++            if out.get(l) == it:
++                out[l] = junk
++                left -= 1
++    return out
++
++
++def export(d: Data, f: Facts, f2: Facts2, p: Plan, settings_string: str, preset: str, seed: str) -> dict:
++    if p.kit_take is None:
++        apply_kit(p, f2.kit)
++    f2.over = {}
++    items = dict(f2.items)
++    lay = None
++    extra_items = []
++    table = Table(f2.shop_table)
++    if p.shops_on:
++        room = ((1 << 64) - 1, (1 << 64) - 1) if shop_deals(p.shops) else (0, 0)
++        lay = make(table, p.shops, seed, room)
++        for nm, _actor in table.items:
++            if nm not in f2.items:
++                extra_items.append(nm)
++                items[nm] = f2.shop_items[nm]
++        for x in lay:
++            base_l = f2.loc.get(x.loc, f2.blank)
++            now = logic_item(x)
++            ootr = base_l["vanilla"]
++            o = dict(base_l)
++            fam_ootr = f2.items.get(ootr, {}).get("family") if ootr else None
++            now_adv = items.get(now, {}).get("adv", True)
++            o["vanilla"] = now
++            o["pool_item"] = ootr if (ootr is not None and ootr != now and fam_ootr is not None and items.get(now) is not None and not now_adv) else now
++            f2.over[x.loc] = o
++    w = build_world(d, p, lay, extra_items, table)
++    if p.keys["small"] == DUNGEON:
++        free0 = set(pick(f, w, p))
++        kept = []
++        for strict in p.own_strict:
++            key = next((k for k, l2 in COUNTED if l2 == strict[0]), None)
++            if key is not None and all(l in free0 for l in w.real if f2.L(w.locs[l].name)["vanilla"] == key):
++                kept.append(strict)
++        if kept != p.own_strict:
++            p.own_strict = kept
++            w = build_world(d, p, lay, extra_items, table)
++    # starts
++    if p.start_reward != "off":
++        stones = ["Kokiri Emerald", "Goron Ruby", "Zora Sapphire"]
++        medals = ["Forest Medallion", "Fire Medallion", "Water Medallion", "Shadow Medallion", "Spirit Medallion", "Light Medallion"]
++        pool0 = {"stone": stones, "medal": medals, "any": stones + medals}[p.start_reward]
++        name = pool0[Rng.from_text(f"{seed}/start reward").below(len(pool0))]
++        w.start.append((w.item(name), 1))
++    for n in [x["name"] for x in f2.items.values() if x["dungeon"] is not None and x["kind"] in ("BossKey", "GanonBossKey") and keep_of(p, x["kind"]) == START]:
++        w.start.append((w.item(n), 1))
++    for lg, n in [(t[0], t[1]) for t in p.kit_take if t[1] > 0]:
++        w.start.append((w.item(lg), n))
++    for g in p.start_gear:
++        i = w.item(g)
++        if not any(x == i for x, _ in w.start):
++            w.start.append((i, 1))
++    vanilla = vanilla_place(w, f2)
++    free = pick(f, w, p)
++    if lay is not None:
++        free = sorted(set(free) | {w.loc(x.loc) for x in lay if x.deal})
++    from .. import logic as aplogic
++    entr_choose(w, p.r.v.get("shuffle_entrances", "off"), seed, vanilla, free, f2.entrances, aplogic)
++    c = Ctx(f2, w, p, items)
++    pooled = restore_upgrades(c, vanilla, free)
++    base = pool_base(c, pooled, free)
++    if p.rewards["trade"]:
++        cucco = w.item("Pocket Cucco")
++        n = 0
++        hatched = False
++        for l in free:
++            L = f2.L(w.locs[l].name)
++            if not L["trade"]:
++                continue
++            v = L["flow_vanilla"]
++            if v is None:
++                raise RuleError(f"trade shuffle: {w.locs[l].name} is not a flow location")
++            if v == "Pocket Egg":
++                hatched = True
++                it = cucco
++            else:
++                it = w.item(v)
++                if it is None:
++                    raise RuleError(f"trade shuffle: {v} is not a logic item")
++            base[l] = it
++            n += 1
++        if n and not hatched:
++            junk3 = ("Rupees (5)", "Rupee (1)", "Rupees (20)")
++            spot = next((l for l in free if not f2.L(w.locs[l].name)["trade"] and l in base and w.items.names[base[l]] in junk3), None)
++            if spot is None:
++                raise RuleError("trade shuffle: no junk item left in the pool for the Pocket Cucco")
++            base[spot] = cucco
++    forced = []
++    if p.keys["ganon"] == LACS:
++        l, k = w.loc(LACS_LOC), w.item(LACS_ITEM)
++        if l not in free or not any(base.get(x) == k for x in free):
++            raise RuleError("lacs needs the cutscene shuffled")
++        forced = [(l, k)]
++    pool = [base[l] for l in free]
++    kinds = sorted(set(pool))
++    c.free_names = set(w.locs[l].name for l in free)
++    c.any_b = any(f2.L(n)["is_b"] for n in c.free_names)
++    plain = w.item("Rupees (5)")
++    rows = []
++    loose = 0
++    blind = []
++    for l in free:
++        name = w.locs[l].name
++        L = f2.L(name)
++        deny = [i for i in kinds if not allowed(c, i, l) or _fixed(c, i, l)]
++        if not deny:
++            loose += 1
++        here = w.regions[w.locs[l].region].dungeon
++        if not L["flags"] and not L["keys"]:
++            blind.append(name)
++        rows.append({"loc": l, "kind": L["kind"], "dungeon": here,
++                     "vanilla": w.items.names[vanilla[l]] if l in vanilla else None,
++                     "foreign": L["foreign_ok"] and (L["shop"] or plain is None or allowed(c, plain, l)),
++                     "excluded": name in p.excluded, "deny": deny, "flags": L["flags"], "keys": L["keys"]})
++    fixed = [[l, vanilla[l]] for l in w.real if l not in set(free) and l in vanilla]
++    pitems = []
++    for i in kinds:
++        x = items.get(w.items.names[i])
++        pitems.append({"id": i, "kind": x["kind"] if x else "", "dungeon": x["dungeon"] if x else None,
++                       "junk": bool(x and x["junk"]), "local": local_only(c, w.items.names[i])})
++    return {"format": "ootrr-ap-bundle", "version": 1, "game": "OOTRR", "preset": preset, "settings": settings_string,
++            "seed": seed, "world": world_json(w), "free": rows, "pool": pool, "pool_items": pitems, "fixed": fixed,
++            "forced": [[a, b] for a, b in forced], "loose": loose, "blind": blind}
++
++
++def _covered(c: Ctx, fam: str) -> bool:
++    needs, holders = c.f2.families[fam]
++    return (not needs) or all(h in c.free_names for h in holders)
++
++
++def give_is_flow(c: Ctx, loc: str, item: str, fam: str) -> bool:
++    L = c.f2.L(loc)
++    x = c.items.get(item)
++    if L["shop"] and x is not None and x["shelf_tiered"]:
++        return _covered(c, fam)
++    if L["fixed_spot"]:
++        return False
++    home_a = L["is_a"] and L["vanilla"] == item and x is not None and x["family"] is not None
++    if L["is_b"] and not home_a:
++        return _covered(c, fam)
++    if L["is_sale"]:
++        if home_a:
++            return fam in L["native_flow"]
++        if L["sale_calls"] and c.any_b:
++            return False
++        return L["flow_ok"] and _covered(c, fam)
++    return _covered(c, fam)
++
++
++def _fixed(c: Ctx, i: int, l: int) -> bool:
++    item = c.w.items.names[i]
++    x = c.items.get(item)
++    if x is None or x["family"] is None:
++        return False
++    return not give_is_flow(c, c.w.locs[l].name, item, x["family"])
++
++
++def local_only(c: Ctx, name: str) -> bool:
++    p = c.p
++    i = c.items.get(name)
++    if i is None:
++        return False
++    if i["silver_item"]:
++        return True
++    if i["local_kind"]:
++        k = p.keys["small"] if i["kind"] == "SmallKey" else keep_of(p, i["kind"])
++        return not (k == ANYWHERE and i["mailbox_dungeon"])
++    if scoped(p, i["kind"]):
++        return True
++    k = keep_of(p, i["kind"])
++    if k is not None and k not in (VANILLA, DUNGEON):
++        return True
++    if keys_roam(p) and i["kind"] == "SmallKey":
++        return True
++    if p.rewards["dungeon_own"] and i["kind"] == "DungeonReward":
++        return True
++    return p.songs == "own" and i["song"]
+diff --git a/archipelago/ootrr/port/rng.py b/archipelago/ootrr/port/rng.py
+new file mode 100644
+index 0000000..3adff9f
+--- /dev/null
++++ b/archipelago/ootrr/port/rng.py
+@@ -0,0 +1,61 @@
++M = (1 << 64) - 1
++
++
++def _rotl(x: int, k: int) -> int:
++    return ((x << k) | (x >> (64 - k))) & M
++
++
++def _splitmix(x: list) -> int:
++    x[0] = (x[0] + 0x9E3779B97F4A7C15) & M
++    z = x[0]
++    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & M
++    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & M
++    return z ^ (z >> 31)
++
++
++def fnv(text: str) -> int:
++    h = 0xCBF29CE484222325
++    for b in text.encode("utf-8"):
++        h ^= b
++        h = (h * 0x00000100000001B3) & M
++    return h
++
++
++class Rng:
++    __slots__ = ("s",)
++
++    def __init__(self, seed: int):
++        x = [seed & M]
++        self.s = [_splitmix(x), _splitmix(x), _splitmix(x), _splitmix(x)]
++
++    @staticmethod
++    def from_text(text: str) -> "Rng":
++        return Rng(fnv(text))
++
++    def next_u64(self) -> int:
++        s = self.s
++        r = (_rotl((s[0] + s[3]) & M, 23) + s[0]) & M
++        t = (s[1] << 17) & M
++        s[2] ^= s[0]
++        s[3] ^= s[1]
++        s[1] ^= s[2]
++        s[0] ^= s[3]
++        s[2] ^= t
++        s[3] = _rotl(s[3], 45)
++        return r
++
++    def below(self, n: int) -> int:
++        if n <= 1:
++            return 0
++        zone = M - (M % n)
++        while True:
++            r = self.next_u64()
++            if r < zone:
++                return r % n
++
++    def shuffle(self, v: list) -> None:
++        i = len(v)
++        while i > 1:
++            j = self.below(i)
++            i -= 1
++            v[i], v[j] = v[j], v[i]
+diff --git a/archipelago/ootrr/port/rules.py b/archipelago/ootrr/port/rules.py
+new file mode 100644
+index 0000000..311d4c0
+--- /dev/null
++++ b/archipelago/ootrr/port/rules.py
+@@ -0,0 +1,958 @@
++import json
++from typing import Any, Dict, List, Optional, Tuple
++
++DAY = 1
++DAMPE = 2
++ALL_TIME = 3
++STEP_LIMIT = 400_000
++
++
++class RuleError(Exception):
++    pass
++
++
++# Values: bool, int, float, str, list, dict. bool is never an int here.
++def is_num(v: Any) -> bool:
++    return isinstance(v, (bool, int, float))
++
++
++def num(v: Any) -> Optional[float]:
++    if isinstance(v, bool):
++        return 1.0 if v else 0.0
++    if isinstance(v, (int, float)):
++        return float(v)
++    return None
++
++
++def strict_eq(a: Any, b: Any) -> bool:
++    if type(a) is not type(b):
++        return False
++    if isinstance(a, list):
++        return len(a) == len(b) and all(strict_eq(x, y) for x, y in zip(a, b))
++    if isinstance(a, dict):
++        return a.keys() == b.keys() and all(strict_eq(a[k], b[k]) for k in a)
++    return a == b
++
++
++def same(a: Any, b: Any) -> bool:
++    x, y = num(a), num(b)
++    if x is not None and y is not None:
++        return x == y
++    return strict_eq(a, b)
++
++
++def truthy(v: Any) -> bool:
++    if isinstance(v, bool):
++        return v
++    if isinstance(v, (int, float)):
++        return v != 0
++    return len(v) > 0
++
++
++def member(a: Any, b: Any) -> bool:
++    if isinstance(b, list):
++        return any(same(a, x) for x in b)
++    if isinstance(b, str):
++        return isinstance(a, str) and a in b
++    if isinstance(b, dict):
++        return isinstance(a, str) and a in b
++    return False
++
++
++def compare(op: str, a: Any, b: Any) -> bool:
++    if op == "==":
++        return same(a, b)
++    if op == "!=":
++        return not same(a, b)
++    if op == "in":
++        return member(a, b)
++    if op == "not in":
++        return not member(a, b)
++    x, y = num(a), num(b)
++    if x is None or y is None:
++        if isinstance(a, str) and isinstance(b, str):
++            x, y = a, b
++        else:
++            return False
++    if op == "<":
++        return x < y
++    if op == "<=":
++        return x <= y
++    if op == ">":
++        return x > y
++    return x >= y
++
++
++def _wrap(n: int) -> int:
++    n &= (1 << 64) - 1
++    return n - (1 << 64) if n >= (1 << 63) else n
++
++
++def _floor_div(a: int, b: int) -> Optional[int]:
++    if b == 0:
++        return None
++    return _wrap(a // b)
++
++
++def arith(op: str, a: Any, b: Any) -> Any:
++    if type(a) is int and type(b) is int:
++        if op == "+":
++            return _wrap(a + b)
++        if op == "-":
++            return _wrap(a - b)
++        if op == "*":
++            return _wrap(a * b)
++        if op == "//":
++            return _floor_div(a, b)
++        if op == "%":
++            q = _floor_div(a, b)
++            return None if q is None else _wrap(a - q * b)
++        if b == 0:
++            return None
++        return float(a) / float(b)
++    if isinstance(a, str) and isinstance(b, str) and op == "+":
++        return a + b
++    x, y = num(a), num(b)
++    if x is None or y is None:
++        return None
++    if op == "+":
++        return x + y
++    if op == "-":
++        return x - y
++    if op == "*":
++        return x * y
++    if y == 0.0:
++        return None
++    import math
++    if op == "/":
++        return x / y
++    if op == "//":
++        return float(math.floor(x / y))
++    return x - y * math.floor(x / y)
++
++
++# ---- the rule text parser ----
++
++SYMS2 = ("==", "!=", "<=", ">=", "//")
++SYMS1 = ("(", ")", "[", "]", ",", "+", "-", "*", "/", "%", "<", ">")
++
++# Tokens: ("n", name) ("s", str) ("i", int) ("f", float) ("y", sym) ("e", None)
++
++
++def lex(text: str) -> List[Tuple[str, Any]]:
++    cs = text
++    out: List[Tuple[str, Any]] = []
++    i = 0
++    L = len(cs)
++    while i < L:
++        c = cs[i]
++        if c.isspace():
++            i += 1
++        elif c.isalpha() or c == "_":
++            s = i
++            while i < L and (cs[i].isalnum() or cs[i] == "_"):
++                i += 1
++            out.append(("n", cs[s:i]))
++        elif "0" <= c <= "9":
++            s = i
++            dot = False
++            while i < L and (("0" <= cs[i] <= "9") or (cs[i] == "." and not dot)):
++                if cs[i] == ".":
++                    dot = True
++                i += 1
++            t = cs[s:i]
++            try:
++                out.append(("f", float(t)) if dot else ("i", int(t)))
++            except ValueError:
++                raise RuleError("rule: bad number")
++        elif c in "'\"":
++            q = c
++            i += 1
++            s = []
++            while True:
++                if i >= L:
++                    raise RuleError("rule: unterminated string")
++                d = cs[i]
++                i += 1
++                if d == q:
++                    break
++                if d == "\\" and i < L:
++                    s.append(cs[i])
++                    i += 1
++                else:
++                    s.append(d)
++            out.append(("s", "".join(s)))
++        else:
++            two = cs[i:i + 2]
++            if two in SYMS2:
++                out.append(("y", two))
++                i += 2
++            else:
++                hit = next((x for x in SYMS1 if x.startswith(c)), None)
++                if hit is None:
++                    raise RuleError(f"rule: unexpected character {c}")
++                out.append(("y", hit))
++                i += 1
++    out.append(("e", None))
++    return out
++
++
++# Ast nodes are tuples: ("Name",s) ("Str",s) ("Int",n) ("Float",f) ("Bool",b) ("Tuple",[..]) ("List",[..])
++# ("Call",name,[..]) ("Index",name,ast) ("Not",a) ("Neg",a) ("And",[..]) ("Or",[..]) ("Cmp",l,[(op,a)..])
++# ("Bin",op,a,b) ("If",c,t,e)
++
++
++class _P:
++    def __init__(self, t):
++        self.t = t
++        self.i = 0
++
++    def peek(self):
++        return self.t[self.i]
++
++    def bump(self):
++        t = self.t[self.i]
++        if self.i + 1 < len(self.t):
++            self.i += 1
++        return t
++
++    def sym(self, s):
++        p = self.peek()
++        if p[0] == "y" and p[1] == s:
++            self.i += 1
++            return True
++        return False
++
++    def kw(self, s):
++        p = self.peek()
++        if p[0] == "n" and p[1] == s:
++            self.i += 1
++            return True
++        return False
++
++    def need(self, s):
++        if not self.sym(s):
++            raise RuleError(f"rule: expected {s}")
++
++    def expr(self, depth):
++        if depth > 120:
++            raise RuleError("rule: nesting too deep")
++        a = self.or_e(depth)
++        if self.kw("if"):
++            c = self.or_e(depth)
++            if not self.kw("else"):
++                raise RuleError("rule: expected else")
++            b = self.expr(depth + 1)
++            return ("If", c, a, b)
++        return a
++
++    def or_e(self, depth):
++        v = [self.and_e(depth)]
++        while self.kw("or"):
++            x = self.and_e(depth)
++            if x[0] == "Or":
++                v.extend(x[1])
++            else:
++                v.append(x)
++        return v[0] if len(v) == 1 else ("Or", v)
++
++    def and_e(self, depth):
++        v = [self.not_e(depth)]
++        while self.kw("and"):
++            x = self.not_e(depth)
++            if x[0] == "And":
++                v.extend(x[1])
++            else:
++                v.append(x)
++        return v[0] if len(v) == 1 else ("And", v)
++
++    def not_e(self, depth):
++        if depth > 120:
++            raise RuleError("rule: nesting too deep")
++        if self.kw("not"):
++            return ("Not", self.not_e(depth + 1))
++        return self.cmp_e(depth)
++
++    def cmp_op(self):
++        def next_is(w):
++            if self.i + 1 < len(self.t):
++                t = self.t[self.i + 1]
++                return t[0] == "n" and t[1] == w
++            return False
++        p = self.peek()
++        o = None
++        n = 1
++        if p[0] == "y":
++            o = {"==": "==", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">="}.get(p[1])
++        elif p[0] == "n":
++            if p[1] == "in":
++                o = "in"
++            elif p[1] == "is":
++                if next_is("not"):
++                    o, n = "!=", 2
++                else:
++                    o = "=="
++            elif p[1] == "not" and next_is("in"):
++                o, n = "not in", 2
++        if o is None:
++            return None
++        self.i += n
++        return o
++
++    def cmp_e(self, depth):
++        l = self.arith(depth)
++        rest = []
++        while True:
++            o = self.cmp_op()
++            if o is None:
++                break
++            rest.append((o, self.arith(depth)))
++        return l if not rest else ("Cmp", l, rest)
++
++    def arith(self, depth):
++        l = self.term(depth)
++        while True:
++            if self.sym("+"):
++                op = "+"
++            elif self.sym("-"):
++                op = "-"
++            else:
++                return l
++            l = ("Bin", op, l, self.term(depth))
++
++    def term(self, depth):
++        l = self.unary(depth)
++        while True:
++            if self.sym("*"):
++                op = "*"
++            elif self.sym("//"):
++                op = "//"
++            elif self.sym("/"):
++                op = "/"
++            elif self.sym("%"):
++                op = "%"
++            else:
++                return l
++            l = ("Bin", op, l, self.unary(depth))
++
++    def unary(self, depth):
++        if depth > 120:
++            raise RuleError("rule: nesting too deep")
++        if self.sym("-"):
++            return ("Neg", self.unary(depth + 1))
++        return self.post(depth)
++
++    def args(self, depth):
++        v = []
++        if self.sym(")"):
++            return v
++        while True:
++            v.append(self.expr(depth + 1))
++            if self.sym(","):
++                if self.sym(")"):
++                    return v
++                continue
++            self.need(")")
++            return v
++
++    def post(self, depth):
++        a = self.atom(depth)
++        if a[0] == "Name":
++            if self.sym("("):
++                return ("Call", a[1], self.args(depth))
++            if self.sym("["):
++                x = self.expr(depth + 1)
++                self.need("]")
++                return ("Index", a[1], x)
++        return a
++
++    def atom(self, depth):
++        t = self.bump()
++        k, v = t
++        if k == "n":
++            if v == "True":
++                return ("Bool", True)
++            if v in ("False", "None"):
++                return ("Bool", False)
++            if v in ("and", "or", "not", "in", "is", "if", "else"):
++                raise RuleError(f"rule: unexpected keyword {v}")
++            return ("Name", v)
++        if k == "s":
++            return ("Str", v)
++        if k == "i":
++            return ("Int", v)
++        if k == "f":
++            return ("Float", v)
++        if k == "y":
++            if v == "(":
++                if self.sym(")"):
++                    return ("Tuple", [])
++                first = self.expr(depth + 1)
++                if self.sym(","):
++                    vv = [first]
++                    while not self.sym(")"):
++                        vv.append(self.expr(depth + 1))
++                        if not self.sym(","):
++                            self.need(")")
++                            break
++                    return ("Tuple", vv)
++                self.need(")")
++                return first
++            if v == "[":
++                vv = []
++                while not self.sym("]"):
++                    vv.append(self.expr(depth + 1))
++                    if not self.sym(","):
++                        self.need("]")
++                        break
++                return ("List", vv)
++            raise RuleError(f"rule: unexpected {v}")
++        raise RuleError("rule: unexpected end")
++
++
++def parse_rule(text: str):
++    p = _P(lex(text))
++    a = p.expr(0)
++    if p.peek()[0] != "e":
++        raise RuleError(f"rule: trailing input in {text}")
++    return a
++
++
++def ast_key(a) -> str:
++    return json.dumps(a, default=list)
++
++
++# ---- items ----
++
++def escape(name: str) -> str:
++    out = []
++    for c in name:
++        if c == " ":
++            out.append("_")
++        elif c in "'()[]-":
++            continue
++        else:
++            out.append(c)
++    return "".join(out)
++
++
++class Items:
++    def __init__(self):
++        self.names: List[str] = []
++        self.adv: List[bool] = []
++        self.event: List[bool] = []
++        self.ix: Dict[str, int] = {}
++
++    def __len__(self):
++        return len(self.names)
++
++    def add(self, name: str, adv: bool, event: bool) -> int:
++        k = escape(name)
++        if k in self.ix:
++            raise RuleError(f"duplicate item {name}")
++        i = len(self.names)
++        self.names.append(name)
++        self.adv.append(adv or event)
++        self.event.append(event)
++        self.ix[k] = i
++        return i
++
++    def find(self, name: str) -> Optional[int]:
++        return self.ix.get(escape(name))
++
++    def find_esc(self, esc: str) -> Optional[int]:
++        return self.ix.get(esc)
++
++    def event_named(self, name: str) -> int:
++        i = self.find(name)
++        if i is not None:
++            return i
++        i = len(self.names)
++        self.names.append(name)
++        self.adv.append(True)
++        self.event.append(True)
++        self.ix[escape(name)] = i
++        return i
++
++
++# ---- compiled nodes, kept in the bundle's own JSON shape ----
++# ["c",v] ["h",i,k] ["any",[..]] ["all",[..]] ["i",i] ["d",[..]] ["age"] ["ageis",a] ["tod",f,skip]
++# ["not",x] ["neg",x] ["and",[..]] ["or",[..]] ["cmp",op,a,b] ["bin",op,a,b] ["if",k,t,e] ["list",[..]]
++
++
++def is_const(n) -> bool:
++    return n[0] == "c"
++
++
++def C(v):
++    return ["c", v]
++
++
++class Rule:
++    __slots__ = ("node", "deps", "tod", "always", "never")
++
++    def __init__(self, node):
++        self.node = node
++        deps: List[int] = []
++        tod = [False]
++        _deps(node, deps, tod)
++        self.deps = sorted(set(deps))
++        self.tod = tod[0]
++        if node[0] == "c":
++            t = truthy(node[1])
++            self.always, self.never = t, not t
++        else:
++            self.always = self.never = False
++
++    def to_json(self):
++        if self.always:
++            return True
++        if self.never:
++            return False
++        return self.node
++
++
++def _deps(n, out, tod):
++    t = n[0]
++    if t in ("c", "age", "ageis"):
++        return
++    if t in ("h", "i"):
++        out.append(n[1])
++    elif t in ("any", "all", "d"):
++        out.extend(n[1])
++    elif t == "tod":
++        tod[0] = True
++        _deps(n[2], out, tod)
++    elif t in ("not", "neg"):
++        _deps(n[1], out, tod)
++    elif t in ("and", "or", "list"):
++        for x in n[1]:
++            _deps(x, out, tod)
++    elif t in ("cmp", "bin"):
++        _deps(n[2], out, tod)
++        _deps(n[3], out, tod)
++    elif t == "if":
++        _deps(n[1], out, tod)
++        _deps(n[2], out, tod)
++        _deps(n[3], out, tod)
++
++
++class Alias:
++    __slots__ = ("params", "body")
++
++    def __init__(self, params, body):
++        self.params = params
++        self.body = body
++
++
++def load_aliases(m: Dict[str, Alias], pairs) -> None:
++    for k, v in pairs:
++        if not isinstance(v, str):
++            raise RuleError(f"helper {k} must be a string")
++        if "(" in k:
++            a, b = k.split("(", 1)
++            inner = b.rstrip().rstrip(")")
++            ps = [s.strip() for s in inner.split(",") if s.strip()]
++            name = a.strip()
++        else:
++            name, ps = k.strip(), []
++        body = parse_rule(v)
++        if name in m:
++            raise RuleError(f"duplicate helper {name}")
++        m[name] = Alias(ps, body)
++
++
++def subst(a, m):
++    t = a[0]
++    if t == "Name":
++        for k, v in m:
++            if k == a[1]:
++                return v
++        return a
++    if t in ("Tuple", "List", "And", "Or"):
++        return (t, [subst(x, m) for x in a[1]])
++    if t == "Call":
++        return ("Call", a[1], [subst(x, m) for x in a[2]])
++    if t == "Index":
++        return ("Index", a[1], subst(a[2], m))
++    if t in ("Not", "Neg"):
++        return (t, subst(a[1], m))
++    if t == "Cmp":
++        return ("Cmp", subst(a[1], m), [(o, subst(x, m)) for o, x in a[2]])
++    if t == "Bin":
++        return ("Bin", a[1], subst(a[2], m), subst(a[3], m))
++    if t == "If":
++        return ("If", subst(a[1], m), subst(a[2], m), subst(a[3], m))
++    return a
++
++
++def event_like(n: str) -> bool:
++    return bool(n) and n[0].isupper()
++
++
++def push_unique(v, i):
++    if i not in v:
++        v.append(i)
++
++
++class Sub:
++    __slots__ = ("region", "ast", "item", "name")
++
++    def __init__(self, region, ast, item, name):
++        self.region, self.ast, self.item, self.name = region, ast, item, name
++
++
++class Compiler:
++    def __init__(self, items: Items, settings: Dict[str, Any], aliases: Dict[str, Alias], groups: Dict[str, List[int]], lenient: bool):
++        self.items = items
++        self.settings = settings
++        self.aliases = aliases
++        self.groups = groups
++        self.lenient = lenient
++        self.subs: List[Sub] = []
++        self.sub_ix: Dict[Tuple[str, str], int] = {}
++        self.sub_n: Dict[str, int] = {}
++        self.steps = 0
++
++    def rule(self, text: str, region: str, name: str) -> Rule:
++        try:
++            a = parse_rule(text)
++        except RuleError as e:
++            raise RuleError(f"{name}: {e}")
++        return self.rule_ast(a, region, name)
++
++    def rule_ast(self, a, region: str, name: str) -> Rule:
++        self.steps = 0
++        try:
++            n = self.comp(a, region, 0)
++        except RuleError as e:
++            raise RuleError(f"{name}: {e}")
++        return Rule(n)
++
++    def lenient_or(self, v, m):
++        if self.lenient:
++            return v
++        raise RuleError(m)
++
++    def tick(self, d):
++        self.steps += 1
++        if d > 64 or self.steps > STEP_LIMIT:
++            raise RuleError("expansion too deep or too large")
++
++    def comp(self, a, sp, d):
++        self.tick(d)
++        t = a[0]
++        if t == "Bool":
++            return C(a[1])
++        if t == "Int":
++            return C(a[1])
++        if t == "Float":
++            return C(a[1])
++        if t == "Str":
++            return ["h", self.items.event_named(a[1]), 1]
++        if t == "Name":
++            return self.name(a[1], sp, d)
++        if t == "Tuple":
++            return self.tuple(a[1], sp, d)
++        if t == "List":
++            return self.opnd(a, sp, d)
++        if t == "Call":
++            return self.call(a[1], a[2], sp, d)
++        if t == "Index":
++            return self.index(a[1], a[2], sp, d)
++        if t == "Not":
++            n = self.comp(a[1], sp, d + 1)
++            if is_const(n):
++                return C(not truthy(n[1]))
++            return ["not", n]
++        if t in ("Neg", "Bin"):
++            return self.opnd(a, sp, d)
++        if t == "And":
++            return self.boolop(False, a[1], sp, d)
++        if t == "Or":
++            return self.boolop(True, a[1], sp, d)
++        if t == "Cmp":
++            return self.cmp(a[1], a[2], sp, d)
++        if t == "If":
++            cn = self.comp(a[1], sp, d + 1)
++            if is_const(cn):
++                return self.comp(a[2], sp, d + 1) if truthy(cn[1]) else self.comp(a[3], sp, d + 1)
++            tn = self.comp(a[2], sp, d + 1)
++            en = self.comp(a[3], sp, d + 1)
++            return ["if", cn, tn, en]
++        raise RuleError("bad ast")
++
++    def known(self, n):
++        return n in self.settings or n in self.aliases or n in ("age", "at_day", "at_night", "at_dampe_time") or event_like(n)
++
++    def opnd(self, a, sp, d):
++        self.tick(d)
++        t = a[0]
++        if t == "Str":
++            return C(a[1])
++        if t == "Name":
++            n = a[1]
++            i = self.items.find_esc(n)
++            if i is not None and n not in self.settings:
++                return C(self.items.names[i])
++            if self.known(n):
++                return self.comp(a, sp, d + 1)
++            return C(n)
++        if t in ("Tuple", "List"):
++            out = [self.opnd(x, sp, d + 1) for x in a[1]]
++            if all(is_const(x) for x in out):
++                return C([x[1] for x in out])
++            return ["list", out]
++        if t == "Neg":
++            n = self.opnd(a[1], sp, d + 1)
++            if is_const(n):
++                v = n[1]
++                if type(v) is int:
++                    return C(_wrap(-v))
++                if type(v) is float:
++                    return C(-v)
++                raise RuleError("cannot negate a non-number")
++            return ["neg", n]
++        if t == "Bin":
++            l = self.opnd(a[2], sp, d + 1)
++            r = self.opnd(a[3], sp, d + 1)
++            if is_const(l) and is_const(r):
++                v = arith(a[1], l[1], r[1])
++                if v is None:
++                    raise RuleError("invalid arithmetic")
++                return C(v)
++            return ["bin", a[1], l, r]
++        return self.comp(a, sp, d + 1)
++
++    def name(self, n, sp, d):
++        if n in ("at_day", "at_night", "at_dampe_time"):
++            return self.tod(n, sp, d)
++        if n == "age":
++            return ["age"]
++        al = self.aliases.get(n)
++        if al is not None:
++            if al.params:
++                raise RuleError(f"expected {len(al.params)} args for {n}, not 0")
++            return self.comp(al.body, sp, d + 1)
++        i = self.items.find_esc(n)
++        if i is not None:
++            return ["h", i, 1]
++        if n in self.settings:
++            return C(self.settings[n])
++        if event_like(n):
++            return ["h", self.items.event_named(n.replace("_", " ")), 1]
++        return self.lenient_or(C(False), f"invalid name {n}")
++
++    def tod(self, w, sp, d):
++        v = self.settings.get("ensure_tod_access")
++        if v is None or not truthy(v):
++            return C(True)
++        if w == "at_day":
++            flag, skip = DAY, "skip_to_day"
++        elif w == "at_night":
++            flag, skip = DAMPE, "skip_to_night"
++        else:
++            flag, skip = DAMPE, "skip_to_dampe"
++        sn = self.comp(("Name", skip), sp, d + 1) if skip in self.aliases else C(False)
++        return ["tod", flag, sn]
++
++    def item_arg(self, a):
++        if a[0] == "Str":
++            return self.items.event_named(a[1])
++        if a[0] == "Name":
++            n = a[1]
++            i = self.items.find_esc(n)
++            if i is not None:
++                return i
++            if event_like(n):
++                return self.items.event_named(n.replace("_", " "))
++            raise RuleError(f"invalid item {n}")
++        raise RuleError("expected an item")
++
++    def items_arg(self, v):
++        flat = v[0][1] if len(v) == 1 and v[0][0] in ("Tuple", "List") else v
++        return [self.item_arg(x) for x in flat]
++
++    def const_int(self, a, sp, d):
++        n = self.opnd(a, sp, d + 1)
++        if is_const(n):
++            v = n[1]
++            if type(v) is int:
++                return v
++            if type(v) is float and v == int(v):
++                return int(v)
++        raise RuleError("expected a number")
++
++    def tuple(self, v, sp, d):
++        if len(v) != 2:
++            raise RuleError("tuple must have 2 values")
++        i = self.item_arg(v[0])
++        try:
++            k = self.const_int(v[1], sp, d)
++        except RuleError:
++            if self.lenient:
++                return C(False)
++            raise
++        if k <= 0:
++            return C(True)
++        return ["h", i, min(k, 0xFFFFFFFF)]
++
++    def at(self, region, body):
++        key = (region, ast_key(body))
++        i = self.sub_ix.get(key)
++        if i is not None:
++            return ["h", i, 1]
++        n = self.sub_n.get(region, 0) + 1
++        self.sub_n[region] = n
++        name = f"{region} Subrule {n}"
++        item = self.items.event_named(name)
++        self.sub_ix[key] = item
++        self.subs.append(Sub(region, body, item, name))
++        return ["h", item, 1]
++
++    def call(self, n, v, sp, d):
++        if n == "at":
++            if len(v) >= 2 and v[0][0] == "Str":
++                return self.at(v[0][1], v[1])
++            raise RuleError("invalid at() arguments")
++        if n == "here":
++            if v:
++                return self.at(sp, v[0])
++            raise RuleError("missing here() argument")
++        if n in ("at_day", "at_night", "at_dampe_time"):
++            return self.tod(n, sp, d)
++        al = self.aliases.get(n)
++        if al is not None:
++            if len(al.params) != len(v):
++                raise RuleError(f"expected {len(al.params)} args for {n}, not {len(v)}")
++            m = []
++            for p, x in zip(al.params, v):
++                if x[0] in ("Name", "Str", "Int", "Float", "Bool"):
++                    m.append((p, x))
++                else:
++                    raise RuleError(f"invalid argument for {n}")
++            return self.comp(subst(al.body, m), sp, d + 1)
++        if n == "has":
++            if not v:
++                raise RuleError("has() needs an item")
++            i = self.item_arg(v[0])
++            k = self.const_int(v[1], sp, d) if len(v) > 1 else 1
++            if k <= 0:
++                return C(True)
++            return ["h", i, min(k, 0xFFFFFFFF)]
++        if n == "has_any_of":
++            return ["any", self.items_arg(v)]
++        if n == "has_all_of":
++            return ["all", self.items_arg(v)]
++        if n in ("item_count", "count"):
++            if not v:
++                raise RuleError("item_count() needs an item")
++            return ["i", self.item_arg(v[0])]
++        if n == "count_distinct":
++            return ["d", self.items_arg(v)]
++        if n in ("count_group", "has_group"):
++            if v and v[0][0] in ("Name", "Str"):
++                g = v[0][1]
++            else:
++                raise RuleError("group name expected")
++            ids = self.groups.get(g)
++            if ids is None:
++                return ["d", self.lenient_or([], f"unknown group {g}")]
++            ids = list(ids)
++            if n == "count_group":
++                return ["d", ids]
++            k = self.const_int(v[1], sp, d) if len(v) > 1 else 1
++            return ["cmp", ">=", ["d", ids], C(k)]
++        return self.lenient_or(C(False), f"unknown function {n}")
++
++    def index(self, n, x, sp, d):
++        if x[0] == "Name":
++            key = x[1].replace("_", " ")
++        elif x[0] == "Str":
++            key = x[1]
++        else:
++            o = self.opnd(x, sp, d + 1)
++            if is_const(o) and isinstance(o[1], str):
++                key = o[1]
++            else:
++                raise RuleError("unsupported subscript")
++        m = self.settings.get(n)
++        if isinstance(m, dict):
++            if key in m:
++                return C(m[key])
++            return self.lenient_or(C(False), f"no key {key} in {n}")
++        return self.lenient_or(C(False), f"{n} is not a table")
++
++    def boolop(self, is_or, v, sp, d):
++        group: List[int] = []
++        rest = []
++        stack = [self.comp(x, sp, d + 1) for x in v]
++        for n in stack:
++            t = n[0]
++            if t == "c":
++                if truthy(n[1]) == is_or:
++                    return C(is_or)
++            elif t == "h" and n[2] == 1:
++                push_unique(group, n[1])
++            elif t == "any" and is_or:
++                for i in n[1]:
++                    push_unique(group, i)
++            elif t == "all" and not is_or:
++                for i in n[1]:
++                    push_unique(group, i)
++            elif t == "or" and is_or:
++                rest.extend(n[1])
++            elif t == "and" and not is_or:
++                rest.extend(n[1])
++            else:
++                rest.append(n)
++        out = []
++        if len(group) == 1:
++            out.append(["h", group[0], 1])
++        elif len(group) > 1:
++            out.append(["any" if is_or else "all", group])
++        out.extend(rest)
++        if not out:
++            return C(not is_or)
++        if len(out) == 1:
++            return out[0]
++        return ["or" if is_or else "and", out]
++
++    def pair(self, op, l, r):
++        if is_const(l) and is_const(r):
++            return C(compare(op, l[1], r[1]))
++        if op in ("==", "!="):
++            side = None
++            if l[0] == "age" and is_const(r) and isinstance(r[1], str):
++                side = r[1]
++            elif r[0] == "age" and is_const(l) and isinstance(l[1], str):
++                side = l[1]
++            if side in ("adult", "child"):
++                t = ["ageis", side]
++                return t if op == "==" else ["not", t]
++        return ["cmp", op, l, r]
++
++    def cmp(self, l, r, sp, d):
++        if (len(r) == 1 and r[0][0] == "==" and l[0] == "Name" and r[0][1][0] == "Name"
++                and l[1] not in self.settings and r[0][1][1] not in self.settings):
++            return C(l[1] == r[0][1][1])
++        prev = self.opnd(l, sp, d + 1)
++        parts = []
++        for op, x in r:
++            nx = self.opnd(x, sp, d + 1)
++            parts.append(self.pair(op, prev, nx))
++            prev = nx
++        if len(parts) == 1:
++            return parts[0]
++        allp = []
++        for p in parts:
++            if is_const(p):
++                if not truthy(p[1]):
++                    return C(False)
++            else:
++                allp.append(p)
++        if not allp:
++            return C(True)
++        if len(allp) == 1:
++            return allp[0]
++        return ["and", allp]
+diff --git a/archipelago/ootrr/port/settings.py b/archipelago/ootrr/port/settings.py
+new file mode 100644
+index 0000000..e322406
+--- /dev/null
++++ b/archipelago/ootrr/port/settings.py
+@@ -0,0 +1,218 @@
++from typing import Any, Dict, List
++
++PREFIX = "OOTRR"
++STRING_VERSION = 1
++ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
++DOOR = "open_door_of_time"
++DOOR_SETTING = "door_of_time_condition"
++DOOR_OPEN = "open"
++
++
++class SettingsError(Exception):
++    pass
++
++
++def _mix(k: int) -> int:
++    k = (k * 0xCC9E2D51) & 0xFFFFFFFF
++    k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
++    return (k * 0x1B873593) & 0xFFFFFFFF
++
++
++def murmur3_32(data: bytes, seed: int) -> int:
++    h = seed & 0xFFFFFFFF
++    n = len(data) // 4
++    for i in range(n):
++        h ^= _mix(int.from_bytes(data[i * 4:i * 4 + 4], "little"))
++        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
++        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
++    t = data[n * 4:]
++    k = 0
++    if len(t) >= 3:
++        k ^= t[2] << 16
++    if len(t) >= 2:
++        k ^= t[1] << 8
++    if t:
++        k ^= t[0]
++        h ^= _mix(k)
++    h ^= len(data) & 0xFFFFFFFF
++    h ^= h >> 16
++    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
++    h ^= h >> 13
++    h = (h * 0xC2B2AE35) & 0xFFFFFFFF
++    return h ^ (h >> 16)
++
++
++def put_varint(out: bytearray, n: int) -> None:
++    while True:
++        b = n & 0x7F
++        n >>= 7
++        if n == 0:
++            out.append(b)
++            return
++        out.append(b | 0x80)
++
++
++def zig(n: int) -> int:
++    return ((n << 1) ^ (n >> 63)) & 0xFFFFFFFFFFFFFFFF
++
++
++def b32_encode(b: bytes) -> str:
++    out = []
++    acc = 0
++    n = 0
++    for x in b:
++        acc = (acc << 8) | x
++        n += 8
++        while n >= 5:
++            n -= 5
++            out.append(ALPHA[(acc >> n) & 31])
++        acc &= (1 << n) - 1
++    if n > 0:
++        out.append(ALPHA[(acc << (5 - n)) & 31])
++    return "".join(out)
++
++
++def _same(a: Any, b: Any) -> bool:
++    return type(a) is type(b) and a == b
++
++
++class Schema:
++    def __init__(self, raw: Dict[str, Any]):
++        self.raw = raw
++        self.settings: List[Dict[str, Any]] = raw["settings"]
++        self.by_id: Dict[str, Dict[str, Any]] = {s["id"]: s for s in self.settings}
++
++    def get(self, id_: str):
++        return self.by_id.get(id_)
++
++    def defaults(self) -> Dict[str, Any]:
++        return {s["id"]: _copy(s["default"]) for s in self.settings}
++
++    def wire_value(self, s):
++        return s["wire"] if "wire" in s else s["default"]
++
++    def off_value(self, s):
++        return s["disabled"] if "disabled" in s else s["default"]
++
++    def enabled(self, s, v) -> bool:
++        for d in s.get("deps", []):
++            x = v.get(d["on"])
++            if x is None:
++                return False
++            if "is" in d:
++                if not _same(x, d["is"]):
++                    return False
++            elif "not" in d:
++                if _same(x, d["not"]):
++                    return False
++            elif "in" in d:
++                if not any(_same(x, y) for y in d["in"]):
++                    return False
++            else:
++                raise SettingsError(f"unknown dependency form in {s['id']}")
++        return True
++
++    def canon(self, s, x):
++        if isinstance(x, list):
++            if s["kind"] == "multi":
++                order = [c["id"] for c in s.get("choices", [])]
++                big = len(order) + 1
++                x.sort(key=lambda c: order.index(c) if c in order else big)
++            else:
++                x.sort()
++            out = []
++            for c in x:
++                if not out or out[-1] != c:
++                    out.append(c)
++            x[:] = out
++
++    def normalize(self, v: Dict[str, Any]) -> None:
++        if v.get(DOOR) is True:
++            v[DOOR] = False
++            v[DOOR_SETTING] = DOOR_OPEN
++        for k in [k for k in v if k not in self.by_id]:
++            del v[k]
++        for s in self.settings:
++            if s.get("legacy"):
++                v[s["id"]] = _copy(s["default"])
++        for s in self.settings:
++            if s["id"] not in v:
++                v[s["id"]] = _copy(s["default"])
++            if not self.enabled(s, v):
++                v[s["id"]] = _copy(self.off_value(s))
++            self.canon(s, v[s["id"]])
++
++    def check(self, s, x) -> None:
++        k = s["kind"]
++        if k == "toggle":
++            ok = isinstance(x, bool)
++        elif k == "choice":
++            ok = isinstance(x, str) and any(c["id"] == x for c in s.get("choices", []))
++        elif k == "number":
++            ok = type(x) is int and s["min"] <= x <= s["max"]
++        elif k == "multi":
++            ids = [c["id"] for c in s.get("choices", [])]
++            ok = isinstance(x, list) and all(isinstance(c, str) and c in ids for c in x)
++        else:
++            ok = isinstance(x, list) and all(isinstance(c, str) for c in x) and len(x) <= s.get("max_items", 0)
++        if not ok:
++            raise SettingsError(f"setting {s['id']} cannot be {x!r}")
++
++    def validate(self, v) -> None:
++        for s in self.settings:
++            if s["id"] not in v:
++                raise SettingsError(f"setting {s['id']} has no value")
++            x = v[s["id"]]
++            self.check(s, x)
++            b = s.get("max_by")
++            if b and type(x) is int and type(v.get(b)) is int and x > v[b]:
++                raise SettingsError(f"setting {s['id']} is {x}, which exceeds {b} at {v[b]}")
++
++    def enc(self, s, x) -> bytes:
++        p = bytearray()
++        k = s["kind"]
++        ids = [c["id"] for c in s.get("choices", [])]
++        if k == "toggle":
++            p.append(1 if x else 0)
++        elif k == "choice":
++            put_varint(p, ids.index(x))
++        elif k == "number":
++            put_varint(p, zig(x))
++        elif k == "multi":
++            put_varint(p, len(x))
++            for c in x:
++                put_varint(p, ids.index(c))
++        else:
++            put_varint(p, len(x))
++            for c in x:
++                b = c.encode("utf-8")
++                put_varint(p, len(b))
++                p.extend(b)
++        return bytes(p)
++
++    def encode(self, v: Dict[str, Any]) -> str:
++        n = {k: _copy(x) for k, x in v.items()}
++        self.normalize(n)
++        self.validate(n)
++        body = bytearray()
++        for s in sorted(self.settings, key=lambda s: s["num"]):
++            x = n[s["id"]]
++            if s.get("legacy") or _deep_same(x, self.wire_value(s)) or not self.enabled(s, n):
++                continue
++            p = self.enc(s, x)
++            put_varint(body, s["num"])
++            put_varint(body, len(p))
++            body.extend(p)
++        h = murmur3_32(bytes(body), 0x4F4F5452)
++        body.extend((((h ^ (h >> 16)) & 0xFFFF)).to_bytes(2, "big"))
++        return f"{PREFIX}{STRING_VERSION}-{b32_encode(bytes(body))}"
++
++
++def _copy(x):
++    return list(x) if isinstance(x, list) else x
++
++
++def _deep_same(a, b) -> bool:
++    if isinstance(a, list) and isinstance(b, list):
++        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
++    return _same(a, b)
+diff --git a/archipelago/ootrr/port/shops.py b/archipelago/ootrr/port/shops.py
+new file mode 100644
+index 0000000..8637916
+--- /dev/null
++++ b/archipelago/ootrr/port/shops.py
+@@ -0,0 +1,246 @@
++from typing import Any, Dict, List, Optional, Tuple
++
++from .rng import Rng
++from .rules import RuleError
++
++GROUPS = 5
++RIGHT = 4
++STEP, CHILD, ADULT = 5, 200, 500
++LOW, HIGH, FLOOR = 0, 995, 10
++AFFORDABLE, CHEAP = 10, 95
++TUNICS = ("Buy Goron Tunic", "Buy Zora Tunic")
++OWN_POOL = {
++    "Buy Deku Shield": "Deku Shield", "Buy Hylian Shield": "Hylian Shield", "Buy Goron Tunic": "Goron Tunic",
++    "Buy Zora Tunic": "Zora Tunic", "Buy Arrows (10)": "Arrows (10)", "Buy Arrows (30)": "Arrows (30)",
++    "Buy Arrows (50)": "Arrows (30)", "Buy Bombs (5) for 25 Rupees": "Bombs (5)", "Buy Bombs (5) for 35 Rupees": "Bombs (5)",
++    "Buy Bombs (10)": "Bombs (10)", "Buy Bombs (20)": "Bombs (20)", "Buy Bombs (30)": "Bombs (20)",
++    "Buy Deku Nut (5)": "Deku Nuts (5)", "Buy Deku Nut (10)": "Deku Nuts (10)", "Buy Deku Stick (1)": "Deku Stick (1)",
++    "Buy Deku Stick (5)": "Deku Stick (1)", "Buy Deku Seeds (10)": "Deku Seeds (30)", "Buy Deku Seeds (30)": "Deku Seeds (30)",
++    "Buy Heart": "Recovery Heart", "Buy Bombchu (1)": "Bombchus (5)", "Buy Bombchu (3)": "Bombchus (5)",
++    "Buy Bombchu (5)": "Bombchus (5)", "Buy Bombchu (8)": "Bombchus (10)", "Buy Bombchu (10)": "Bombchus (10)",
++    "Buy Bombchu (15)": "Bombchus (20)", "Buy Bombchu (20)": "Bombchus (20)", "Buy Bombchu (30)": "Bombchus (20)",
++}
++LEVELS = {"off": ("off", 0), "shuffle": ("shuffle", 0), "deals_1": ("deals", 1), "deals_2": ("deals", 2),
++          "deals_3": ("deals", 3), "deals_4": ("deals", 4), "random": ("random", 0)}
++PRICES = {"affordable": ("affordable", AFFORDABLE, AFFORDABLE), "cheap": ("weighted", LOW, CHEAP),
++          "adult": ("weighted", FLOOR, ADULT), "giant": ("weighted", FLOOR, HIGH)}
++
++
++def read_opts(r) -> Dict[str, Any]:
++    o = {"level": ("off", 0), "prices": "weighted", "min": 10, "max": 200, "kinds": False}
++    t = r.text("shuffle_shops")
++    if t is not None:
++        if t in LEVELS:
++            o["level"] = LEVELS[t]
++        else:
++            r.bad.append(f"shuffle_shops is {t}, which is not a known choice")
++    if o["level"][0] not in ("deals", "random"):
++        return o
++    t = r.text("shopsanity_prices")
++    if t is not None:
++        if t in PRICES:
++            o["prices"], o["min"], o["max"] = PRICES[t]
++        else:
++            r.bad.append(f"shopsanity_prices is {t}, which is not a known choice")
++    o["kinds"] = True
++    return o
++
++
++def deals(o) -> bool:
++    return o["level"][0] in ("deals", "random")
++
++
++def on(o) -> bool:
++    return o["level"][0] != "off"
++
++
++def wallets(price: int) -> int:
++    return 2 if price > ADULT else (1 if price > CHILD else 0)
++
++
++def price_rule(price: int) -> Optional[str]:
++    return {0: None, 1: "Progressive_Wallet"}.get(wallets(price), "(Progressive_Wallet, 2)")
++
++
++def draw(o, rng: Rng) -> int:
++    lo = ((max(LOW, min(HIGH, o["min"])) + STEP - 1) // STEP) * STEP
++    hi = (max(LOW, min(HIGH, o["max"])) // STEP) * STEP
++    hi = max(hi, lo)
++    if o["prices"] == "affordable":
++        return AFFORDABLE
++
++    def uni():
++        n = (hi - lo) // STEP + 1
++        return lo + STEP * rng.below(n)
++    a = uni()
++    b = uni()
++    return ((a + b) // 2 // STEP) * STEP
++
++
++class Table:
++    def __init__(self, raw):
++        self.raw = raw
++        self.shops = raw["shops"]
++        self.slots = raw["slots"]
++        self.items = raw["items"]
++        self.keep = raw["keep"]
++        self.bottle = raw["bottle"]
++        self.bombs = raw["bombs"]
++        self.rupees = raw["rupees"]
++        self.pin = raw["pin"]
++        self.flex = raw["flex"]
++        self.by_shop = {s["shop"]: s for s in self.shops}
++
++    def shop(self, n):
++        return self.by_shop.get(n)
++
++    def at(self, shop, slot):
++        return next((s for s in self.slots if s["shop"] == shop and s["slot"] == slot), None)
++
++    def unit(self, s) -> str:
++        sh = self.shop(s["shop"])
++        files = "+".join(sh["files"]) if sh else ""
++        return f"{files}#{s['slot']}"
++
++    def right_side(self, s) -> bool:
++        sh = self.shop(s["shop"])
++        return sh is not None and s["slot"] in sh["deal_order"][:4]
++
++    def group(self, s) -> int:
++        return RIGHT if self.right_side(s) else min(s["slot"], RIGHT - 1)
++
++
++class Place:
++    __slots__ = ("loc", "item", "actor", "price", "deal", "pool")
++
++    def __init__(self, loc, item, actor, price, deal, pool):
++        self.loc, self.item, self.actor, self.price, self.deal, self.pool = loc, item, actor, price, deal, pool
++
++
++def logic_item(p: Place) -> str:
++    return p.pool if p.deal else p.item
++
++
++def make(t: Table, o, seed: str, room=(0, 0), forced=()) -> List[Place]:
++    rng = Rng.from_text(f"{seed}/shops")
++    allv = []
++    for si, sh in enumerate(t.shops):
++        if not sh["deals"]:
++            continue
++        kind, n = o["level"]
++        if kind == "deals":
++            pass
++        elif kind == "random":
++            n = 1 + rng.below(4) if si == 0 else rng.below(5)
++        else:
++            n = 0
++        for k, i in enumerate(sh["deal_order"][:min(n, 8)]):
++            s = t.at(sh["shop"], i)
++            if s is not None:
++                allv.append((k, si, s["name"]))
++    allv.sort()
++    anyr, once = room
++    dl = set()
++    for _k, si, name in allv:
++        if t.shops[si]["once"] and once > 0:
++            once -= 1
++        elif anyr > 0:
++            anyr -= 1
++        else:
++            continue
++        dl.add(name)
++    for f in forced:
++        if any(s["name"] == f for s in t.slots):
++            dl.add(f)
++    units: List[Tuple[str, list]] = []
++    for s in t.slots:
++        k = t.unit(s)
++        for u in units:
++            if u[0] == k:
++                u[1].append(s)
++                break
++        else:
++            units.append((k, [s]))
++    opn = [u for u in units if not any(s["name"] in dl for s in u[1])]
++
++    def goods_of(ss):
++        return {"item": ss[0]["item"], "actor": ss[0]["actor"], "price": ss[0]["price"]}
++    at_pos = []
++    for at in range(GROUPS):
++        goods = [goods_of(ss) for _k, ss in opn if t.group(ss[0]) == at]
++        rng.shuffle(goods)
++        at_pos.append(goods)
++    pins = [x[0] for x in t.pin]
++
++    def needed(item):
++        return item in t.keep or item in pins
++    for _k, ss in units:
++        if not any(s["name"] in dl for s in ss):
++            continue
++        g = goods_of(ss)
++        if not needed(g["item"]) or g["item"] in OWN_POOL or any(x["item"] == g["item"] for row in at_pos for x in row):
++            continue
++        at = t.group(ss[0])
++        order = [at] + [p for p in range(GROUPS) if p != at]
++        spot = None
++        for p in order:
++            idx = next((i for i in range(len(at_pos[p]) - 1, -1, -1) if not needed(at_pos[p][i]["item"])), None)
++            if idx is not None:
++                spot = (p, idx)
++                break
++        if spot is not None:
++            at_pos[spot[0]][spot[1]] = g
++    given = {}
++    for at, goods in enumerate(at_pos):
++        goods = list(goods)
++        here = [u for u in opn if t.group(u[1][0]) == at]
++        keys = [k for k, _ in here]
++        for item, shop in t.pin:
++            i = next((j for j, g in enumerate(goods) if g["item"] == item), None)
++            if i is None:
++                continue
++            hit = next((k for k, ss in here if ss[0]["shop"] == shop and k in keys), None)
++            if hit is not None:
++                keys = [x for x in keys if x != hit]
++                given[hit] = goods.pop(i)
++        for k, g in zip(keys, goods):
++            given[k] = g
++    places = []
++    for s in t.slots:
++        if s["name"] in dl:
++            sh = t.shop(s["shop"])
++            cap = sh["cap"] if sh and sh["cap"] is not None else (1 << 31) - 1
++            pr = min(draw(o, rng), cap)
++            own = OWN_POOL.get(s["item"])
++            if own is not None:
++                pool = own
++            elif o["kinds"] and t.flex:
++                pool = t.flex[rng.below(len(t.flex))]
++            else:
++                total = sum(w for _n, w in t.rupees)
++                x = rng.below(total)
++                pool = t.rupees[0][0]
++                for nm, wt in t.rupees:
++                    if x < wt:
++                        pool = nm
++                        break
++                    x -= wt
++            places.append(Place(s["name"], "", "", pr, True, pool))
++            continue
++        g = given.get(t.unit(s))
++        if g is None:
++            raise RuleError(f"shops: {s['name']} got no goods")
++        places.append(Place(s["name"], g["item"], g["actor"], g["price"], False, ""))
++    return places
++
++
++def extras(t: Table, p: Place) -> List[str]:
++    out = []
++    w = price_rule(p.price)
++    if w:
++        out.append(w)
++    if not p.deal and p.item in t.bottle:
++        out.append("has_bottle")
++    if not p.deal and p.item in t.bombs:
++        out.append("'Defeat King Dodongo'")
++    return out
+diff --git a/archipelago/ootrr/port/spec.py b/archipelago/ootrr/port/spec.py
+new file mode 100644
+index 0000000..6af4ce4
+--- /dev/null
++++ b/archipelago/ootrr/port/spec.py
+@@ -0,0 +1,265 @@
++from typing import Any, Dict, List, Sequence, Tuple
++
++from .rules import RuleError
++from .world import Obj, Spec, parse, val_of
++
++SEP = " @ "
++HEART_GOALS = ("bridge", "lacs_condition", "shuffle_ganon_bosskey")
++HEARTS = ("Piece of Heart", "Heart Container")
++POTION_REGION = "Market Potion Shop"
++POTION_LOCS = ("Market Potion Shop Free Bottle", "Market Potion Shop Red Potion")
++POTION_RULE = "'Zelda Met' and has_bottle"
++POTION_NEED = "has_bottle"
++
++
++class Data:
++    """The fixed tables our OOTRR patch exports when the apworld is packed."""
++
++    def __init__(self, raw: Dict[str, Any]):
++        self.raw = raw
++        self.shims = parse(raw["shims"])
++        self.logic_settings = parse(raw["logic_settings"])
++        self.helpers_text = raw["helpers"]
++        self.world_texts: List[str] = raw["world_files"]
++        self.items: List[Tuple[str, bool]] = [(n, a) for n, a in raw["items"]]
++        self.skull_rules = raw["skull_rules"]
++        self.rock_spots = raw["rock_spots"]
++        self.remake_spots = raw["remake_spots"]
++        self.free_spots = raw["free_spots"]
++        self.overrides = raw["overrides"]
++        self.home_shops = raw["home_shops"]
++
++
++def _wanted(over, k, v) -> bool:
++    return any(a == k and b == v for a, b in over)
++
++
++def _region_name(fields: Obj):
++    for k, v in fields:
++        if k == "region_name" and isinstance(v, str):
++            return v
++    return None
++
++
++def _locs(fields: Obj):
++    for i, (k, v) in enumerate(fields):
++        if k == "locations":
++            return i, v
++    return None, None
++
++
++def _skull(files, rules):
++    for name, rule in rules:
++        n = 0
++        for f in files:
++            if not isinstance(f, list):
++                continue
++            for reg in f:
++                if not isinstance(reg, Obj):
++                    continue
++                for k, v in reg:
++                    if k != "locations" or not isinstance(v, Obj):
++                        continue
++                    for i, (ln, lr) in enumerate(v):
++                        if ln == name:
++                            v[i] = (ln, rule)
++                            n += 1
++        if n != 1:
++            raise RuleError(f"skulltula rules: {name} matched {n} logic locations instead of one")
++
++
++def _put_spot(files, name, region, rule):
++    n = 0
++    for f in files:
++        if not isinstance(f, list):
++            continue
++        for reg in f:
++            if not isinstance(reg, Obj):
++                continue
++            if not any(k == "region_name" and v == region for k, v in reg):
++                continue
++            i, lst = _locs(reg)
++            if i is None:
++                reg.append(("locations", Obj([(name, rule)])))
++            elif isinstance(lst, Obj):
++                lst.append((name, rule))
++            else:
++                raise RuleError(f"rock spots: the locations of {region} are not an object")
++            n += 1
++    return n
++
++
++def _spots(files, spots):
++    for name, region, rule in spots:
++        n = _put_spot(files, name, region, rule)
++        if n != 1:
++            raise RuleError(f"rock spots: {name} found {n} regions named {region} instead of one")
++
++
++def _take(files, name):
++    for f in files:
++        if not isinstance(f, list):
++            continue
++        for reg in f:
++            if not isinstance(reg, Obj):
++                continue
++            frm = _region_name(reg) or ""
++            i, lst = _locs(reg)
++            if not isinstance(lst, Obj):
++                continue
++            for j, (k, r) in enumerate(lst):
++                if k == name:
++                    del lst[j]
++                    return frm, r
++    return None
++
++
++def _overrides(files, ov):
++    for name, region, rule in ov:
++        got = _take(files, name)
++        if got is None:
++            continue
++        frm, old = got
++        r = rule if rule is not None else old
++        to = region if region is not None else frm
++        hit = 0
++        row = (name, r)
++        for f in files:
++            if not isinstance(f, list):
++                continue
++            for reg in f:
++                if not isinstance(reg, Obj) or _region_name(reg) != to:
++                    continue
++                hit += 1
++                if row is None:
++                    continue
++                i, lst = _locs(reg)
++                if i is None:
++                    reg.append(("locations", Obj([row])))
++                elif isinstance(lst, Obj):
++                    lst.append(row)
++                else:
++                    raise RuleError(f"spot overrides: the locations of {to} are not an object")
++                row = None
++        if hit != 1:
++            raise RuleError(f"spot overrides: {name} moves to {to}, which names {hit} regions instead of one")
++
++
++def _shelf(name: str) -> bool:
++    if not name.startswith("Market Potion Shop "):
++        return False
++    rest = name[len("Market Potion Shop "):]
++    return rest.startswith("Left Side ") or rest.startswith("Right Side ")
++
++
++def _potion(files):
++    n = 0
++    for f in files:
++        if not isinstance(f, list):
++            continue
++        for reg in f:
++            if not isinstance(reg, Obj) or not any(k == "region_name" and v == POTION_REGION for k, v in reg):
++                continue
++            i, lst = _locs(reg)
++            if not isinstance(lst, Obj):
++                raise RuleError(f"potion shop: {POTION_REGION} has no locations")
++            for j, (ln, lr) in enumerate(lst):
++                if not _shelf(ln):
++                    continue
++                if not isinstance(lr, str):
++                    raise RuleError(f"potion shop: the rule of {ln} is not text")
++                lst[j] = (ln, f"({lr.strip()}) and {POTION_NEED}")
++                n += 1
++    if n != 8:
++        raise RuleError(f"potion shop: found {n} shelves in {POTION_REGION} instead of 8")
++    _spots(files, [(x, POTION_REGION, POTION_RULE) for x in POTION_LOCS])
++
++
++def _unique(files):
++    seen = set()
++    out = []
++    for f in files:
++        if not isinstance(f, list):
++            out.append(f)
++            continue
++        rs = []
++        for r in f:
++            if not isinstance(r, Obj):
++                rs.append(r)
++                continue
++            name = next((v for k, v in r if k == "region_name" and isinstance(v, str)), "")
++            nf = Obj()
++            for k, v in r:
++                if k == "locations" and isinstance(v, Obj):
++                    nl = Obj()
++                    for ln, lr in v:
++                        full = f"{ln}{SEP}{name}" if ln in seen else ln
++                        seen.add(ln)
++                        nl.append((full, lr))
++                    nf.append((k, nl))
++                else:
++                    nf.append((k, v))
++            rs.append(nf)
++        out.append(rs)
++    return out
++
++
++def rule_of(old: str, more: Sequence[str]) -> str:
++    if not more:
++        return old
++    return f"({old.strip()}) and {' and '.join(more)}"
++
++
++def shop_patch(s: Spec, places: List[Tuple[str, List[str]]]) -> None:
++    by = {}
++    for loc, extra in places:
++        by.setdefault(loc, extra)
++    n = 0
++    for f in s.regions:
++        if not isinstance(f, list):
++            continue
++        for r in f:
++            if not isinstance(r, Obj):
++                continue
++            for k, v in r:
++                if k != "locations" or not isinstance(v, Obj):
++                    continue
++                for j, (ln, lr) in enumerate(v):
++                    if ln not in by:
++                        continue
++                    if not isinstance(lr, str):
++                        raise RuleError(f"shops: the rule of {ln} is not text")
++                    v[j] = (ln, rule_of(lr, by[ln]))
++                    n += 1
++    if n != len(places):
++        raise RuleError(f"shops: {n} of {len(places)} shop locations found in the logic")
++
++
++def spec(d: Data, over: List[Tuple[str, str]], extra_items: Sequence[str] = ()) -> Spec:
++    s = Spec.from_json(d.shims)
++    s.settings = {k: val_of(v) for k, v in d.logic_settings}
++    for k, v in over:
++        s.set_over(k, v)
++    hearts = any(s.settings.get(k) == "hearts" for k in HEART_GOALS)
++    for name, adv in d.items:
++        heart = any(name.startswith(h) for h in HEARTS)
++        s.add_item(name, adv and (hearts or not heart), 0)
++    for name in extra_items:
++        s.add_item(name, False, 0)
++    s.helpers.append(parse(d.helpers_text))
++    files = [parse(t) for t in d.world_texts]
++    if _wanted(over, "skull_rules", "strict"):
++        _skull(files, d.skull_rules)
++    sp = []
++    if _wanted(over, "rock_spots", "on"):
++        sp.extend(d.rock_spots)
++    if _wanted(over, "remake_pot_spots", "on"):
++        sp.extend(d.remake_spots)
++    if _wanted(over, "free_remake_spots", "on"):
++        sp.extend(d.free_spots)
++    _spots(files, sp)
++    _overrides(files, d.overrides)
++    if _wanted(over, "potion_shop_checks", "on"):
++        _potion(files)
++    s.regions.extend(_unique(files))
++    return s
+diff --git a/archipelago/ootrr/port/world.py b/archipelago/ootrr/port/world.py
+new file mode 100644
+index 0000000..f556435
+--- /dev/null
++++ b/archipelago/ootrr/port/world.py
+@@ -0,0 +1,343 @@
++from typing import Any, Dict, List, Optional, Tuple
++
++from .rules import ALL_TIME, DAMPE, DAY, Compiler, Items, Rule, RuleError, load_aliases
++
++TOWER = ("Ganons Castle Tower", "Ganons Castle Tower Below Boss", "Ganondorf Boss Room")
++
++
++class Obj(list):
++    """A JSON object kept as its pairs in order, the way OOTRR reads them: get() finds the first."""
++
++    def get(self, k, default=None):
++        for a, b in self:
++            if a == k:
++                return b
++        return default
++
++
++def clean(text: str) -> str:
++    out = []
++    in_str = esc = skip = False
++    for c in text:
++        if skip:
++            if c == "\n":
++                skip = False
++                out.append(c)
++            continue
++        if in_str:
++            if esc:
++                esc = False
++                out.append(c)
++            elif c == "\\":
++                esc = True
++                out.append(c)
++            elif c == '"':
++                in_str = False
++                out.append(c)
++            elif c in "\n\r":
++                out.append(" ")
++            else:
++                out.append(c)
++        elif c == "#":
++            skip = True
++        else:
++            if c == '"':
++                in_str = True
++            out.append(c)
++    return "".join(out)
++
++
++def parse(text: str):
++    import json
++    return json.loads(clean(text), object_pairs_hook=Obj)
++
++
++def val_of(j) -> Any:
++    if j is None:
++        return False
++    if isinstance(j, bool) or isinstance(j, str):
++        return j
++    if isinstance(j, (int, float)):
++        f = float(j)
++        if f == int(f) and abs(f) < 9.0e15:
++            return int(f)
++        return f
++    if isinstance(j, Obj):
++        m = {}
++        for k, v in j:
++            m[k] = val_of(v)
++        return dict(sorted(m.items()))
++    if isinstance(j, dict):
++        return dict(sorted((k, val_of(v)) for k, v in j.items()))
++    return [val_of(x) for x in j]
++
++
++class Spec:
++    def __init__(self):
++        self.settings: Dict[str, Any] = {}
++        self.items: List[Tuple[str, bool, int]] = []
++        self.groups: List[Tuple[str, List[str]]] = []
++        self.start: List[Tuple[str, int]] = []
++        self.helpers: List[Obj] = []
++        self.regions: List[list] = []
++        self.goal = "True"
++        self.root = "Root"
++        self.lenient = False
++
++    def add_item(self, name, adv, count):
++        self.items.append((name, adv, count))
++
++    def set_over(self, k: str, v: str):
++        import re
++        if re.fullmatch(r"[+-]?[0-9]+", v):
++            n = int(v)
++            if -(1 << 63) <= n < (1 << 63):
++                self.settings[k] = n
++                return
++        self.settings[k] = v
++
++    @staticmethod
++    def from_json(j: Obj) -> "Spec":
++        s = Spec()
++        g = j.get("goal")
++        if g is not None:
++            s.goal = g
++        r = j.get("root")
++        if r is not None:
++            s.root = r
++        x = j.get("settings")
++        if x is not None:
++            s.settings = {k: val_of(v) for k, v in x}
++        x = j.get("items")
++        if x is not None:
++            for e in x:
++                if isinstance(e, str):
++                    s.add_item(e, False, 1)
++                else:
++                    c = e.get("count")
++                    c = 1.0 if c is None else float(c)
++                    s.add_item(e.get("name"), bool(e.get("advancement") or False), int(max(c, 0.0)))
++        x = j.get("groups")
++        if x is not None:
++            for k, v in x:
++                s.groups.append((k, list(v)))
++        x = j.get("start")
++        if x is not None:
++            if isinstance(x, Obj):
++                for k, v in x:
++                    s.start.append((k, int(max(float(v), 0.0))))
++            else:
++                for n in x:
++                    s.start.append((n, 1))
++        x = j.get("helpers")
++        if x is not None:
++            if isinstance(x, Obj):
++                s.helpers.append(x)
++            else:
++                s.helpers.extend(x)
++        x = j.get("regions")
++        if x is not None:
++            s.regions.append(x)
++        return s
++
++
++class Region:
++    __slots__ = ("name", "provides_time", "locations", "exits", "scene", "dungeon", "hint")
++
++
++class Exit:
++    __slots__ = ("name", "frm", "to", "rule")
++
++    def __init__(self, name, frm, to, rule):
++        self.name, self.frm, self.to, self.rule = name, frm, to, rule
++
++
++class Loc:
++    __slots__ = ("name", "region", "rule", "event")
++
++    def __init__(self, name, region, rule, event):
++        self.name, self.region, self.rule, self.event = name, region, rule, event
++
++
++def _pairs(j, key, region):
++    x = j.get(key)
++    if x is None:
++        return []
++    if not isinstance(x, Obj):
++        raise RuleError(f"region {region}: {key} must be an object")
++    out = []
++    for k, v in x:
++        if not isinstance(v, str):
++            raise RuleError(f"region {region}: rule for {k} must be a string")
++        out.append((k, v))
++    return out
++
++
++class World:
++    def __init__(self):
++        self.regions: List[Region] = []
++        self.exits: List[Exit] = []
++        self.locs: List[Loc] = []
++        self.items = Items()
++        self.pool_counts: List[int] = []
++        self.settings: Dict[str, Any] = {}
++        self.goal: Optional[Rule] = None
++        self.start: List[Tuple[int, int]] = []
++        self.groups: Dict[str, List[int]] = {}
++        self.root = 0
++        self.real: List[int] = []
++        self.users: List[List[int]] = []
++        self.tod_users: List[int] = []
++        self.region_ix: Dict[str, int] = {}
++        self.loc_ix: Dict[str, int] = {}
++
++    def region(self, name):
++        return self.region_ix.get(name)
++
++    def loc(self, name):
++        return self.loc_ix.get(name)
++
++    def item(self, name):
++        return self.items.find(name)
++
++    @staticmethod
++    def build(spec: Spec) -> "World":
++        w = World()
++        items = w.items
++        for n, adv, c in spec.items:
++            items.add(n, adv, False)
++            w.pool_counts.append(c)
++        for g, names in spec.groups:
++            ids = []
++            for n in names:
++                i = items.find(n)
++                if i is None:
++                    raise RuleError(f"group {g}: unknown item {n}")
++                ids.append(i)
++            w.groups[g] = ids
++        for n, c in spec.start:
++            i = items.find(n)
++            if i is None:
++                raise RuleError(f"start: unknown item {n}")
++            w.start.append((i, c))
++        aliases = {}
++        for h in spec.helpers:
++            load_aliases(aliases, h)
++        raws = []
++        for lst in spec.regions:
++            for r in lst:
++                name = r.get("region_name")
++                if not isinstance(name, str):
++                    raise RuleError("region needs a region_name")
++                provides = ALL_TIME if r.get("time_passes") is True else 0
++                p = r.get("provides_time")
++                if isinstance(p, str):
++                    provides = {"DAY": DAY, "DAMPE": DAMPE, "ALL": ALL_TIME, "NONE": 0}[p]
++                txt = lambda k: r.get(k) if isinstance(r.get(k), str) else None
++                raws.append((name, txt("scene"), txt("dungeon"), txt("hint"), provides,
++                             _pairs(r, "locations", name), _pairs(r, "events", name), _pairs(r, "exits", name)))
++        for raw in raws:
++            if raw[0] in w.region_ix:
++                raise RuleError(f"duplicate region {raw[0]}")
++            w.region_ix[raw[0]] = len(w.regions)
++            rg = Region()
++            rg.name, rg.scene, rg.dungeon, rg.hint, rg.provides_time = raw[0], raw[1], raw[2], raw[3], raw[4]
++            rg.locations, rg.exits = [], []
++            w.regions.append(rg)
++        if spec.root not in w.region_ix:
++            raise RuleError(f"missing root region {spec.root}")
++        w.root = w.region_ix[spec.root]
++        defined = set(i for i, c in w.start if c > 0)
++        cmp = Compiler(items, spec.settings, aliases, w.groups, spec.lenient)
++        for rid, raw in enumerate(raws):
++            rname = raw[0]
++            for n, text in raw[5]:
++                rule = cmp.rule(text, rname, n)
++                full = f"{n} @ {rname}" if spec.lenient and n in w.loc_ix else n
++                if full in w.loc_ix:
++                    raise RuleError(f"duplicate location {full}")
++                w.loc_ix[full] = len(w.locs)
++                w.regions[rid].locations.append(len(w.locs))
++                w.locs.append(Loc(full, rid, rule, None))
++            for ev, text in raw[6]:
++                n = f"{ev} from {rname}"
++                rule = cmp.rule(text, rname, n)
++                item = items.event_named(ev)
++                defined.add(item)
++                if rule.never:
++                    continue
++                if n in w.loc_ix:
++                    raise RuleError(f"duplicate event location {n}")
++                w.loc_ix[n] = len(w.locs)
++                w.regions[rid].locations.append(len(w.locs))
++                w.locs.append(Loc(n, rid, rule, item))
++            for to, text in raw[7]:
++                n = f"{rname} -> {to}"
++                rule = cmp.rule(text, rname, n)
++                tid = w.region_ix.get(to)
++                if tid is None:
++                    raise RuleError(f"exit {n}: unknown region {to}")
++                w.regions[rid].exits.append(len(w.exits))
++                w.exits.append(Exit(n, rid, tid, rule))
++        w.goal = cmp.rule(spec.goal, spec.root, "goal")
++        k = 0
++        while k < len(cmp.subs):
++            s = cmp.subs[k]
++            k += 1
++            rid = w.region_ix.get(s.region)
++            if rid is None:
++                raise RuleError(f"at(): unknown region {s.region}")
++            rule = cmp.rule_ast(s.ast, s.region, s.name)
++            defined.add(s.item)
++            if rule.never:
++                continue
++            if s.name in w.loc_ix:
++                raise RuleError(f"duplicate location {s.name}")
++            w.loc_ix[s.name] = len(w.locs)
++            w.regions[rid].locations.append(len(w.locs))
++            w.locs.append(Loc(s.name, rid, rule, s.item))
++        if not spec.lenient:
++            for i in range(len(items)):
++                if items.event[i] and i not in defined:
++                    raise RuleError(f"event {items.names[i]} is used but never defined")
++        w.pool_counts.extend([0] * (len(items) - len(w.pool_counts)))
++        w.users = [[] for _ in range(len(items))]
++        ne = len(w.exits)
++        for e, x in enumerate(w.exits):
++            _index(x.rule, e, w.users, w.tod_users)
++        for l, x in enumerate(w.locs):
++            _index(x.rule, ne + l, w.users, w.tod_users)
++        w.real = [l for l in range(len(w.locs)) if w.locs[l].event is None]
++        w.settings = dict(spec.settings)
++        return w
++
++
++def _index(r: Rule, spot: int, users, tod_users):
++    if r.always or r.never:
++        return
++    for d in r.deps:
++        users[d].append(spot)
++    if r.tod:
++        tod_users.append(spot)
++
++
++def world_from(spec: Spec) -> World:
++    w = World.build(spec)
++    for r in w.regions:
++        if r.dungeon is None and r.name in TOWER:
++            r.dungeon = "Ganons Castle"
++    return w
++
++
++def world_json(w: World) -> dict:
++    return {
++        "items": [{"name": w.items.names[i], "adv": w.items.adv[i], "event": w.items.event[i]} for i in range(len(w.items))],
++        "regions": [{"name": r.name, "time": r.provides_time, "dungeon": r.dungeon, "scene": r.scene, "exits": list(r.exits), "locs": list(r.locations)} for r in w.regions],
++        "exits": [{"name": x.name, "from": x.frm, "to": x.to, "rule": x.rule.to_json()} for x in w.exits],
++        "locs": [{"name": l.name, "region": l.region, "rule": l.rule.to_json(), "event": l.event} for l in w.locs],
++        "goal": w.goal.to_json(),
++        "start": [[i, n] for i, n in w.start],
++        "root": w.root,
++        "real": list(w.real),
++        "tod_users": sorted(set(w.tod_users)),
++    }
 diff --git a/archipelago/ootrr/tables.py b/archipelago/ootrr/tables.py
-index cf469b7..47fa0a9 100644
+index cf469b7..4f6d1ff 100644
 --- a/archipelago/ootrr/tables.py
 +++ b/archipelago/ootrr/tables.py
-@@ -3,7 +3,8 @@ from typing import Dict, FrozenSet, List, Set
+@@ -1,9 +1,10 @@
+ import hashlib
+ from typing import Dict, FrozenSet, List, Set
  
- from .logic import Bundle, bundle_names, load_json
+-from .logic import Bundle, bundle_names, load_json
++from .logic import load_json
  
 -GAME = "OOTRR"
 +# (Triforce) its own game, beside the official OOTRR world: neither takes the other's place in an install or a room
@@ -222,6 +3809,240 @@ index cf469b7..47fa0a9 100644
  FILLER = "Rupee (1)"
  
  
+@@ -12,30 +13,16 @@ def stable_id(kind: str, name: str) -> int:
+     return (int.from_bytes(d[:7], "big") & ((1 << 52) - 1)) or 1
+ 
+ 
+-_bundles: Dict[str, Bundle] = {}
+-
+-
+-def bundle(preset: str) -> Bundle:
+-    b = _bundles.get(preset)
+-    if b is None:
+-        b = Bundle(load_json(f"{preset}.json"))
+-        _bundles[preset] = b
+-    return b
+-
+-
+-def presets() -> List[Dict[str, str]]:
+-    return load_json("presets.json")
+-
+-
+ def _tables(names):
+     items: Dict[str, int] = {n: stable_id("item", n) for n in names["items"] + [FILLER]}
+     locs: Dict[str, int] = {n: stable_id("location", n) for n in names["locations"]}
+-    for p in bundle_names():
+-        b = bundle(p)
+-        for n in b.pool:
+-            items.setdefault(n, stable_id("item", n))
+-        for n in b.free_names:
+-            locs.setdefault(n, stable_id("location", n))
++    # (Triforce) every location and item a slot's settings can make (the port's tables), not only the presets'
++    from . import port
++    all_locs, all_items = port.all_names()
++    for n in all_items:
++        items.setdefault(n, stable_id("item", n))
++    for n in all_locs:
++        locs.setdefault(n, stable_id("location", n))
+     for table, what in ((items, "item"), (locs, "location")):
+         seen: Dict[int, str] = {}
+         for n, i in table.items():
+diff --git a/data/ap_models.json b/data/ap_models.json
+new file mode 100644
+index 0000000..7e44283
+--- /dev/null
++++ b/data/ap_models.json
+@@ -0,0 +1,189 @@
++{
++ "note": "(Triforce) Another player's item shown as the remake's own model: by its game, the item it is (OOTRR's name, or the remake actor itself). The games in same_names name their items as OOTRR does (apostrophes aside). Anything else keeps the Archipelago medallion.",
++ "same_names": [
++  "Ocarina of Time NX2",
++  "OOTRR",
++  "Ocarina of Time",
++  "Ship of Harkinian"
++ ],
++ "games": {
++  "Ship of Harkinian": {
++   "Alley House Key": "Item_Dungeon_SmallKey",
++   "Back Tower Key": "Item_Dungeon_SmallKey",
++   "Blue Rupee": "Rupees (5)",
++   "Bombchu Bag": "Bombchus",
++   "Bombchu Bowling Alley Key": "Item_Dungeon_SmallKey",
++   "Bombchu Shop Key": "Item_Dungeon_SmallKey",
++   "Boss's House Key": "Item_Dungeon_SmallKey",
++   "Bottle with Ruto's Letter": "Rutos Letter",
++   "Bottom of the Well Boss Key": "Boss Key (Bottom of the Well)",
++   "Bottom of the Well Compass": "Compass (Bottom of the Well)",
++   "Bottom of the Well Key Ring": "Small Key (Bottom of the Well)",
++   "Bottom of the Well Map": "Map (Bottom of the Well)",
++   "Bottom of the Well Small Key": "Small Key (Bottom of the Well)",
++   "Broken Goron's Sword": "Broken Sword",
++   "Dampe's Hut Key": "Item_Dungeon_SmallKey",
++   "Dodongo's Cavern Boss Key": "Boss Key (Dodongos Cavern)",
++   "Dodongo's Cavern Compass": "Compass (Dodongos Cavern)",
++   "Dodongo's Cavern Key Ring": "Small Key (Dodongos Cavern)",
++   "Dodongo's Cavern Map": "Map (Dodongos Cavern)",
++   "Dodongo's Cavern Small Key": "Small Key (Dodongos Cavern)",
++   "Empty Bottle": "Bottle",
++   "Fire Arrow": "Fire Arrows",
++   "Fire Temple Boss Key": "Boss Key (Fire Temple)",
++   "Fire Temple Compass": "Compass (Fire Temple)",
++   "Fire Temple Key Ring": "Small Key (Fire Temple)",
++   "Fire Temple Map": "Map (Fire Temple)",
++   "Fire Temple Small Key": "Small Key (Fire Temple)",
++   "Fishing Hole Key": "Item_Dungeon_SmallKey",
++   "Fishing Pole": "Item_FishingRod",
++   "Forest Temple Boss Key": "Boss Key (Forest Temple)",
++   "Forest Temple Compass": "Compass (Forest Temple)",
++   "Forest Temple Key Ring": "Small Key (Forest Temple)",
++   "Forest Temple Map": "Map (Forest Temple)",
++   "Forest Temple Small Key": "Small Key (Forest Temple)",
++   "Ganon's Castle Boss Key": "Boss Key (Ganons Castle)",
++   "Ganon's Castle Compass": "Compass (Ganons Castle)",
++   "Ganon's Castle Key Ring": "Small Key (Ganons Castle)",
++   "Ganon's Castle Map": "Map (Ganons Castle)",
++   "Ganon's Castle Small Key": "Small Key (Ganons Castle)",
++   "Gerudo Fortress Boss Key": "Boss Key (Thieves Hideout)",
++   "Gerudo Fortress Compass": "Compass (Thieves Hideout)",
++   "Gerudo Fortress Key Ring": "Small Key (Thieves Hideout)",
++   "Gerudo Fortress Map": "Map (Thieves Hideout)",
++   "Gerudo Fortress Small Key": "Small Key (Thieves Hideout)",
++   "Granny's Potion Shop Key": "Item_Dungeon_SmallKey",
++   "Great Deku Tree Boss Key": "Boss Key (Deku Tree)",
++   "Great Deku Tree Compass": "Compass (Deku Tree)",
++   "Great Deku Tree Key Ring": "Small Key (Deku Tree)",
++   "Great Deku Tree Map": "Map (Deku Tree)",
++   "Great Deku Tree Small Key": "Small Key (Deku Tree)",
++   "Green Rupee": "Rupee (1)",
++   "Greg the Green Rupee": "Rupee (1)",
++   "Guard House Key": "Item_Dungeon_SmallKey",
++   "Huge Rupee": "Rupees (200)",
++   "Hylia Laboratory Key": "Item_Dungeon_SmallKey",
++   "Ice Arrow": "Ice Arrows",
++   "Ice Cavern Boss Key": "Boss Key (Ice Cavern)",
++   "Ice Cavern Compass": "Compass (Ice Cavern)",
++   "Ice Cavern Key Ring": "Small Key (Ice Cavern)",
++   "Ice Cavern Map": "Map (Ice Cavern)",
++   "Ice Cavern Small Key": "Small Key (Ice Cavern)",
++   "Impa's House Key": "Item_Dungeon_SmallKey",
++   "Jabu-Jabu's Belly Boss Key": "Boss Key (Jabu Jabus Belly)",
++   "Jabu-Jabu's Belly Compass": "Compass (Jabu Jabus Belly)",
++   "Jabu-Jabu's Belly Key Ring": "Small Key (Jabu Jabus Belly)",
++   "Jabu-Jabu's Belly Map": "Map (Jabu Jabus Belly)",
++   "Jabu-Jabu's Belly Small Key": "Small Key (Jabu Jabus Belly)",
++   "Kakariko Bazaar Key": "Item_Dungeon_SmallKey",
++   "Kakariko Potion Shop Key": "Item_Dungeon_SmallKey",
++   "Kakariko Shooting Gallery Key": "Item_Dungeon_SmallKey",
++   "Light Arrow": "Light Arrows",
++   "Magic Bean Pack": "Magic Bean",
++   "Market Bazaar Key": "Item_Dungeon_SmallKey",
++   "Market Potion Shop Key": "Item_Dungeon_SmallKey",
++   "Market Shooting Gallery Key": "Item_Dungeon_SmallKey",
++   "Mask Shop Key": "Item_Dungeon_SmallKey",
++   "Piece of Heart (WINNER)": "Piece of Heart",
++   "Progressive Bomb Bag": "Bomb Bag",
++   "Progressive Bow": "Bow",
++   "Progressive Magic Meter": "Magic Meter",
++   "Progressive Nut Capacity": "Deku Nut Capacity",
++   "Progressive Ocarina": "Ocarina",
++   "Progressive Slingshot": "Slingshot",
++   "Progressive Stick Capacity": "Deku Stick Capacity",
++   "Purple Rupee": "Rupees (50)",
++   "Red Rupee": "Rupees (20)",
++   "Richard's House Key": "Item_Dungeon_SmallKey",
++   "Shadow Temple Boss Key": "Boss Key (Shadow Temple)",
++   "Shadow Temple Compass": "Compass (Shadow Temple)",
++   "Shadow Temple Key Ring": "Small Key (Shadow Temple)",
++   "Shadow Temple Map": "Map (Shadow Temple)",
++   "Shadow Temple Small Key": "Small Key (Shadow Temple)",
++   "Skeleton Key": "Item_Dungeon_SmallKey",
++   "Skulltula House Key": "Item_Dungeon_SmallKey",
++   "Spirit Temple Boss Key": "Boss Key (Spirit Temple)",
++   "Spirit Temple Compass": "Compass (Spirit Temple)",
++   "Spirit Temple Key Ring": "Small Key (Spirit Temple)",
++   "Spirit Temple Map": "Map (Spirit Temple)",
++   "Spirit Temple Small Key": "Small Key (Spirit Temple)",
++   "Stables Key": "Item_Dungeon_SmallKey",
++   "Strength Upgrade": "Progressive Strength Upgrade",
++   "Talon's House Key": "Item_Dungeon_SmallKey",
++   "Training Ground Boss Key": "Boss Key (Gerudo Training Ground)",
++   "Training Ground Compass": "Compass (Gerudo Training Ground)",
++   "Training Ground Key Ring": "Small Key (Gerudo Training Ground)",
++   "Training Ground Map": "Map (Gerudo Training Ground)",
++   "Training Ground Small Key": "Small Key (Gerudo Training Ground)",
++   "Treasure Chest Game Building Key": "Item_Dungeon_SmallKey",
++   "Treasure Game Boss Key": "Boss Key (Treasure Chest Game)",
++   "Treasure Game Compass": "Compass (Treasure Chest Game)",
++   "Treasure Game Key Ring": "Small Key (Treasure Chest Game)",
++   "Treasure Game Map": "Map (Treasure Chest Game)",
++   "Treasure Game Small Key": "Small Key (Treasure Chest Game)",
++   "Water Temple Boss Key": "Boss Key (Water Temple)",
++   "Water Temple Compass": "Compass (Water Temple)",
++   "Water Temple Key Ring": "Small Key (Water Temple)",
++   "Water Temple Map": "Map (Water Temple)",
++   "Water Temple Small Key": "Small Key (Water Temple)",
++   "Windmill Key": "Item_Dungeon_SmallKey",
++   "World's Finest Eyedrops": "Eyedrops"
++  },
++  "Majora's Mask Recompiled": {
++   "Blue Rupee": "Rupees (5)",
++   "Bombchu (1)": "Bombchus (5)",
++   "Bombchu (10)": "Bombchus (10)",
++   "Bombchu (5)": "Bombchus (5)",
++   "Boss Key (Great Bay)": "Item_Dungeon_BossKey",
++   "Boss Key (Snowhead)": "Item_Dungeon_BossKey",
++   "Boss Key (Stone Tower)": "Item_Dungeon_BossKey",
++   "Boss Key (Woodfall)": "Item_Dungeon_BossKey",
++   "Bottle": "Bottle",
++   "Bottle of Milk": "Bottle with Milk",
++   "Bottle of Red Potion": "Bottle with Red Potion",
++   "Bundle of 30 Arrows": "Arrows (30)",
++   "Bunny Hood": "Bunny Hood",
++   "Compass (Great Bay)": "Item_Dungeon_Compass",
++   "Compass (Snowhead)": "Item_Dungeon_Compass",
++   "Compass (Stone Tower)": "Item_Dungeon_Compass",
++   "Compass (Woodfall)": "Item_Dungeon_Compass",
++   "Dungeon Map (Great Bay)": "Item_Dungeon_Map",
++   "Dungeon Map (Snowhead)": "Item_Dungeon_Map",
++   "Dungeon Map (Stone Tower)": "Item_Dungeon_Map",
++   "Dungeon Map (Woodfall)": "Item_Dungeon_Map",
++   "Epona's Song": "Eponas Song",
++   "Fire Arrow": "Fire Arrows",
++   "Gold Rupee": "Rupees (200)",
++   "Goron Mask": "Goron Mask",
++   "Great Fairy Sword": "Biggoron Sword",
++   "Heart Container": "Heart Container",
++   "Heart Piece": "Piece of Heart",
++   "Hookshot": "Progressive Hookshot",
++   "Ice Arrow": "Ice Arrows",
++   "Keaton Mask": "Keaton Mask",
++   "Lens of Truth": "Lens of Truth",
++   "Light Arrow": "Light Arrows",
++   "Magic Bean": "Magic Bean",
++   "Mask of Truth": "Mask of Truth",
++   "Ocarina of Time": "Item_Ocarina_Time",
++   "Ocean Skulltula Token": "Gold Skulltula Token",
++   "Progressive Bomb Bag": "Bomb Bag",
++   "Progressive Bombchu Bag": "Bombchus",
++   "Progressive Bow": "Bow",
++   "Progressive Magic": "Magic Meter",
++   "Progressive Shield": "Hylian Shield",
++   "Progressive Sword": "Kokiri Sword",
++   "Progressive Wallet": "Progressive Wallet",
++   "Purple Rupee": "Rupees (50)",
++   "Red Rupee": "Rupees (20)",
++   "Small Key (Great Bay)": "Item_Dungeon_SmallKey",
++   "Small Key (Snowhead)": "Item_Dungeon_SmallKey",
++   "Small Key (Stone Tower)": "Item_Dungeon_SmallKey",
++   "Small Key (Woodfall)": "Item_Dungeon_SmallKey",
++   "Song of Storms": "Song of Storms",
++   "Song of Time": "Song of Time",
++   "Swamp Skulltula Token": "Gold Skulltula Token",
++   "Zora Mask": "Zora Mask"
++  }
++ }
++}
+\ No newline at end of file
 diff --git a/data/presets/triforce.json b/data/presets/triforce.json
 new file mode 100644
 index 0000000..fead810
@@ -242,11 +4063,404 @@ index 0000000..fead810
 +    "skip_tower_escape": false
 +  }
 +}
+diff --git a/randomizer/cli/src/ap_port.rs b/randomizer/cli/src/ap_port.rs
+new file mode 100644
+index 0000000..5525b7b
+--- /dev/null
++++ b/randomizer/cli/src/ap_port.rs
+@@ -0,0 +1,371 @@
++//! (Triforce) The fixed tables and checks of the Archipelago world's own Python logic (archipelago/ootrr/port): ap-port-data
++//! writes the tables the world builds a slot's logic from, ap-port-dump and ap-port-verdict are its comparison helpers.
++
++use std::path::Path as P;
++
++use ootrr_core::ap;
++use ootrr_core::error::{Error, Res};
++use ootrr_core::json::Json;
++use ootrr_core::settings::Settings;
++use ootrr_core::slice::data::Data;
++
++fn lj(j: &ootrr_core::logic_json::Json) -> String {
++    use ootrr_core::logic_json::Json as L;
++    match j {
++        L::Null => "null".into(),
++        L::Bool(b) => b.to_string(),
++        L::Num(n) => if n.fract() == 0.0 && n.abs() < 9.0e15 { format!("{}", *n as i64) } else { format!("{n:?}") },
++        L::Str(s) => Json::Str(s.clone()).to_string(),
++        L::Arr(a) => format!("[{}]", a.iter().map(lj).collect::<Vec<_>>().join(",")),
++        L::Obj(o) => format!("[{}]", o.iter().map(|(k, v)| format!("[{},{}]", Json::Str(k.clone()).to_string(), lj(v))).collect::<Vec<_>>().join(",")),
++    }
++}
++
++fn lv(v: &ootrr_core::logic_val::Val) -> String {
++    use ootrr_core::logic_val::Val as V;
++    match v {
++        V::Bool(b) => b.to_string(),
++        V::Int(n) => n.to_string(),
++        V::Float(f) => format!("{f:?}"),
++        V::Str(s) => Json::Str(s.clone()).to_string(),
++        V::List(l) => format!("[{}]", l.iter().map(lv).collect::<Vec<_>>().join(",")),
++        V::Map(m) => format!("{{{}}}", m.iter().map(|(k, x)| format!("{}:{}", Json::Str(k.clone()).to_string(), lv(x))).collect::<Vec<_>>().join(",")),
++    }
++}
++
++fn spec_text(s: &ootrr_core::world::Spec) -> String {
++    let st = format!("{{{}}}", s.settings.vars.iter().map(|(k, v)| format!("{}:{}", Json::Str(k.clone()).to_string(), lv(v))).collect::<Vec<_>>().join(","));
++    let items = format!("[{}]", s.items.iter().map(|i| format!("[{},{},{}]", Json::Str(i.name.clone()).to_string(), i.adv, i.count)).collect::<Vec<_>>().join(","));
++    let groups = format!("[{}]", s.groups.iter().map(|(g, v)| format!("[{},[{}]]", Json::Str(g.clone()).to_string(), v.iter().map(|x| Json::Str(x.clone()).to_string()).collect::<Vec<_>>().join(","))).collect::<Vec<_>>().join(","));
++    let start = format!("[{}]", s.start.iter().map(|(n, c)| format!("[{},{}]", Json::Str(n.clone()).to_string(), c)).collect::<Vec<_>>().join(","));
++    let helpers = format!("[{}]", s.helpers.iter().map(lj).collect::<Vec<_>>().join(","));
++    let regions = format!("[{}]", s.regions.iter().map(lj).collect::<Vec<_>>().join(","));
++    format!("{{\"settings\":{st},\"items\":{items},\"groups\":{groups},\"start\":{start},\"helpers\":{helpers},\"regions\":{regions},\"goal\":{},\"root\":{},\"lenient\":{}}}", Json::Str(s.goal.clone()).to_string(), Json::Str(s.root.clone()).to_string(), s.lenient)
++}
++
++pub fn port_dump(a: &[String]) -> Res<()> {
++    let text: &str = a.first().map(|s| s.as_str()).ok_or(Error::Format("ap-port-dump <settings|@file|default> <out> [seed]"))?;
++    let held: String = match text.strip_prefix('@') { Some(f) => std::fs::read_to_string(f)?, None => text.to_string() };
++    let out: &P = P::new(a.get(1).ok_or(Error::Format("missing out"))?);
++    let seed: &str = a.get(2).map(|s| s.as_str()).unwrap_or(ap::export::SEED);
++    std::fs::create_dir_all(out)?;
++    let s: Settings = if held.trim() == "default" { Settings::default() } else { Settings::decode(held.trim())?.settings };
++    std::fs::write(out.join("vals.json"), ootrr_core::settings::schema().to_json(s.values()).to_string())?;
++    std::fs::write(out.join("string.txt"), s.encode()?)?;
++    let d: Data = Data::load()?;
++    let p = ootrr_core::slice::support::plan(&s)?;
++    let over = p.logic();
++    std::fs::write(out.join("logic.json"), format!("[{}]", over.iter().map(|(k, v)| format!("[{},{}]", Json::Str(k.to_string()).to_string(), Json::Str(v.to_string()).to_string())).collect::<Vec<_>>().join(",")))?;
++    let mut sp = ootrr_core::slice::logic::spec(&d, &over)?;
++    std::fs::write(out.join("spec_raw.json"), spec_text(&sp))?;
++    ootrr_core::shops::logic::patch(&mut sp, &ootrr_core::shops::layout::home()?)?;
++    std::fs::write(out.join("spec.json"), spec_text(&sp))?;
++    let w = ootrr_core::slice::logic::world_from(sp)?;
++    std::fs::write(out.join("world0.json"), ap::export::world_json(&w).to_string())?;
++    let (b, _) = ap::export::export_with(&d, &s, "custom", seed, 0)?;
++    std::fs::write(out.join("bundle.json"), b.to_string())?;
++    Ok(())
++}
++
++fn js(s: &str) -> String {
++    Json::Str(s.to_string()).to_string()
++}
++
++fn spots_text(v: &[ootrr_core::pot_slice::rocks::Spot]) -> String {
++    format!("[{}]", v.iter().map(|s| format!("[{},{},{}]", js(&s.name), js(&s.region), js(&s.rule))).collect::<Vec<_>>().join(","))
++}
++
++pub fn port_data(a: &[String]) -> Res<()> {
++    let out: &P = P::new(a.first().ok_or(Error::Format("ap-port-data <folder>"))?);
++    let d: Data = Data::load()?;
++    let mut parts: Vec<String> = Vec::new();
++    parts.push(format!("\"shims\":{}", js(include_str!("../../../data/logic/shims.json"))));
++    parts.push(format!("\"logic_settings\":{}", js(include_str!("../../../data/logic/settings.json"))));
++    parts.push(format!("\"helpers\":{}", js(include_str!("../../../data/logic/LogicHelpers.json"))));
++    parts.push(format!("\"world_files\":[{}]", ootrr_core::slice::world_files::all().iter().map(|t| js(t)).collect::<Vec<_>>().join(",")));
++    parts.push(format!("\"items\":[{}]", d.items.iter().map(|i| format!("[{},{}]", js(&i.name), i.adv)).collect::<Vec<_>>().join(",")));
++    let t = ootrr_core::slice::skull_names::shared().ok_or(Error::Format("skull names"))?;
++    parts.push(format!("\"skull_rules\":[{}]", t.rules.iter().map(|r| format!("[{},{}]", js(&r.name), js(&r.rule))).collect::<Vec<_>>().join(",")));
++    parts.push(format!("\"rock_spots\":{}", spots_text(&ootrr_core::pot_slice::rocks::spots()?)));
++    parts.push(format!("\"remake_spots\":{}", spots_text(&ootrr_core::pot_slice::remake::spots()?)));
++    parts.push(format!("\"free_spots\":{}", spots_text(&ootrr_core::spots::free::spots()?)));
++    let ov = ootrr_core::spots::overrides::all()?;
++    let opt = |o: &Option<String>| o.as_deref().map(js).unwrap_or_else(|| "null".into());
++    parts.push(format!("\"overrides\":[{}]", ov.iter().map(|o| format!("[{},{},{}]", js(&o.name), opt(&o.region), opt(&o.rule))).collect::<Vec<_>>().join(",")));
++    let tb = ootrr_core::shops::data::table()?;
++    let home = ootrr_core::shops::layout::home()?;
++    parts.push(format!("\"home_shops\":[{}]", home.places.iter().map(|p| format!("[{},[{}]]", js(&p.loc), ootrr_core::shops::logic::extra(tb, p).iter().map(|x| js(x)).collect::<Vec<_>>().join(","))).collect::<Vec<_>>().join(",")));
++    std::fs::write(out, format!("{{{}}}", parts.join(",")))?;
++    Ok(())
++}
++
++fn jb(b: bool) -> Json {
++    Json::Bool(b)
++}
++fn jst(s: &str) -> Json {
++    Json::Str(s.to_string())
++}
++fn jo(o: Option<&str>) -> Json {
++    o.map(jst).unwrap_or(Json::Null)
++}
++
++pub fn port_facts(a: &[String]) -> Res<()> {
++    use ootrr_core::slice::data::State;
++    use ootrr_core::flow_extra as fx;
++    let out: &P = P::new(a.first().ok_or(Error::Format("ap-port-data <folder>"))?);
++    let d: Data = Data::load()?;
++    let vkind = |name: &str| d.vanilla_of(name).and_then(|v| d.item(v)).map(|i| i.kind.clone()).unwrap_or_default();
++    let scan: Vec<Json> = d.scan.rows.iter().map(|r| {
++        let n: &str = &r.name;
++        Json::obj().with("name", jst(n))
++            .with("eligible", jb(r.state == State::Eligible))
++            .with("event", jb(r.state == State::Event))
++            .with("event_ok", jb(d.event_ok(n)))
++            .with("rupee", jb(ootrr_core::qol::dampe_race::RUPEE_CHESTS.contains(&n)))
++            .with("remake_gated", jb(ootrr_core::slice::remake_chests::gated(n)))
++            .with("held_gated", jb(ootrr_core::slice::held_chests::gated(n)))
++            .with("trap_gated", jb(ootrr_core::slice::trap_chests::gated(n)))
++            .with("upgrade_event", jb(d.keeps_event(n) && !d.special(n) && d.vanilla_of(n).is_some_and(|v| d.family(v).is_some())))
++            .with("vkind", jst(&vkind(n)))
++    }).collect();
++    let gate = |l: &ootrr_core::flow_locations::Loc| -> &'static str {
++        if ootrr_core::scrubs_a::is_a(l) { return "scrubs"; }
++        if ootrr_core::scrubs_b::is_b(l) { return "scrubs_b"; }
++        if fx::trade::is(&l.name) { return "trade"; }
++        if fx::cows::is_other(&l.name) { return "cows_other"; }
++        if fx::cows::is(&l.name) { return "cows"; }
++        if fx::frogs::is_song(&l.name) { return "frog_songs"; }
++        if fx::frogs::is_bug(&l.name) { return "frog_bug"; }
++        if fx::potion::is(&l.name) { return "potion"; }
++        if fx::scripted(&l.name) { return "always"; }
++        if ootrr_core::open_world::skips::is_bean_sale(&l.name) { return "bean_sale"; }
++        if l.name == fx::MEDIGORON { return "medigoron"; }
++        if l.gated { "extra" } else { "always" }
++    };
++    let flow: Vec<Json> = d.flow.locs.iter().map(|l| Json::obj().with("name", jst(&l.name)).with("cat", jst(&l.cat)).with("gate", jst(gate(l)))
++        .with("is_a", jb(ootrr_core::scrubs_a::is_a(l))).with("is_b", jb(ootrr_core::scrubs_b::is_b(l)))
++        .with("flow_ok", jb(d.flow_ok(&l.name))).with("song_ok", jb(d.song_ok(&l.name)))).collect();
++    let bh: Vec<Json> = d.cat.locs.iter().filter(|l| l.kind == "bossheart").map(|l| jst(&l.name)).collect();
++    use ootrr_core::slice::pickups as pu;
++    let mut names: Vec<&ootrr_core::catalog::Loc> = d.cat.locs.iter().filter(|l| pu::is_world(l) || pu::is_held(&l.name)).collect();
++    names.sort_by(|a, b| a.name.cmp(&b.name));
++    let free: Vec<Json> = names.iter().map(|l| Json::obj().with("name", jst(&l.name)).with("key_spot", jb(pu::is_key_spot(l)))
++        .with("piece", jb(l.kind == "heart" || pu::is_held(&l.name) || pu::ALWAYS.contains(&l.name.as_str())))
++        .with("held_event", jb(pu::held(&l.name) == Some(true) && !d.event_ok(&l.name)))
++        .with("pool", jo(l.pool.as_deref()))).collect();
++    let pools: Vec<Json> = {
++        let mut m: std::collections::BTreeMap<String, Vec<Json>> = std::collections::BTreeMap::new();
++        for l in &d.cat.locs { if let Some(p) = &l.pool { m.entry(p.clone()).or_default().push(Json::Arr(vec![jst(&l.name), jst(&l.kind)])); } }
++        m.into_iter().map(|(k, v)| Json::Arr(vec![jst(&k), Json::Arr(v)])).collect()
++    };
++    let pots: Vec<Json> = d.pots.locs.iter().map(|l| Json::Arr(vec![jst(&l.name), jst(&l.kind), jb(d.pots.state_of(&l.name) == Some(ootrr_core::slice::data::State::Eligible))])).collect();
++    let t = ootrr_core::slice::skulls::table()?;
++    let sn = ootrr_core::slice::skull_names::shared().ok_or(Error::Format("skull names"))?;
++    use ootrr_core::catalog::Conf;
++    let skulls: Vec<Json> = d.cat.locs.iter().filter(|l| l.kind == ootrr_core::slice::skulls::KIND).map(|l| Json::obj().with("name", jst(&l.name))
++        .with("spot", jb(sn.spot(&l.name).is_some())).with("contested", jb(t.contested.contains(&l.name)))
++        .with("token", jb(d.vanilla_of(&l.name) == Some(ootrr_core::slice::skulls::TOKEN)))
++        .with("conf", jst(match l.conf { Conf::Item => "item", Conf::Forced => "forced", Conf::Pool => "pool" }))
++        .with("pool", jo(l.pool.as_deref()))).collect();
++    let extra: Vec<Json> = ootrr_core::slice::skull_names::extra(&d).iter().map(|n| Json::Arr(vec![jst(n), jb(sn.spot(n).is_some())])).collect();
++    let silver: Vec<Json> = ootrr_core::slice::silver::ROOMS.iter().flat_map(|r| r.spots.iter().map(|(n, _)| jst(n))).collect();
++    let j = Json::obj().with("scan", Json::Arr(scan)).with("flow", Json::Arr(flow)).with("bossheart", Json::Arr(bh)).with("free", Json::Arr(free))
++        .with("pools", Json::Arr(pools)).with("pots", Json::Arr(pots)).with("skulls", Json::Arr(skulls)).with("skull_extra", Json::Arr(extra)).with("silver", Json::Arr(silver));
++    std::fs::write(out, j.to_string())?;
++    Ok(())
++}
++
++pub fn port_facts2(a: &[String]) -> Res<()> {
++    use ootrr_core::slice as sl;
++    use ootrr_core::ap::export::Detect;
++    let out: &P = P::new(a.first().ok_or(Error::Format("ap-port-data <folder>"))?);
++    let d: Data = Data::load()?;
++    let tb = ootrr_core::shops::data::table()?;
++    let home = ootrr_core::shops::layout::home()?;
++    let sd: Data = ootrr_core::shops::logic::data_with(&d, &home)?;
++    let mut over: Vec<(&str, &str)> = ootrr_core::spots::FULL.to_vec();
++    over.push((ootrr_core::flow_extra::potion::KEY, ootrr_core::flow_extra::potion::ON));
++    over.push((sl::skull_rules::KEY, sl::skull_rules::ON));
++    let w = sl::logic::world_with(&d, &over)?;
++    let mut names: std::collections::BTreeSet<String> = w.locs.iter().filter(|l| l.event.is_none()).map(|l| l.name.clone()).collect();
++    for s in &tb.slots { names.insert(s.name.clone()); }
++    let det = Detect::load()?;
++    let shared = det.shared(&d);
++    let skt = sl::skulls::shared();
++    let locs: Vec<Json> = names.iter().map(|n| {
++        let n: &str = n;
++        let (mut flags, mut keys) = det.of(&d, n);
++        flags.retain(|x| !shared.contains(x));
++        keys.retain(|x| !shared.contains(x));
++        if det.needs_mark(&d, &shared, n) { flags.insert(ootrr_core::ap::checks::flag(n)); }
++        let cat = d.cat.by_name(n);
++        let kind: String = if let Some(c) = d.cat.by_name(n).or_else(|| d.pots.get(n)) { c.kind.clone() } else if d.flow.by_name(n).is_some() { "npc".into() } else if ootrr_core::shops::is_loc(n) { "shop".into() } else { "other".into() };
++        Json::obj().with("name", jst(n))
++            .with("vanilla", jo(d.vanilla_of(n))).with("pool_item", jo(d.pool_item(n)))
++            .with("chest", jb(cat.is_some_and(|c| c.kind == "chest"))).with("flow", jb(d.flow.by_name(n).is_some()))
++            .with("flow_cat", jo(d.flow.by_name(n).map(|l| l.cat.as_str())))
++            .with("trade", jb(ootrr_core::flow_extra::trade::is(n))).with("shop", jb(ootrr_core::shops::is_loc(n)))
++            .with("skull", jb(sl::skulls::is_skull(&d, n))).with("world", jb(cat.is_some_and(sl::pickups::is_world)))
++            .with("pot", jb(d.pots.has(n))).with("pot_kind", jb(d.pots.kind_of(n).is_some()))
++            .with("silver_spot", jb(sl::silver::is_spot(n))).with("silver_chest_ok", jb(sl::silver::chest_ok(&d, n)))
++            .with("pickup_spot", jb(sl::song_spots::pickup_spot(&d, n))).with("song_ok", jb(d.song_ok(n)))
++            .with("group", jo(cat.map(|c| c.folder.as_str()).and_then(sl::dungeon_items::group)))
++            .with("kind", jst(&kind)).with("foreign_ok", jb(ootrr_core::ap::export::foreign_ok(&d, n)))
++            .with("flags", Json::Arr(flags.iter().map(|x| jst(x)).collect())).with("keys", Json::Arr(keys.iter().map(|x| jst(x)).collect()))
++            .with("native", { let mut o = Json::obj(); for v in [d.vanilla_of(n), d.pool_item(n)].into_iter().flatten() { if let Some(f) = d.family(v) { o = o.with(f, match sl::tier_order::native(&d, f, n) { sl::tier_order::Give::Fixed(k) => Json::Int(k as i64), _ => Json::Null }); } } o })
++            .with("flow_vanilla", jo(d.flow.by_name(n).map(|l| l.vanilla.as_str())))
++            .with("fixed_spot", jb(sl::tier_order::fixed_spot(&d, n)))
++            .with("is_b", jb(d.flow.by_name(n).is_some_and(ootrr_core::scrubs_b::is_b)))
++            .with("is_a", jb(d.flow.by_name(n).is_some_and(ootrr_core::scrubs_a::is_a)))
++            .with("is_sale", jb(sl::edit::is_sale(&d, n)))
++            .with("sale_calls", jb(d.flow.by_name(n).is_some_and(|l| l.edits.iter().any(|e| e.file == ootrr_core::scrubs_b::flow::FILE && ootrr_core::scrubs_b::flow::is_sale(e.index, &e.event)))))
++            .with("flow_ok", jb(d.flow_ok(n)))
++            .with("native_flow", Json::Arr(ootrr_core::progressive::FAMILIES.iter().filter(|f| matches!(sl::tier_order::native(&d, f.0, n), sl::tier_order::Give::Flow)).map(|f| jst(f.0)).collect()))
++    }).collect();
++    let fams: Vec<Json> = ootrr_core::progressive::FAMILIES.iter().map(|f| f.0).map(|f| Json::Arr(vec![jst(f), jb(ootrr_core::progressive::needs_every_holder(f)), Json::Arr(d.holders(f).iter().filter(|h| !d.wrappable(h)).map(|h| jst(h)).collect())])).collect();
++    let item_j = |i: &sl::data::Item, dd: &Data| -> Json {
++        let n: &str = &i.name;
++        let actor = i.actor.as_deref();
++        Json::obj().with("name", jst(n)).with("kind", jst(&i.kind)).with("dungeon", jo(i.dungeon.as_deref())).with("adv", jb(i.adv))
++            .with("song", jb(actor.is_some_and(sl::generate::is_song))).with("song_item", jb(sl::song_spots::is_song_item(i)))
++            .with("chain", jb(actor.is_some_and(ootrr_core::flow_extra::trade::chain)))
++            .with("child_trade", jb(matches!(actor, Some("Item_WeirdEgg") | Some("Item_ZeldaLetter"))))
++            .with("junk", jb(sl::place_rules::junk(dd, n))).with("given_at_start", jb(sl::edit::given_at_start(i)))
++            .with("shop_class", jo(ootrr_core::shops::rules::class(dd, n).map(|c| match c { ootrr_core::shops::rules::Class::Unique => "unique", ootrr_core::shops::rules::Class::Stack => "stack", ootrr_core::shops::rules::Class::Upgrade => "upgrade", ootrr_core::shops::rules::Class::Heart => "heart", ootrr_core::shops::rules::Class::Song => "song" })))
++            .with("ground_ok", jb(sl::pickups::ground_actor(n).is_some() || sl::key_spots::shield(n).is_some() || sl::key_spots::placeable(dd, n, sl::key_spots::Spot::Free)))
++            .with("skull_ok", jb(skt.is_some_and(|t| sl::skulls::pickup(t, dd, n).is_some()) || sl::key_spots::placeable(dd, n, sl::key_spots::Spot::Skull)))
++            .with("pot_ok", jb(ootrr_core::pot_slice::pickup::of(n).is_some() || sl::key_spots::placeable(dd, n, sl::key_spots::Spot::Pot)))
++            .with("silver_junk", jb(sl::silver::junk(n).is_some())).with("silver_item", jb(sl::silver::is_item(n)))
++            .with("family", jo(dd.family(n))).with("shelf_tiered", jb(ootrr_core::shops::jobs::tiered_family(dd, n).is_some()))
++            .with("home", jo(i.dungeon.as_deref().and_then(ootrr_core::dungeon_grant::struct_of).and_then(sl::dungeon_items::group)))
++            .with("mailbox_dungeon", jb(ootrr_core::ap::mailbox::dungeon_item(dd, n).is_some()))
++            .with("local_kind", jb(ootrr_core::ap::mailbox::LOCAL_KINDS.contains(&i.kind.as_str())))
++    };
++    let items: Vec<Json> = d.items.iter().map(|i| item_j(i, &d)).collect();
++    let shop_items: Vec<Json> = sd.items.iter().filter(|i| d.item(&i.name).is_none()).map(|i| item_j(i, &sd)).collect();
++    let j = Json::obj().with("locs", Json::Arr(locs)).with("items", Json::Arr(items)).with("shop_items", Json::Arr(shop_items)).with("families", Json::Arr(fams)).with("kit", {
++        use ootrr_core::start_items::table as tt;
++        let strip = |x: tt::Strip| match x { tt::Strip::Unique => "unique", tt::Strip::Family => "family", tt::Strip::Counted => "counted", tt::Strip::Keep => "keep" };
++        let groups: Vec<Json> = tt::GROUPS.iter().map(|g| Json::Arr(vec![jst(g.id), jst(g.logic), Json::Int(g.offset as i64), jst(strip(g.strip)), match g.recipe { tt::Recipe::Count(_, n) => Json::Int(n as i64), _ => Json::Null }])).collect();
++        let opts: Vec<Json> = tt::OPTS.iter().map(|o| Json::Arr(vec![jst(o.id), jst(o.group), Json::Int(o.tier as i64), jo(tt::refused(o.id))])).collect();
++        let songs: Vec<Json> = tt::SONGS.iter().map(|x| Json::Arr(vec![jst(x.0), jst(x.1)])).collect();
++        let sch = ootrr_core::settings::schema();
++        let refused: Vec<Json> = sch.get("starting_items").map(|s| s.choices.iter().filter_map(|c| tt::refused(&c.id).map(|r| Json::Arr(vec![jst(&c.id), jst(r)]))).collect()).unwrap_or_default();
++        Json::obj().with("groups", Json::Arr(groups)).with("opts", Json::Arr(opts)).with("songs", Json::Arr(songs)).with("refused", Json::Arr(refused))
++    });
++    let ss = |v: &Vec<String>| Json::Arr(v.iter().map(|x| jst(x)).collect());
++    let pp = |v: &Vec<(String, String)>| Json::Arr(v.iter().map(|(a, b)| Json::Arr(vec![jst(a), jst(b)])).collect());
++    let shop_table = Json::obj()
++        .with("shops", Json::Arr(tb.shops.iter().map(|x| Json::obj().with("shop", jst(&x.shop)).with("files", ss(&x.files)).with("deal_order", Json::Arr(x.deal_order.iter().map(|i| Json::Int(*i as i64)).collect())).with("deals", jb(x.deals)).with("cap", x.cap.map(|c| Json::Int(c as i64)).unwrap_or(Json::Null)).with("once", jb(x.once))).collect()))
++        .with("slots", Json::Arr(tb.slots.iter().map(|x| Json::obj().with("name", jst(&x.name)).with("shop", jst(&x.shop)).with("slot", Json::Int(x.slot as i64)).with("actor", jst(&x.actor)).with("item", jst(&x.item)).with("price", Json::Int(x.price as i64))).collect()))
++        .with("items", Json::Arr(tb.items.iter().map(|x| Json::Arr(vec![jst(&x.name), jst(&x.actor)])).collect()))
++        .with("keep", ss(&tb.keep)).with("bottle", ss(&tb.bottle)).with("bombs", ss(&tb.bombs))
++        .with("rupees", Json::Arr(tb.rupees.iter().map(|(n, w)| Json::Arr(vec![jst(n), Json::Int(*w as i64)])).collect()))
++        .with("pin", pp(&tb.pin)).with("flex", ss(&tb.flex));
++    let j = j.with("shop_table", shop_table);
++    let entr = {
++        use ootrr_core::entr::{blue_warp, data, layout, pools};
++        let cat = data::load()?;
++        let n = pools::DUNGEONS.len();
++        let mut spots: Vec<Json> = Vec::new();
++        for (i, c) in pools::DUNGEONS.iter().enumerate() {
++            let back = cat.door(c.back)?;
++            let mut ok: Vec<Json> = Vec::new();
++            for d in 0..n { ok.push(jb(layout::inside(&cat, i, d)?.iter().all(|a| back.ok_for(a)))); }
++            spots.push(Json::obj().with("name", jst(c.name)).with("entry", Json::Arr(vec![jst(c.entry.0), jst(c.entry.1)])).with("exit", Json::Arr(vec![jst(c.exit.0), jst(c.exit.1)])).with("land", jst(blue_warp::region(i)?)).with("ok", Json::Arr(ok)));
++        }
++        let mut warps: Vec<Json> = Vec::new();
++        for (boss, from) in blue_warp::BOSSES.iter().zip(blue_warp::WARPS) {
++            warps.push(Json::Arr(vec![Json::Int(pools::find(boss).ok_or(Error::Format("boss"))? as i64), jst(from)]));
++        }
++        Json::obj().with("spots", Json::Arr(spots)).with("warps", Json::Arr(warps))
++    };
++    let j = j.with("entrances", entr);
++    std::fs::write(out, j.to_string())?;
++    Ok(())
++}
++
++
++pub fn port_verdict(a: &[String]) -> Res<()> {
++    let list: &P = P::new(a.first().ok_or(Error::Format("ap-port-verdict <strings.txt> <out.txt>"))?);
++    let out: &P = P::new(a.get(1).ok_or(Error::Format("missing out"))?);
++    let d: Data = Data::load()?;
++    let mut lines: Vec<String> = Vec::new();
++    for t in std::fs::read_to_string(list)?.lines() {
++        let r: String = match Settings::decode(t.trim()) {
++            Err(e) => format!("bad-string\t{e}"),
++            Ok(l) => match ap::export::export_with(&d, &l.settings, "custom", ap::export::SEED, 0) {
++                Ok(_) => "ok".to_string(),
++                Err(e) => format!("err\t{}", e.to_string().replace('\n', " ")),
++            },
++        };
++        lines.push(r);
++    }
++    std::fs::write(out, lines.join("\n") + "\n")?;
++    Ok(())
++}
++
++pub fn port_all(a: &[String]) -> Res<()> {
++    let dir: &P = P::new(a.first().ok_or(Error::Format("ap-port-data <folder>"))?);
++    std::fs::create_dir_all(dir)?;
++    let s = |x: &P| x.to_string_lossy().to_string();
++    port_data(&[s(&dir.join("data.json"))])?;
++    port_facts(&[s(&dir.join("facts.json"))])?;
++    port_facts2(&[s(&dir.join("facts2.json"))])?;
++    let ps = ootrr_core::settings::presets::builtin()?;
++    std::fs::write(dir.join("app.json"), Json::obj().with("app", Json::Str(ap::export::APP.to_string())).with("seed", Json::Str(ap::export::SEED.to_string())).to_string())?;
++    std::fs::write(dir.join("schema.json"), ootrr_core::settings::export::schema_json(ootrr_core::settings::schema(), &ps).to_string())?;
++    Ok(())
++}
++
++/// The settings a player file leaves out: the apworld keeps them as they are (OOTRR's own skips are Triforce's FasterQuest).
++const YAML_FORCED: [&str; 6] = ["skip_intro", "skip_cutscenes", "faster_chests", "skip_first_pickup_text", "skip_area_intros", "skip_tower_escape"];
++const YAML_FIXED: [&str; 2] = ["shuffle_scrubs", "shuffle_hideoutkeys"];
++
++fn yaml_text(s: &str) -> String {
++    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
++}
++
++fn yaml_value(v: &ootrr_core::settings::Value) -> String {
++    use ootrr_core::settings::Value;
++    match v {
++        Value::Bool(b) => b.to_string(),
++        Value::Int(n) => n.to_string(),
++        Value::Str(c) if c == "random" => "randomized".to_string(),
++        Value::Str(c) => c.clone(),
++        Value::Set(x) if x.is_empty() => "[]".to_string(),
++        Value::Set(x) => format!("[{}]", x.iter().map(|i| yaml_text(i)).collect::<Vec<_>>().join(", ")),
++    }
++}
++
++/// `ap-yaml <settings string|@file> <player> <out.yaml> [--death-link]`: the player file of the apworld (game Ocarina of
++/// Time NX2), every setting it offers by name with OOTRR's own words for it, and Archipelago's Death Link.
++pub fn yaml(a: &[String]) -> Res<()> {
++    let usage = || Error::Format("ap-yaml <settings string|@file> <player> <out.yaml> [--death-link]");
++    let death: bool = a.iter().skip(3).any(|x| x == "--death-link");
++    let text: &str = a.first().map(|s| s.as_str()).ok_or_else(usage)?;
++    let held: String = match text.strip_prefix('@') { Some(f) => std::fs::read_to_string(f)?, None => text.to_string() };
++    let name: &str = a.get(1).map(|s| s.as_str()).ok_or_else(usage)?;
++    let out: &P = P::new(a.get(2).ok_or_else(usage)?);
++    let s: Settings = Settings::decode(held.trim())?.settings;
++    let sch = ootrr_core::settings::schema();
++    let un = ootrr_core::slice::support::not_yet;
++    let mut o: String = String::new();
++    o.push_str("# Triforce's Setting File for Archipelago: give it, with triforce.apworld, to the room's host.\n");
++    o.push_str("# Every setting is by name and can be changed here, or in Archipelago's Options Creator.\n");
++    o.push_str(&format!("name: {}\ngame: Ocarina of Time NX2\nOcarina of Time NX2:\n", yaml_text(name)));
++    for st in sch.settings.iter() {
++        let id: &str = &st.id;
++        if st.legacy || un(id) || YAML_FORCED.contains(&id) || YAML_FIXED.contains(&id) {
++            continue;
++        }
++        let v = s.get(id).unwrap_or(&st.default);
++        let tip: String = st.tip.replace('\n', " ");
++        o.push_str(&format!("  # {}{}\n", st.label, if tip.is_empty() { String::new() } else { format!(": {tip}") }));
++        o.push_str(&format!("  {id}: {}\n", yaml_value(v)));
++    }
++    o.push_str("  # Death Link: when you die, everyone in the room with Death Link on dies too, and theirs reach you.\n");
++    o.push_str(&format!("  death_link: {death}\n"));
++    std::fs::write(out, o)?;
++    Ok(())
++}
 diff --git a/randomizer/cli/src/main.rs b/randomizer/cli/src/main.rs
-index 63c9599..2060bb6 100644
+index 63c9599..6227423 100644
 --- a/randomizer/cli/src/main.rs
 +++ b/randomizer/cli/src/main.rs
-@@ -411,7 +411,8 @@ fn main() -> ExitCode {
+@@ -1,3 +1,4 @@
++mod ap_port;
+ mod boss_heart_cmd;
+ mod calibrate_cmd;
+ mod check_ainb;
+@@ -402,6 +403,10 @@ fn main() -> ExitCode {
+         Some("ap-test-mod") => ap_cmd::test_mod(&a[1..]),
+         Some("ap-flag") => ap_cmd::flag(&a[1..]),
+         Some("ap-export") => ap_cmd::export(&a[1..]),
++        Some("ap-port-data") => ap_port::port_all(&a[1..]),
++        Some("ap-port-dump") => ap_port::port_dump(&a[1..]),
++        Some("ap-port-verdict") => ap_port::port_verdict(&a[1..]),
++        Some("ap-yaml") => ap_port::yaml(&a[1..]),
+         Some("ap-build") => ap_cmd::build(&a[1..]),
+         Some("ap-bridge") => ap_bridge::run(&a[1..]),
+         None => serve_cmd::run(&[]),
+@@ -411,7 +416,8 @@ fn main() -> ExitCode {
          }
          Some("generate") => slice_cmd::generate(&a[1..]),
          Some("build") => slice_cmd::build(&a[1..]),
@@ -295,6 +4509,284 @@ index 87fbbf7..d327396 100644
 +    println!("settings string: {}", s.settings.encode()?);
 +    Ok(())
 +}
+diff --git a/randomizer/core/src/ap/build.rs b/randomizer/core/src/ap/build.rs
+index 1d411e2..7f6c58a 100644
+--- a/randomizer/core/src/ap/build.rs
++++ b/randomizer/core/src/ap/build.rs
+@@ -170,9 +170,10 @@ pub fn build(p: &Patch, romfs: &P, load: &P, name: &str, host: Host) -> Res<(Bui
+     crate::slice::data::set_away(away);
+     let key: String = p.seed_key.clone();
+     let forms: super::item::Forms = super::pickup::placed(&d, &c.seed.placements);
++    let models: std::collections::BTreeMap<String, String> = super::models::donors(&d, &p.games, &foreign);
+     let mut hook = |rf: &mut Romfs, work: &P, outs: &mut Vec<Out>| -> Res<()> {
+         super::stage(rf, outs, work, &key, &recs, &marks, &given)?;
+-        super::item::stage(rf, work, outs, &foreign, &forms)
++        super::item::stage_models(rf, work, outs, &foreign, &forms, &models)
+     };
+     let mut b: Built = crate::slice::edit::build_for_with(&c.seed, romfs, load, name, host, Some(&mut hook))?;
+     let s: Summary = summary(p);
+@@ -180,6 +181,9 @@ pub fn build(p: &Patch, romfs: &P, load: &P, name: &str, host: Host) -> Res<(Bui
+         "Archipelago: slot {} of {}, {} items to receive, {} items for other players, seed marker {}\n",
+         s.slot, s.seed_name, s.receive, foreign.len(), s.marker
+     ));
++    if !models.is_empty() {
++        b.report.push_str(&format!("Archipelago: {} of the other players' items shown as the remake's own model\n", models.len()));
++    }
+     if host != Host::Longshot {
+         b.report.push_str(NOT_LONGSHOT);
+     }
+diff --git a/randomizer/core/src/ap/item.rs b/randomizer/core/src/ap/item.rs
+index 9312e25..5c67477 100644
+--- a/randomizer/core/src/ap/item.rs
++++ b/randomizer/core/src/ap/item.rs
+@@ -221,6 +221,37 @@ pub fn stage(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign], forms
+     stage_look(rf, work, outs, f, forms, Look::Logo).map(|_| ())
+ }
+ 
++/// (Triforce) [`stage`], each label in `donors` shown as that remake actor's own model (super::models).
++pub fn stage_models(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign], forms: &Forms, donors: &BM<String, String>) -> Res<()> {
++    stage_with(rf, work, outs, f, forms, Look::Logo, donors).map(|_| ())
++}
++
++/// The model of `donor` for an Archipelago item's pack: its model and animation references, and the files of its own pack
++/// they name. An Err keeps the item's usual look.
++fn donor_parts(rf: &mut Romfs, work: &P, donor: &str) -> Res<Parts> {
++    let dp: Vec<Entry> = sarc::parse(&read_work(rf, work, &pack_of(donor))?)?;
++    let from: String = actor_file(donor);
++    let e: &Entry = sarc::get(&dp, &from).ok_or_else(|| E::Msg(format!("ap item: the {donor} pack has no {from}")))?;
++    let y: Byml = Byml::parse(&e.data)?;
++    let c: &Node = y.root.get("Components").ok_or_else(|| E::Msg(format!("ap item: {from} has no Components")))?;
++    let mut comps: Vec<(&'static str, String)> = Vec::new();
++    let mut extra: Vec<Entry> = Vec::new();
++    for k in ["ModelInfoRef", "ASRef", "ASInfoRef", "AnimationRef"] {
++        if let Some(Node::Str(v)) = c.get(k) {
++            comps.push((k, v.clone()));
++            if let Some(f) = v.strip_prefix('?').and_then(|p| sarc::get(&dp, p))
++                && !extra.iter().any(|x: &Entry| x.name == f.name)
++            {
++                extra.push(f.clone());
++            }
++        }
++    }
++    if !comps.iter().any(|(k, _)| *k == "ModelInfoRef") {
++        return Err(E::Msg(format!("ap item: {from} names no model")));
++    }
++    Ok(Parts { look: Look::Plain, extra, comps })
++}
++
+ fn logo_files(rf: &mut Romfs, work: &P, tpl: &[Entry]) -> Res<(Parts, Vec<Out>)> {
+     let spin: Vec<Entry> = sarc::parse(&read_work(rf, work, &pack_of(SPIN_PACK))?)?;
+     let parts: Parts = logo_parts(tpl, &spin)?;
+@@ -234,6 +265,10 @@ fn logo_files(rf: &mut Romfs, work: &P, tpl: &[Entry]) -> Res<(Parts, Vec<Out>)>
+ }
+ 
+ pub fn stage_look(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign], forms: &Forms, want: Look) -> Res<Look> {
++    stage_with(rf, work, outs, f, forms, want, &BM::new())
++}
++
++fn stage_with(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign], forms: &Forms, want: Look, donors: &BM<String, String>) -> Res<Look> {
+     let all: Vec<&Foreign> = unique(f)?;
+     if all.is_empty() {
+         return Ok(want);
+@@ -255,13 +290,18 @@ pub fn stage_look(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign],
+             outs.push(o);
+         }
+     }
++    let mut shown: BM<String, String> = BM::new();
+     for x in &all {
+         let a: String = actor(&x.label);
+         let p: String = pack_of(&a);
+         if rf.has(&p)? || outs.iter().any(|o| o.path == p) {
+             return Err(E::Msg(format!("ap item: {p} exists already")));
+         }
+-        let raw: Vec<u8> = sarc::write(&pack(&tpl, &a, &parts)?)?;
++        let own: Option<Parts> = donors.get(&x.label).and_then(|d| donor_parts(rf, work, d).ok());
++        if own.is_some() {
++            shown.insert(a.clone(), donors[&x.label].clone());
++        }
++        let raw: Vec<u8> = sarc::write(&pack(&tpl, &a, own.as_ref().unwrap_or(&parts))?)?;
+         outs.push(Out { path: p, z: zs::compress_raw(&raw, Some(id))?, old: 0, new: raw.len() });
+     }
+     let look: Look = parts.look;
+@@ -269,7 +309,8 @@ pub fn stage_look(rf: &mut Romfs, work: &P, outs: &mut Vec<Out>, f: &[Foreign],
+         edit_staged(rf, outs, work, t, true, |raw| {
+             let mut y: Byml = Byml::parse(raw)?;
+             for x in &all {
+-                add_row(&mut y, i, &actor(&x.label), look)?;
++                let a: String = actor(&x.label);
++                add_row_with(&mut y, i, &a, look, shown.get(&a).map(|d| d.as_str()))?;
+             }
+             y.write()
+         })?;
+@@ -290,6 +331,10 @@ fn heap_of(r: &Node) -> Option<i64> {
+ }
+ 
+ pub fn add_row(t: &mut Byml, i: usize, a: &str, look: Look) -> Res<()> {
++    add_row_with(t, i, a, look, None)
++}
++
++fn add_row_with(t: &mut Byml, i: usize, a: &str, look: Look, donor: Option<&str>) -> Res<()> {
+     let name: &str = TABLES[i];
+     if rows::find(t, a).is_some() {
+         return Err(E::Msg(format!("ap item: {a} already has a row in {name}")));
+@@ -297,15 +342,27 @@ pub fn add_row(t: &mut Byml, i: usize, a: &str, look: Look) -> Res<()> {
+     let mut r: Node = rows::pouch_row(rows::need(t, TEMPLATE, name)?, a);
+     if i == 0 {
+         r.set(rows::ACTOR_NAME, s(a));
+-        if look == Look::Logo {
+-            let m: &Node = rows::need(t, logo::DONOR, name)?;
++        let own: Option<&Node> = donor.and_then(|d| rows::find(t, d));
++        if look == Look::Logo || own.is_some() {
++            let m: &Node = match own {
++                Some(m) => m,
++                None => rows::need(t, logo::DONOR, name)?,
++            };
+             for k in ["FmdbName", "ModelAabbMax", "ModelAabbMin"] {
+                 if let Some(v) = m.get(k) {
+                     r.set(k, v.clone());
+                 }
+             }
+-            r.set("ModelProjectName", s(logo::PROJECT));
+-            r.set("AnimationResources", crate::pickup_pack::model::shared_list());
++            if own.is_some() {
++                for k in ["ModelProjectName", "AnimationResources"] {
++                    if let Some(v) = m.get(k) {
++                        r.set(k, v.clone());
++                    }
++                }
++            } else {
++                r.set("ModelProjectName", s(logo::PROJECT));
++                r.set("AnimationResources", crate::pickup_pack::model::shared_list());
++            }
+             if let (Some(h), Some(mh)) = (heap_of(&r), heap_of(m))
+                 && mh > h
+             {
+diff --git a/randomizer/core/src/ap/mod.rs b/randomizer/core/src/ap/mod.rs
+index fefd19d..91a2e60 100644
+--- a/randomizer/core/src/ap/mod.rs
++++ b/randomizer/core/src/ap/mod.rs
+@@ -20,6 +20,7 @@ pub mod item;
+ pub mod mailbox;
+ pub mod markers;
+ pub mod medal;
++pub mod models;
+ pub mod patch;
+ pub mod pickup;
+ pub mod saved;
+diff --git a/randomizer/core/src/ap/models.rs b/randomizer/core/src/ap/models.rs
+new file mode 100644
+index 0000000..5c3d726
+--- /dev/null
++++ b/randomizer/core/src/ap/models.rs
+@@ -0,0 +1,37 @@
++//! (Triforce) Another player's item shown as the remake's own model, when its game has that item (data/ap_models.json):
++//! another Triforce or OOTRR player's, an Ocarina of Time (N64) or Ship of Harkinian player's, or the shared items of
++//! Majora's Mask Recompiled. Its actor is still the Archipelago item's; only its look is the item's own.
++
++use std::collections::BTreeMap as BM;
++
++use crate::json::{self, Json};
++use crate::slice::data::Data;
++
++const TABLE: &str = include_str!("../../../../data/ap_models.json");
++
++fn actor_of(d: &Data, name: &str) -> Option<String> {
++    let a: &str = d.item(name)?.actor.as_deref()?;
++    (!super::item::is_actor(a)).then(|| a.to_string())
++}
++
++fn looks_like_actor(s: &str) -> bool {
++    ["Item_", "TBox_", "Obj_"].iter().any(|p| s.starts_with(p))
++}
++
++/// The remake actor whose model shows `item` of `game`, or None (the medallion).
++pub fn donor(d: &Data, game: &str, item: &str) -> Option<String> {
++    let t: Json = json::parse(TABLE).ok()?;
++    if let Some(v) = t.get("games").and_then(|g| g.get(game)).and_then(|g| g.get(item)).and_then(|v| v.as_str()) {
++        return if looks_like_actor(v) { Some(v.to_string()) } else { actor_of(d, v) };
++    }
++    let same: bool = t.get("same_names").and_then(|v| v.as_arr()).is_some_and(|a| a.iter().any(|x| x.as_str() == Some(game)));
++    if !same {
++        return None;
++    }
++    [item.to_string(), item.replace('\'', ""), item.replace("'s", "")].iter().find_map(|n| actor_of(d, n))
++}
++
++/// The donors of the patch's other players' items, by their labels.
++pub fn donors(d: &Data, games: &BM<String, String>, f: &[super::item::Foreign]) -> BM<String, String> {
++    f.iter().filter_map(|x| games.get(&x.label).and_then(|g| donor(d, g, &x.item)).map(|a| (x.label.clone(), a))).collect()
++}
+diff --git a/randomizer/core/src/ap/patch.rs b/randomizer/core/src/ap/patch.rs
+index 76578e9..a14e1e1 100644
+--- a/randomizer/core/src/ap/patch.rs
++++ b/randomizer/core/src/ap/patch.rs
+@@ -42,6 +42,8 @@ pub struct Patch {
+     pub seed_key: String,
+     pub placements: BM<String, String>,
+     pub foreign: BM<String, Foreign>,
++    /// (Triforce) The game of each other player's item, by its label: for its model (super::models).
++    pub games: BM<String, String>,
+     pub remote: Vec<Remote>,
+     pub start: Vec<(String, String)>,
+     /// Spare records, for items the server sends itself.
+@@ -134,11 +136,15 @@ impl Patch {
+             placements.insert(k.clone(), item.to_string());
+         }
+         let mut foreign: BM<String, Foreign> = BM::new();
++        let mut games: BM<String, String> = BM::new();
+         for (k, v) in obj(&j, "foreign")? {
+             let label: &str = placements.get(k).ok_or_else(|| bad(&format!("{k} holds another player's item but has no placement")))?;
+             if !label.starts_with(LABEL) {
+                 return Err(bad(&format!("the placement of {k} does not name another player's item")));
+             }
++            if let Some(g) = v.get("game").and_then(|x| x.as_str()) {
++                games.insert(label.to_string(), g.to_string());
++            }
+             foreign.insert(
+                 k.clone(),
+                 Foreign { label: label.to_string(), item: shown(v, "item")?, player: shown(v, "player")?, progression: v.get("progression").and_then(|x| x.as_bool()).unwrap_or(false) },
+@@ -200,6 +206,7 @@ impl Patch {
+             seed_key,
+             placements,
+             foreign,
++            games,
+             remote,
+             start,
+             location_ids,
+@@ -346,6 +353,7 @@ mod tests {
+             seed_key: "0123456789ab".to_string(),
+             placements: g.seed_file.placements.clone(),
+             foreign: BM::new(),
++            games: BM::new(),
+             remote: Vec::new(),
+             start: Vec::new(),
+             location_ids: BM::new(),
+diff --git a/randomizer/core/src/scrubs_b.rs b/randomizer/core/src/scrubs_b.rs
+index 77bd486..fc4011e 100644
+--- a/randomizer/core/src/scrubs_b.rs
++++ b/randomizer/core/src/scrubs_b.rs
+@@ -1,6 +1,6 @@
+ mod banc;
+ mod data;
+-pub(crate) mod flow;
++pub mod flow;
+ mod gate;
+ mod sim;
+ mod stage;
+diff --git a/randomizer/core/src/settings/export.rs b/randomizer/core/src/settings/export.rs
+index a6259ed..7be20f1 100644
+--- a/randomizer/core/src/settings/export.rs
++++ b/randomizer/core/src/settings/export.rs
+@@ -63,6 +63,9 @@ fn setting_json(s: &Setting) -> Json {
+         o.put("max_items", Json::Int(s.max_items as i64));
+     }
+     o.put("deps", Json::Arr(s.deps.iter().map(dep_json).collect()));
++    if let Some(w) = &s.wire {
++        o.put("wire", w.to_json());
++    }
+     if let Some(d) = &s.disabled {
+         o.put("disabled", d.to_json());
+     }
 diff --git a/randomizer/core/src/settings/presets.rs b/randomizer/core/src/settings/presets.rs
 index b93429c..7ed7a81 100644
 --- a/randomizer/core/src/settings/presets.rs
@@ -317,10 +4809,10 @@ index b93429c..7ed7a81 100644
  
  #[derive(Debug, Clone, PartialEq)]
 diff --git a/tools/build_apworld.py b/tools/build_apworld.py
-index 9cd03a9..55c3378 100644
+index 9cd03a9..f7cdae7 100644
 --- a/tools/build_apworld.py
 +++ b/tools/build_apworld.py
-@@ -15,6 +15,7 @@ def main() -> int:
+@@ -15,12 +15,20 @@ def main() -> int:
      ap = argparse.ArgumentParser(description="Export the OOTRR logic bundles and pack ootrr.apworld.")
      ap.add_argument("--ootrr", required=True, help="path to the ootrr executable built from this tree")
      ap.add_argument("--out", default=os.path.join(ROOT, "ootrr.apworld"), help="where to write the apworld")
@@ -328,9 +4820,25 @@ index 9cd03a9..55c3378 100644
      a = ap.parse_args()
      data = os.path.join(SRC, "data")
      r = subprocess.run([a.ootrr, "ap-export", data])
-@@ -29,8 +30,8 @@ def main() -> int:
+     if r.returncode != 0:
+         print("ap-export failed", file=sys.stderr)
+         return r.returncode
++    # (Triforce) the tables of the world's Python logic (archipelago/ootrr/port): it makes each slot's world itself, so the
++    # presets' made worlds (data/<preset>.json) stay out of the apworld
++    r = subprocess.run([a.ootrr, "ap-port-data", os.path.join(data, "port")])
++    if r.returncode != 0:
++        print("ap-port-data failed", file=sys.stderr)
++        return r.returncode
++    keep = {"names.json", "presets.json"}
+     n = 0
+     with zipfile.ZipFile(a.out, "w", zipfile.ZIP_DEFLATED) as z:
+         for base, dirs, files in os.walk(SRC):
+@@ -28,9 +36,11 @@ def main() -> int:
+             for f in sorted(files):
                  if f in SKIP or f.endswith(".pyc"):
                      continue
++                if os.path.abspath(base) == os.path.abspath(data) and f not in keep:
++                    continue
                  p = os.path.join(base, f)
 -                arc = os.path.join("ootrr", os.path.relpath(p, SRC)).replace(os.sep, "/")
 -                if arc == "ootrr/archipelago.json":
@@ -339,7 +4847,7 @@ index 9cd03a9..55c3378 100644
                      with open(p, encoding="utf-8") as m:
                          manifest = json.load(m)
                      manifest.update({"version": CONTAINER, "compatible_version": CONTAINER})
-@@ -41,7 +42,7 @@ def main() -> int:
+@@ -41,7 +51,7 @@ def main() -> int:
          for extra in ("LICENSE", "NOTICE"):
              p = os.path.join(ROOT, extra)
              if os.path.isfile(p):

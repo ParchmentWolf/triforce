@@ -4,14 +4,11 @@
      02-triforce-archipelago.patch: its own game, Triforce, so it never stands in for the official OOTRR world; the slot's
      whole patch in its slot data), packed at the build (scripts/rando/ootrr_tool.py place_apworld). The room's host puts it in Archipelago's custom_worlds; a player needs nothing of Archipelago's.
    - <slot>.yaml: a player's file, made here when NetPlay's Archipelago page asks (HOS_OPT_AP_FILE_ASK): `name:` the page's
-     Player, `game: Ocarina of Time NX2`, and the Randomizer page's settings (randomizer_seed.json, written by the menu as for Generate:
-     OOTRR's own skips and speedups there are off, the game's FasterQuest rows do them). Settings as the Triforce preset's (the
-     02 patch's: OOTRR's defaults, those skips off) are `preset: triforce`, which a host generates with the apworld alone;
-     others are the world those settings make, made here by OOTRR (`ap-export --settings`: the world's bundle, the rules of its
-     locations and its pool; their random parts rolled once, now) and written in as `bundle:` (zlib, base64), which the host's
-     apworld reads as it is: no host needs OOTRR, and each generate still rolls the room's placements anew. The settings
-     string is written beside it for the reader.
-     OOTRR's `settings-string` (02 patch) makes both strings; the file goes to the room's host with the apworld.
+     Player, `game: Ocarina of Time NX2`, and the Randomizer page's settings (randomizer_seed.json, written by the menu as for
+     Generate: OOTRR's own skips and speedups there are off, the game's FasterQuest rows do them), every one by name with
+     OOTRR's words for it, as OOTRR's `ap-yaml` (02 patch) writes them, with the page's Death Link. The host's apworld makes the slot's world from them
+     itself, so no host needs OOTRR, and each generate rolls the room anew. They can be changed in the file, or in
+     Archipelago's Options Creator.
    What became of it is told to the menu (HOS_OPT_AP_FILE_SAID) at the game's present, from here alone. */
 #include "hos.h"
 #include "hos_paths.h"
@@ -20,15 +17,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
-#include <time.h>
-#include "mbedtls/base64.h"
-/* (the world bundle's compression: stb_image_write's zlib encoder alone, public domain or MIT, third_party/stb_image; its own copy
-   here, every name of it hidden in this file. Python's zlib, the apworld's, takes what it writes) */
-#define STB_IMAGE_WRITE_STATIC
-#define STBI_WRITE_NO_STDIO
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "../third_party/stb_image/stb_image_write.h"
-
 int rx_option(int id, int otherwise);
 void rx_option_set(int id, int value);
 int hos_rando_run(const char *const *argv, const char *log);   /* host/rando_seed.c */
@@ -69,6 +57,19 @@ static void slot_name(const char *game, char *name, size_t cap, char *file, size
     fclose(f);
 }
 
+/* the Death Link row's (connectors_options.ini ap_death_link=1): 1 on */
+static int death_link(const char *game) {
+    char path[AP_PATH], line[256];
+    snprintf(path, sizeof path, "%sconnectors_options.ini", game);
+    FILE *f = fopen(path, "rb");
+    int on = 0;
+    if (!f) return 0;
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "ap_death_link=", 14)) on = line[14] == '1';
+    fclose(f);
+    return on;
+}
+
 /* OOTRR's settings-string words in log: its string ("OOTRR..."), 1 when there */
 static int string_of(const char *log, char *out, size_t cap) {
     char text[512];
@@ -82,63 +83,6 @@ static int string_of(const char *log, char *out, size_t cap) {
         }
     fclose(f);
     return !strncmp(out, "OOTRR", 5);
-}
-
-/* the world these settings make, as the apworld's bundle (OOTRR's ap-export), zlib-compressed and base64 into a malloc'd string;
-   NULL when it could not be made. dir: the multiworld folder, for the files it is made through */
-static char *world_bundle(const char *tool, const char *dir, const char *code) {
-#ifdef _WIN32
-    const char s = '\\';
-#else
-    const char s = '/';
-#endif
-    char held[AP_PATH], made[AP_PATH], log[AP_PATH], seed[32];
-    snprintf(held, sizeof held, "%s%c.bundle-settings.txt", dir, s);
-    snprintf(made, sizeof made, "%s%c.bundle.json", dir, s);
-    snprintf(log, sizeof log, "%s%cbundle.log", dir, s);
-    FILE *f = fopen(held, "wb");
-    if (!f) return NULL;
-    fputs(code, f);
-    fclose(f);
-    snprintf(seed, sizeof seed, "triforce%llx", (unsigned long long)(((uint64_t)time(NULL) << 20) ^ (uint64_t)GetTickCount()));
-    char at[AP_PATH + 1];
-    snprintf(at, sizeof at, "@%s", held);
-    const char *argv[] = {tool, "ap-export", "--settings", at, "--seed", seed, "--out", made, NULL};
-    remove(made);
-    const int ok = hos_rando_run(argv, log);
-    remove(held);
-    if (!ok) {
-        hos_log("archipelago: OOTRR could not make the world's bundle: its words are in %s", log);
-        return NULL;
-    }
-    f = fopen(made, "rb");
-    if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
-    const long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    unsigned char *raw = n > 0 && n < (64L << 20) ? (unsigned char *)malloc((size_t)n) : NULL;
-    const int read_all = raw && fread(raw, 1, (size_t)n, f) == (size_t)n;
-    fclose(f);
-    remove(made);
-    if (!read_all) {
-        free(raw);
-        return NULL;
-    }
-    int zn = 0;
-    unsigned char *z = stbi_zlib_compress(raw, (int)n, &zn, 8);
-    free(raw);
-    if (!z || zn <= 0) {
-        free(z);
-        return NULL;
-    }
-    size_t bn = 0;
-    mbedtls_base64_encode(NULL, 0, &bn, z, (size_t)zn);
-    char *b64 = (char *)malloc(bn + 1);
-    if (b64 && mbedtls_base64_encode((unsigned char *)b64, bn + 1, &bn, z, (size_t)zn)) free(b64), b64 = NULL;
-    if (b64) b64[bn] = 0;
-    free(z);
-    hos_log("archipelago: the world's bundle: %ld bytes, %d compressed, %zu in the file", n, zn, bn);
-    return b64;
 }
 
 static DWORD WINAPI make_file(void *unused) {
@@ -169,35 +113,24 @@ static DWORD WINAPI make_file(void *unused) {
         hos_log("archipelago: OOTRR could not make the settings string: its words are in %s", log);
         return InterlockedExchange(&file_state, HOS_AP_FILE_FAILED), 0;
     }
-    char code[400], preset[400];
+    char code[400], held[AP_PATH], at[AP_PATH + 1];
     if (!string_of(log, code, sizeof code)) return InterlockedExchange(&file_state, HOS_AP_FILE_FAILED), 0;
-    const char *pv[] = {tool, "settings-string", "triforce", NULL};   /* (the Triforce preset's, to see whether these are it) */
-    const int as_preset = hos_rando_run(pv, log) && string_of(log, preset, sizeof preset) && !strcmp(code, preset);
-    char *bundle = as_preset ? NULL : world_bundle(tool, dir, code);
-    if (!as_preset && !bundle) return InterlockedExchange(&file_state, HOS_AP_FILE_FAILED), 0;
-    FILE *f;
+    snprintf(held, sizeof held, "%s%c.player-settings.txt", dir, sep);
+    snprintf(at, sizeof at, "@%s", held);
     snprintf(out, sizeof out, "%s%c%s.yaml", dir, sep, file);
-    if (!(f = fopen(out, "wb"))) return free(bundle), InterlockedExchange(&file_state, HOS_AP_FILE_FAILED), 0;
-    if (as_preset)
-        fprintf(f, "# Triforce's Archipelago player file: give it to the room's host with triforce.apworld (this folder).\n"
-                   "# The settings are this game's Randomizer page's: the Triforce preset, which the host needs nothing more for.\n"
-                   "name: \"%s\"\n"
-                   "game: Ocarina of Time NX2\n"
-                   "Ocarina of Time NX2:\n"
-                   "  preset: triforce\n", name);
-    else
-        fprintf(f, "# Triforce's Archipelago player file: give it to the room's host with triforce.apworld (this folder).\n"
-                   "# The settings are this game's Randomizer page's: the world they make is in \"bundle\" (made by this game),\n"
-                   "# so the host needs nothing more, and every generate rolls the room's placements anew. Their random parts\n"
-                   "# (a random starting item, say) were rolled at this Export: Export again for new ones.\n"
-                   "name: \"%s\"\n"
-                   "game: Ocarina of Time NX2\n"
-                   "Ocarina of Time NX2:\n"
-                   "  settings_string: \"%s\"\n"
-                   "  bundle: \"%s\"\n", name, code, bundle);
-    free(bundle);
-    if (fclose(f)) return InterlockedExchange(&file_state, HOS_AP_FILE_FAILED), 0;
-    hos_log("archipelago: player file %s made (%s)", out, as_preset ? "the Triforce preset" : code);
+    FILE *f = fopen(held, "wb");
+    if (!f) return InterlockedExchange(&file_state, HOS_AP_FILE_FAILED), 0;
+    fputs(code, f);
+    fclose(f);
+    snprintf(log, sizeof log, "%s%cplayer-file.log", dir, sep);
+    const char *yv[] = {tool, "ap-yaml", at, name, out, death_link(game) ? "--death-link" : NULL, NULL};
+    const int ok = hos_rando_run(yv, log);
+    remove(held);
+    if (!ok) {
+        hos_log("archipelago: OOTRR could not write the player file: its words are in %s", log);
+        return InterlockedExchange(&file_state, HOS_AP_FILE_FAILED), 0;
+    }
+    hos_log("archipelago: player file %s made (%s)", out, code);
     InterlockedExchange(&file_state, HOS_AP_FILE_DONE);
     return 0;
 }

@@ -172,7 +172,7 @@ def build(work, game, say=print):
         place_logo(work / "ootrr-src", dest)   # (a folder built before the logo was placed: its logo now)
         say("OOTRR %s: the randomizer is the one built before (the same release and patches)" % pinned()[0])
         mw = Path(game) / MULTIWORLD_DIR / "built_from.txt"
-        if not (mw.is_file() and mw.read_text(encoding="utf-8").strip() == want):   # (the world not made for it yet: its source again, then it)
+        if not (mw.is_file() and mw.read_text(encoding="utf-8").strip() == want and (mw.parent / "triforce.apworld").is_file()):   # (the world not made for it yet, or gone: its source again, then it)
             try:
                 fetch(work / "ootrr-src", say)
                 place_apworld(work / "ootrr-src", dest / program_name(), game, want, say)
