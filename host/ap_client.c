@@ -77,6 +77,16 @@ void hos_ap_game_checked(const cJSON *checked);
 void hos_ap_game_reset(void);
 int hos_ap_game_take(int64_t *ids, int cap, int *goal);
 int hos_ap_game_got(int64_t *item, int *player);
+int hos_ap_game_waiting(int *idx, int cap, int *skipped_n);   /* host/ap_game.c: the Console's recovery commands */
+int hos_ap_game_had(int *idx, int cap);
+int hos_ap_game_entry(int i, int64_t *item, int *player, int *skipped);
+int hos_ap_game_on(void);
+int hos_ap_game_paused(void);
+void hos_ap_game_pause(int on);
+int hos_ap_game_skip(int i);
+int hos_ap_game_unskip(void);
+int hos_ap_game_resend(int i);
+int hos_ap_game_link(int keep);
 void hos_save_share_say(int row, const char *text);   /* host/save_share.c: the line at the foot of the screen */
 int rx_option(int id, int otherwise);
 void rx_option_set(int id, int value);
@@ -128,7 +138,13 @@ int hos_ap_client_log(char *out, int cap) {
 }
 /* host/netplay.c HOS_NETPLAY_AP_SAY: a line typed at the Console, sent once connected (1 taken; 0 not connected, or too many waiting) */
 int hos_ap_client_say(const char *text) {
+    if (text && text[0] == '/' && InterlockedCompareExchange(&ap_state, 0, 0) != HOS_AP_CONNECTED) {   /* (the game's own: a room's slot first) */
+        ap_note("> %s", text);
+        ap_note("Connect to the room first: the game's commands work on its slot.");
+        return 1;
+    }
     if (!text || !text[0] || InterlockedCompareExchange(&ap_state, 0, 0) != HOS_AP_CONNECTED) return 0;
+    if (text[0] == '/') ap_note("> %s", text);   /* (the room echoes its own lines; ours are shown here) */
     AcquireSRWLockExclusive(&log_lock);
     const int room = say_w - say_r < AP_SAYS;
     if (room) snprintf(says[say_w % AP_SAYS], AP_LINE, "%s", text), say_w++;
@@ -731,7 +747,83 @@ static void game_send(Conn *c) {
     }
 }
 
-/* the Console's lines, each as Say (the server: chat, or a command such as !hint) */
+/* an entry's item and sender as words, for the Console */
+static void entry_words(int i, char *out, size_t cap) {
+    int64_t item;
+    int from, skipped;
+    if (!hos_ap_game_entry(i, &item, &from, &skipped)) {
+        snprintf(out, cap, "?");
+        return;
+    }
+    char k[32];
+    snprintf(k, sizeof k, "%lld", (long long)item);
+    const char *what = id_name(my_slot, 'i', k), *who = from == -2 ? "your starting items" : from == -1 ? "the server"
+                                                     : player_name(from) ? player_name(from) : "another player";
+    snprintf(out, cap, "%s from %s%s", what ? what : "an item", who, skipped ? " (skipped)" : "");
+}
+
+/* a Console line begun with '/': the game's own recovery commands, answered in the log; 1 when it was one */
+static int console_command(const char *t) {
+    if (t[0] != '/') return 0;
+    char cmd[32] = "", arg[32] = "";
+    sscanf(t + 1, "%31s %31s", cmd, arg);
+    for (char *p = cmd; *p; p++) *p = (char)(*p >= 'A' && *p <= 'Z' ? *p + 32 : *p);
+    const int n = arg[0] ? atoi(arg) : 0;
+    char line[AP_LINE];
+    int idx[64];
+    if (!hos_ap_game_on() && strcmp(cmd, "help")) {
+        ap_note("No room's slot to work on: connect to the room first.");
+        return 1;
+    }
+    if (!strcmp(cmd, "queue") || !strcmp(cmd, "items")) {
+        int skipped = 0;
+        const int w = hos_ap_game_waiting(idx, 64, &skipped);
+        if (!w) ap_note("No items are waiting.");
+        else {
+            ap_note("%d items are waiting%s%s:", w, skipped ? ", some skipped" : "", hos_ap_game_paused() ? " (items are paused: /resume)" : "");
+            for (int k = 0; k < w && k < 10; k++) entry_words(idx[k], line, sizeof line), ap_note("  %d. %s", k + 1, line);
+            if (w > 10) ap_note("  ...and %d more.", w - 10);
+        }
+    } else if (!strcmp(cmd, "pause")) {
+        hos_ap_game_pause(1), ap_note("Items are paused: checks are still sent. Type /resume to get them.");
+    } else if (!strcmp(cmd, "resume")) {
+        hos_ap_game_pause(0), ap_note("Items are handed over again.");
+    } else if (!strcmp(cmd, "skip")) {
+        int pick = -1;
+        if (n > 0) {
+            const int w = hos_ap_game_waiting(idx, 64, NULL);
+            pick = n <= w && n <= 64 ? idx[n - 1] : -2;
+        }
+        const int got = pick == -2 ? -1 : hos_ap_game_skip(pick);
+        if (got < 0) ap_note(n ? "No waiting item %d (type /queue to see them)." : "No item to skip.", n);
+        else entry_words(got, line, sizeof line), ap_note("Skipped: %s. Type /unskip to get it again.", line);
+    } else if (!strcmp(cmd, "unskip")) {
+        const int u = hos_ap_game_unskip();
+        ap_note(u ? "%d skipped items are offered again." : "No item is skipped.", u);
+    } else if (!strcmp(cmd, "resend")) {
+        const int h = hos_ap_game_had(idx, 10);
+        if (!n) {
+            if (!h) ap_note("This save has received no items yet.");
+            else {
+                ap_note("The last items this save received (/resend 2 hands the 2nd over again):");
+                for (int k = 0; k < h; k++) entry_words(idx[k], line, sizeof line), ap_note("  %d. %s", k + 1, line);
+            }
+        } else if (n > h || !hos_ap_game_resend(idx[n - 1])) ap_note("No received item %d (type /resend to see them).", n);
+        else entry_words(idx[n - 1], line, sizeof line), ap_note("Handing over again: %s.", line);
+    } else if (!strcmp(cmd, "link")) {
+        const int keep = !strcmp(arg, "keep");
+        if (arg[0] && !keep) ap_note("/link, or /link keep.");
+        else if (hos_ap_game_link(keep)) ap_note(keep ? "Linking this save, the items sent so far counted as had..." : "Linking this save...");
+    } else {
+        if (strcmp(cmd, "help")) ap_note("Not a command: %s", t);
+        ap_note("The game's commands: /queue (waiting items), /pause and /resume (items), /skip [n] and /unskip (an item that "
+                "crashes), /resend [n] (an item again), /link [keep] (a save not started on this file). Other lines go to the room "
+                "(!hint, !help...).");
+    }
+    return 1;
+}
+
+/* the Console's lines, each as Say (the server: chat, or a command such as !hint), or one of the game's own ('/') */
 static void says_send(Conn *c) {
     game_send(c);
     for (;;) {
@@ -741,6 +833,7 @@ static void says_send(Conn *c) {
         if (any) snprintf(t, sizeof t, "%s", says[say_r % AP_SAYS]), say_r++;
         ReleaseSRWLockExclusive(&log_lock);
         if (!any || !ws_rng) return;
+        if (console_command(t)) continue;
         cJSON *list = cJSON_CreateArray(), *cmd = cJSON_CreateObject();
         cJSON_AddStringToObject(cmd, "cmd", "Say");
         cJSON_AddStringToObject(cmd, "text", t);

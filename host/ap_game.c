@@ -27,11 +27,13 @@
 #include <string.h>
 #include "cJSON.h"
 #include "mbedtls/sha256.h"
+#include "save_files.h"   /* (the room's folder: its Console's choices kept there) */
 
 int hos_oot_flag_named(Ctx *c, const char *name);              /* hos_main.c: a Bool of GameData by its name: 1, 0, -1 none */
 int hos_oot_flag_named_set(Ctx *c, const char *name, int on);
 int hos_oot_gamedata_bool64(uint64_t id, int *at);             /* hos_main.c: a Bool64bitKey: 1, 0, -1 not known */
 int64_t hos_now_ns(void);
+void hos_ap_client_note(const char *text);   /* host/ap_client.c: a line for the Console */
 
 enum { REC = 13, POLL_NS = 500000000, NUDGE_NS = 2000000000, RETRY_NS = 8000000000LL, TRIES = 5, ASIDE_NS = 60000000000LL,
        CUT_OFF_NS = 120000000000LL };
@@ -50,6 +52,7 @@ typedef struct {
     int64_t item;
     int player;
     int quiet;
+    int skipped;        /* (the Console's /skip: not handed over until /unskip) */
     int got;            /* (the game's Got: 1, 0, -1 no record in this mod) */
     int64_t sent_at;    /* (when it was last asked for; 0 never) */
     int tries;
@@ -74,6 +77,53 @@ static Got got_events[64];
 static unsigned got_w, got_r;
 static int link_said;        /* (the save is not the room's: said once) */
 static int64_t busy_since, last_poll;
+/* (the Console's recovery commands, host/ap_client.c: kept in the room's folder, ap_console.txt, a choice a line; done on the
+   game's thread: link_ask 1 /link, 2 /link keep; again: a record to hand over once more, /resend) */
+static int paused, link_ask, handing_told;
+static char again[16][REC];
+static unsigned again_n;
+static char handing[REC];    /* (the record being handed over: ap_console.txt keeps it till its Got, so a close in the get is seen) */
+
+static int console_path(char *out, size_t cap) {
+    char root[MAX_PATH + 32];
+    return seed_key[0] && hos_save_files_mode_root(SAVE_MODE_AP, root, sizeof root) &&
+           snprintf(out, cap, "%s%cuser-%s%cap_console.txt", root, strchr(root, '\\') ? '\\' : '/', seed_key,
+                    strchr(root, '\\') ? '\\' : '/') < (int)cap;
+}
+/* the choices kept: paused, each skipped record, and the record being handed over (under g_lock) */
+static void console_save(void) {
+    char p[MAX_PATH + 96];
+    if (!console_path(p, sizeof p)) return;
+    FILE *f = fopen(p, "wb");
+    if (!f) return;
+    fprintf(f, "paused=%d\nhanding=%s\n", paused, handing);
+    for (int i = 0; i < nents; i++) if (ents[i].skipped) fprintf(f, "skip=%s\n", ents[i].key);
+    fclose(f);
+}
+/* read at the room's first items: a record left as being handed over is a get the game closed in (said once) */
+static void console_load(void) {
+    char p[MAX_PATH + 96], line[64];
+    if (!console_path(p, sizeof p)) return;
+    FILE *f = fopen(p, "rb");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line, "paused=", 7)) paused = atoi(line + 7);
+        else if (!strncmp(line, "skip=", 5))
+            for (int i = 0; i < nents; i++) ents[i].skipped |= !strcmp(ents[i].key, line + 5);
+        else if (!strncmp(line, "handing=", 8) && line[8] && !handing_told) {
+            handing_told = 1;
+            for (int i = 0; i < nents; i++)
+                if (!strcmp(ents[i].key, line + 8)) {
+                    char t[200];
+                    snprintf(t, sizeof t, "The game closed while handing over item %d of the queue: if it crashed, type /skip %d to set it aside.",
+                             i + 1, i + 1);
+                    hos_ap_client_note(t);
+                }
+        }
+    }
+    fclose(f);
+}
 static char asked[REC];   /* (the record last asked for, for the log) */
 
 static void rec_key(char out[REC], const char *a, const char *b) {
@@ -103,6 +153,7 @@ static void clear_locked(void) {
     for (int i = 0; i < nquiet; i++) free(quiet[i]);
     free(quiet), quiet = NULL, nquiet = 0;
     nout = 0, goal_due = goal_sent = 0, room_on = 0, link_said = 0, busy_since = 0, asked[0] = 0;
+    paused = link_ask = handing_told = 0, again_n = 0, handing[0] = 0;
 }
 
 /* ---- the network's thread ---- */
@@ -248,6 +299,7 @@ void hos_ap_game_items(int index, const cJSON *items) {
         nents++;
     }
     free(sent_of);
+    console_load();
     ReleaseSRWLockExclusive(&g_lock);
     hos_log("archipelago: %d items received in all", nents);
 }
@@ -279,6 +331,86 @@ int hos_ap_game_take(int64_t *ids, int cap, int *goal) {
     if (*goal) goal_sent = 1;
     ReleaseSRWLockExclusive(&g_lock);
     return n;
+}
+
+/* ---- the Console's recovery commands (host/ap_client.c names the items and says what became of them) ---- */
+/* the waiting items (asked for or not, skipped ones too): their indexes in the queue order into idx (cap), their count */
+int hos_ap_game_waiting(int *idx, int cap, int *skipped_n) {
+    int n = 0, sk = 0;
+    AcquireSRWLockShared(&g_lock);
+    for (int i = 0; i < nents; i++)
+        if (ents[i].got == 0) {
+            if (n < cap) idx[n] = i;
+            n++, sk += ents[i].skipped;
+        }
+    ReleaseSRWLockShared(&g_lock);
+    if (skipped_n) *skipped_n = sk;
+    return n;
+}
+/* the last items had, newest first: their indexes (cap), their count */
+int hos_ap_game_had(int *idx, int cap) {
+    int n = 0;
+    AcquireSRWLockShared(&g_lock);
+    for (int i = nents - 1; i >= 0 && n < cap; i--) if (ents[i].got == 1) idx[n++] = i;
+    ReleaseSRWLockShared(&g_lock);
+    return n;
+}
+/* an entry's item, its sender (-2 starting, -1 the server) and whether it is skipped: 1, 0 none */
+int hos_ap_game_entry(int i, int64_t *item, int *player, int *skipped) {
+    AcquireSRWLockShared(&g_lock);
+    const int ok = i >= 0 && i < nents;
+    if (ok) *item = ents[i].item, *player = ents[i].player, *skipped = ents[i].skipped;
+    ReleaseSRWLockShared(&g_lock);
+    return ok;
+}
+int hos_ap_game_on(void) { return room_on; }
+int hos_ap_game_paused(void) { return paused; }
+void hos_ap_game_pause(int on) {
+    AcquireSRWLockExclusive(&g_lock);
+    paused = on != 0;
+    console_save();
+    ReleaseSRWLockExclusive(&g_lock);
+}
+/* /skip: entry i set aside (-1: the one being handed over, else the first waiting): its index, -1 none */
+int hos_ap_game_skip(int i) {
+    AcquireSRWLockExclusive(&g_lock);
+    if (i < 0)
+        for (int k = 0; k < nents && i < 0; k++) if (ents[k].got == 0 && (!handing[0] || !strcmp(ents[k].key, handing))) i = k;
+    if (i < 0)
+        for (int k = 0; k < nents && i < 0; k++) if (ents[k].got == 0 && !ents[k].skipped) i = k;
+    const int ok = i >= 0 && i < nents && ents[i].got == 0;
+    if (ok) {
+        ents[i].skipped = 1;
+        if (!strcmp(handing, ents[i].key)) handing[0] = 0;
+        console_save();
+    }
+    ReleaseSRWLockExclusive(&g_lock);
+    return ok ? i : -1;
+}
+/* /unskip: every skipped item offered again; their count */
+int hos_ap_game_unskip(void) {
+    int n = 0;
+    AcquireSRWLockExclusive(&g_lock);
+    for (int i = 0; i < nents; i++) n += ents[i].skipped, ents[i].skipped = 0;
+    console_save();
+    ReleaseSRWLockExclusive(&g_lock);
+    return n;
+}
+/* /resend: entry i (one had) handed over once more: 1 asked */
+int hos_ap_game_resend(int i) {
+    AcquireSRWLockExclusive(&g_lock);
+    const int ok = i >= 0 && i < nents && ents[i].got == 1 && again_n < 16;
+    if (ok) snprintf(again[again_n++], REC, "%s", ents[i].key);
+    ReleaseSRWLockExclusive(&g_lock);
+    return ok;
+}
+/* /link: this save made the room's (keep: every item sent so far counted as had): 1 asked, 0 no room */
+int hos_ap_game_link(int keep) {
+    AcquireSRWLockExclusive(&g_lock);
+    const int ok = room_on;
+    if (ok) link_ask = keep ? 2 : 1;
+    ReleaseSRWLockExclusive(&g_lock);
+    return ok;
 }
 
 /* an item the game has taken (its Got came up), for the notice: 1 one taken */
@@ -325,14 +457,14 @@ static int in_give(Ctx *c, int64_t now) {
 static int next_item(Ctx *c, int64_t now) {
     if (hos_oot_flag_named(c, "OOTRR.AP.Pending") == 1) return -1;
     for (int i = 0; i < nents; i++)
-        if (ents[i].got == 0 && flag(c, "OOTRR.AP.Recv.%s", ents[i].key) == 1) {
+        if (ents[i].got == 0 && !ents[i].skipped && flag(c, "OOTRR.AP.Recv.%s", ents[i].key) == 1) {
             if (ents[i].sent_at && now - ents[i].sent_at < NUDGE_NS) return -1;
             ents[i].sent_at = now;
             return i;
         }
     for (int i = 0; i < nents; i++) {
         Entry *e = &ents[i];
-        if (e->got != 0 || e->aside_until > now) continue;
+        if (e->got != 0 || e->skipped || e->aside_until > now) continue;
         if (e->sent_at && now - e->sent_at < RETRY_NS) return -1;
         if (e->tries >= TRIES) {
             e->aside_until = now + ASIDE_NS, e->sent_at = 0, e->tries = 0;
@@ -354,12 +486,31 @@ void hos_ap_game_tick(Ctx *c) {
         ReleaseSRWLockExclusive(&g_lock);
         return;
     }
+    if (link_ask) {   /* (the Console's /link: the seed flag set; keep: every item sent so far counted as had) */
+        const int keep = link_ask == 2;
+        link_ask = 0;
+        if (flag(c, "OOTRR.Seed.%s", seed_key) < 0) hos_ap_client_note("This save cannot be linked: the room's file is not the one running (restart on it).");
+        else {
+            int marked = 0;
+            for (int i = 0; keep && i < nents; i++)
+                if (flag(c, "OOTRR.AP.Got.%s", ents[i].key) == 0) marked += flag_set(c, "OOTRR.AP.Got.%s", ents[i].key, 1);
+            if (flag_set(c, "OOTRR.Seed.%s", seed_key, 1)) {
+                char t[200];
+                snprintf(t, sizeof t, keep ? "The save is linked, its %d items so far counted as had. Save the game now to keep it linked."
+                                           : "The save is linked: it gets the items it lacks. Save the game now to keep it linked.", marked);
+                hos_ap_client_note(t), link_said = 0;
+            } else hos_ap_client_note("The save could not be linked: the game refused the room's flag.");
+        }
+    }
     const int linked = flag(c, "OOTRR.Seed.%s", seed_key);
     if (linked != 1) {   /* (not this room's save: nothing read, nothing handed over) */
         if (!link_said) {
             link_said = 1;
             hos_log("archipelago: %s", linked < 0 ? "the running game does not have this room's mod on: restart on the room's file"
                                                   : "this save was not started on the room's file: start a new game on it");
+            hos_ap_client_note(linked < 0 ? "The running game is not this room's file: restart on it (Save Select, Archipelago)."
+                                          : "This save is not linked to the room: start a new game on this file, or type /link (it gets the items it "
+                                            "lacks) or /link keep (the items sent so far count as had; only new ones come).");
         }
         for (int i = 0; i < nlocs; i++) locs[i].seen = 0;
         ReleaseSRWLockExclusive(&g_lock);
@@ -394,10 +545,19 @@ void hos_ap_game_tick(Ctx *c) {
         ents[i].got = g;
         if (g == 1) ents[i].sent_at = 0, ents[i].tries = 0;
     }
-    if (!in_give(c, now)) {
+    for (unsigned a = 0; a < again_n; a++) flag_set(c, "OOTRR.AP.Got.%s", again[a], 0);   /* (/resend: had no more, asked again) */
+    again_n = 0;
+    for (int i = 0; i < nents; i++)   /* (an ask left for a skipped item, or while paused: taken back) */
+        if ((paused || ents[i].skipped) && ents[i].got == 0 && flag(c, "OOTRR.AP.Recv.%s", ents[i].key) == 1) flag_set(c, "OOTRR.AP.Recv.%s", ents[i].key, 0);
+    if (handing[0]) {   /* (its Got came: no get to be closed in now) */
+        for (int i = 0; i < nents; i++)
+            if (!strcmp(ents[i].key, handing) && ents[i].got == 1) handing[0] = 0, console_save();
+    }
+    if (!paused && !in_give(c, now)) {
         const int k = next_item(c, now);
         if (k >= 0) {
             snprintf(asked, sizeof asked, "%s", ents[k].key);
+            if (strcmp(handing, ents[k].key)) snprintf(handing, sizeof handing, "%s", ents[k].key), console_save();
             flag_set(c, "OOTRR.AP.Recv.%s", ents[k].key, 1);
             if (ents[k].quiet)   /* (the mod hands every quiet item asked for at once, with no window) */
                 for (int i = 0; i < nents; i++)

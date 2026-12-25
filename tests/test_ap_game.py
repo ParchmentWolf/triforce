@@ -65,6 +65,15 @@ def main():
     check('"LocationChecks"' in client and 'cJSON_AddNumberToObject(cmd, "status", 30);' in client and '"Received %s from %s"' in client,
           "ap_client.c: checks, the goal or the items taken not sent or told")
     check("if (loaded) hos_ap_game_tick(c);" in (ROOT / "host" / "hos_main.c").read_text(encoding="utf-8"), "hos_main.c: the slot's tick not run")
+    for c in ('"queue"', '"pause"', '"resume"', '"skip"', '"unskip"', '"resend"', '"link"'):
+        check('!strcmp(cmd, %s)' % c in client, "ap_client.c: no Console command " + c)
+    check('if (strcmp(cmd, "help")) ap_note("Not a command: %s", t);' in client, "ap_client.c: no /help")
+    check("if (console_command(t)) continue;" in client, "ap_client.c: a '/' line sent to the room instead of done")
+    check("if (link_ask) {" in g and 'flag_set(c, "OOTRR.Seed.%s", seed_key, 1)' in g and 'flag_set(c, "OOTRR.AP.Got.%s", ents[i].key, 1)' in g,
+          "ap_game.c: /link does not set the room's flag, or /link keep not count the items had")
+    check("if (!paused && !in_give(c, now))" in g and "e->skipped" in g and 'flag_set(c, "OOTRR.AP.Got.%s", again[a], 0)' in g,
+          "ap_game.c: /pause, /skip or /resend not done")
+    check("ap_console.txt" in g and "The game closed while handing over item" in g, "ap_game.c: the Console's choices not kept, or a get closed in not said")
     if fails:
         sys.exit(1)
     print("archipelago slot: records named as the mod's, checks found and sent, items handed over one at a time")
