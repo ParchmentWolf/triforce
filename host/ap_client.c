@@ -71,6 +71,13 @@ typedef int ApSock;
 void hos_log(const char *fmt, ...);
 void hos_ap_seed_offer(const char *key, const char *patch_json);   /* host/ap_seed.c: the room's slot's file */
 void hos_ap_seed_forget(void);
+void hos_ap_game_room(const char *key, const cJSON *sd, const cJSON *checked);   /* host/ap_game.c: the slot played */
+void hos_ap_game_items(int index, const cJSON *items);
+void hos_ap_game_checked(const cJSON *checked);
+void hos_ap_game_reset(void);
+int hos_ap_game_take(int64_t *ids, int cap, int *goal);
+int hos_ap_game_got(int64_t *item, int *player);
+void hos_save_share_say(int row, const char *text);   /* host/save_share.c: the line at the foot of the screen */
 int rx_option(int id, int otherwise);
 void rx_option_set(int id, int value);
 
@@ -266,6 +273,7 @@ static int io_recv(Conn *c, uint8_t *p, size_t cap, int wait_ms) {
 static mbedtls_ctr_drbg_context *ws_rng;   /* (the connection's: our frames' masks) */
 static int ws_frame(Conn *c, mbedtls_ctr_drbg_context *rng, int op, const uint8_t *p, size_t n);
 static void says_send(Conn *c);
+static int my_slot;   /* (Connected's slot: the items' names are of its game) */
 static int ws_deflate;   /* (the server took permessage-deflate: its messages may come compressed, each one alone) */
 static uint8_t inbuf[16384];
 static size_t in_at, in_n;   /* (bytes read and not taken yet: inbuf[in_at..in_n]) */
@@ -679,8 +687,53 @@ static void print_json(const cJSON *cmd) {
     if (line[0]) ap_note("%s", line);
 }
 
+static void send_cmd(Conn *c, cJSON *cmd) {   /* (one command, sent and freed) */
+    cJSON *list = cJSON_CreateArray();
+    cJSON_AddItemToArray(list, cmd);
+    char *out = json_exact(list);
+    cJSON_Delete(list);
+    if (out && ws_rng) ws_frame(c, ws_rng, 0x1, (const uint8_t *)out, strlen(out));
+    free(out);
+}
+
+/* what the game found (host/ap_game.c): its checks as LocationChecks, the goal as StatusUpdate; and each item it took, told */
+static void game_send(Conn *c) {
+    int64_t ids[256];
+    int goal = 0, n;
+    while ((n = hos_ap_game_take(ids, 256, &goal)) > 0 || goal) {
+        if (n > 0) {
+            cJSON *cmd = cJSON_CreateObject(), *arr = cJSON_AddArrayToObject(cmd, "locations");
+            cJSON_AddStringToObject(cmd, "cmd", "LocationChecks");
+            for (int i = 0; i < n; i++) cJSON_AddItemToArray(arr, cJSON_CreateNumber((double)ids[i]));
+            send_cmd(c, cmd);
+            hos_log("archipelago: %d checks sent", n);
+        }
+        if (goal) {
+            cJSON *cmd = cJSON_CreateObject();
+            cJSON_AddStringToObject(cmd, "cmd", "StatusUpdate");
+            cJSON_AddNumberToObject(cmd, "status", 30);   /* (ClientStatus.CLIENT_GOAL) */
+            send_cmd(c, cmd);
+            ap_note("Your goal is complete: the room is told.");
+            goal = 0;
+        }
+        if (n < 256) break;
+    }
+    int64_t item;
+    int from;
+    while (hos_ap_game_got(&item, &from)) {
+        char k[32], t[AP_LINE];
+        snprintf(k, sizeof k, "%lld", (long long)item);
+        const char *what = id_name(my_slot, 'i', k), *who = from == -2 ? "your starting items" : from == -1 ? "the server"
+                                                                 : player_name(from) ? player_name(from) : "another player";
+        snprintf(t, sizeof t, "Received %s from %s", what ? what : "an item", who);
+        ap_note("%s", t);
+        hos_save_share_say(HOS_SHARE_NOTICE, t);
+    }
+}
+
 /* the Console's lines, each as Say (the server: chat, or a command such as !hint) */
 static void says_send(Conn *c) {
+    game_send(c);
     for (;;) {
         char t[AP_LINE];
         AcquireSRWLockExclusive(&log_lock);
@@ -781,6 +834,10 @@ static DWORD WINAPI ap_main(void *unused) {
                     slots = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(cmd, "slot_info"), 1);
                     ap_note(patch ? "Connected as %s." : "Connected as %s, but this slot is not a Triforce one: its game cannot be played here.", slot);
                     if (patch) flag_set(1);   /* (a start on the room's file connects again by itself) */
+                    my_slot = cJSON_IsNumber(num) ? num->valueint : 0;
+                    if (patch) hos_ap_game_room(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(sd, "seed_key"))
+                                                    ? cJSON_GetObjectItemCaseSensitive(sd, "seed_key")->valuestring : NULL,
+                                                sd, cJSON_GetObjectItemCaseSensitive(cmd, "checked_locations"));
                     if (patch) {   /* (the slot's file: made from its patch when there is none, host/ap_seed.c) */
                         const cJSON *key = cJSON_GetObjectItemCaseSensitive(sd, "seed_key");
                         char *ptext = json_exact(patch);   /* (its ids as digits: OOTRR's reader) */
@@ -804,6 +861,11 @@ static DWORD WINAPI ap_main(void *unused) {
                         if (t) ws_frame(&c, &rng, 0x1, (const uint8_t *)t, strlen(t));
                         free(t);
                     }
+                } else if (!strcmp(name->valuestring, "ReceivedItems")) {
+                    const cJSON *ix = cJSON_GetObjectItemCaseSensitive(cmd, "index");
+                    hos_ap_game_items(cJSON_IsNumber(ix) ? ix->valueint : 0, cJSON_GetObjectItemCaseSensitive(cmd, "items"));
+                } else if (!strcmp(name->valuestring, "RoomUpdate")) {
+                    hos_ap_game_checked(cJSON_GetObjectItemCaseSensitive(cmd, "checked_locations"));
                 } else if (!strcmp(name->valuestring, "DataPackage")) {
                     take_data_package(cmd);
                 } else if (!strcmp(name->valuestring, "PrintJSON")) {
@@ -834,6 +896,7 @@ static DWORD WINAPI ap_main(void *unused) {
     else if (ended == HOS_AP_OFF) ap_note("Disconnected.");
     ws_rng = NULL;
     hos_ap_seed_forget();
+    hos_ap_game_reset();
     say_state(ended);
     InterlockedExchange(&ap_want, 0);
     InterlockedExchange(&ap_running, 0);
