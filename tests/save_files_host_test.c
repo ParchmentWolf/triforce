@@ -80,6 +80,11 @@ static int FindNextFileA(HANDLE h, WIN32_FIND_DATAA *fd) {
     return 1;
 }
 static int FindClose(HANDLE h) { (void)h; return 1; }
+/* ((Triforce) Save Select's Delete: nothing is a file or a folder here to remove) */
+#define INVALID_FILE_ATTRIBUTES ((DWORD)-1)
+static DWORD GetFileAttributesA(const char *path) { (void)path; return INVALID_FILE_ATTRIBUTES; }
+static int DeleteFileA(const char *path) { (void)path; return 1; }
+static int RemoveDirectoryA(const char *path) { (void)path; return 1; }
 static char logged[1 << 14];
 static void hos_log(const char *fmt, ...) {
     va_list ap;

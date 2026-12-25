@@ -108,6 +108,11 @@ struct List {
         const int mode = file_bits >> kModeShift & 15;
         modes[slot] = mode < kModes ? mode : 0;
     }
+    /// ((Triforce) Save Select's Delete done: the list emptied, the host names the files again (HOS_OPT_FILES_TEXT on)
+    void reset() {
+        in_n = 0, added = 0;
+        count.store(0, std::memory_order_release);
+    }
     /// HOS_OPT_FILES_COUNT: the list is whole: how many, and kChosen
     void done(int value) {
         in_n = 0;

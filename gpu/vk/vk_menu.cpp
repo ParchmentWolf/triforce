@@ -2529,6 +2529,13 @@ std::atomic<int> rando_ask{0}, rando_said{0};   // (HOS_OPT_RANDO_ASK for the ho
 bool files_at_title = false;                // (the page was opened by the title, not by its row: Back and Play give the game its list)
 int files_wait = -1;                        // (the file asked of the host, until it answers)
 bool files_failed = false;                  // (the host could not keep the last choice)
+// ((Triforce) Save Select's Delete (X): its question (Yes / No, No first), the file it is for, what became of the last; the ask
+// for the host (HOS_OPT_FILES_DELETE: host/save_files.c) and its word (HOS_OPT_FILES_DELETED)
+bool files_del_ask = false;
+int files_del_sel = 1, files_del_file = -1;
+std::string files_del_name;
+const char* files_del_note = nullptr;
+std::atomic<int> files_delete{0}, files_deleted{0};
 bool is_files_row(const Row& r) { return r.tab == TAB_SYSTEM && !r.value && !strcmp(r.name, kFilesRow); }
 /// The System tab's Achievements row: confirm opens their page
 bool is_ach_row(const Row& r) { return r.tab == TAB_GAMEPLAY && !r.value && !strcmp(r.name, kAchRow); }
@@ -8797,7 +8804,7 @@ void files_pictures_load() {
     }
 }/// The file select opened: the choice on the file this run plays
 void files_open(bool at_title) {
-    page = kFilesPage, files_at_title = at_title, files_wait = -1, files_failed = false;
+    page = kFilesPage, files_at_title = at_title, files_wait = -1, files_failed = false, files_del_ask = false, files_del_note = nullptr;
     files_choice = std::max(0, save_files.current());
     files_tab = save_files.mode_of(files_choice), files_top = 0;
     files_pictures_load();
@@ -8881,6 +8888,37 @@ void files_heart(ui::Ctx& c, float mx, float hy, float slot_w) {
 }
 ImTextureData* wheel_icon(const RadialMenuTex& ic);   // ((Triforce) below: the game's item icons, a seed's hash on its card
 int wheel_icon_state(const RadialMenuTex& ic, float box[4]);
+/// ((Triforce) Save Select's Delete question (X), over the page as the Game Mode page's is: the page dimmed, the warning, Yes and
+/// No (No first). Its own buttons: the page's cards are its only choices
+void draw_files_delete(ui::Ctx& c, int64_t now, bool settle) {
+    static focus_anim::Focus files_del_focus[2];   // (its two buttons' cursor, as the Game Mode question's)
+    // ((Triforce) Delete's question, as the Game Mode page's: the page dimmed, the warning, Yes and No (No first)
+    dim_window(c.d, menu_map, menu_grid(menu_window_w, menu_window_h), menu_window_w, menu_window_h, ui::rgba(8, 5, 2, 220));
+    const std::string warn = i18n::tr("Warning: You are about to delete the save file ") + files_del_name +
+                             i18n::tr(". Once this is done, the file cannot be recovered. Do you wish to continue?");
+    {
+        const float px = ui::lu(c, 54 * ui::kType), wrap = ui::lu(c, 1440);
+        float y = ui::at(c, 0, 330).y;
+        for (const char *t = warn.c_str(), *end = t + warn.size(); t < end;) {   // (each line in the middle)
+            const char* cut = c.f.body->CalcWordWrapPosition(px, t, end, wrap);
+            if (cut == t) cut = t + 1;
+            ui::text_mid_centre(c, c.f.body, px, c.w * 0.5f, y, ui::kInk, std::string(t, cut).c_str());
+            y += px * 1.3f;
+            t = cut;
+            while (t < end && *t == ' ') t++;
+        }
+    }
+    const float bw = ui::lu(c, 336), bh = ui::lu(c, 72);
+    static const char* const labels[2] = {"Yes", "No"};
+    hits.clear(0, 0, c.w, c.h);
+    for (int i = 0; i < 2; i++) {
+        const float my = ui::at(c, 0, -10.0f - 188.0f * i).y;
+        const ImVec2 a(c.w * 0.5f - bw, my - bh), b(c.w * 0.5f + bw, my + bh);
+        files_del_focus[i].step(now, i == files_del_sel, settle);
+        ui::button(c, a, b, labels[i], files_del_focus[i].shown);
+        hits.add(a.x, a.y, b.x, b.y, menu_hit::kButton, 20 + i);
+    }
+}
 void draw_files(ui::Ctx& c) {
     const int cur = save_files.current(), n = save_files.count_in(files_tab);   // ((Triforce) the chosen game mode's files
     if (save_files.mode_of(files_choice) != files_tab || files_choice < 0 || files_choice >= save_files.shown()) files_choice = save_files.nth(files_tab, 0);
@@ -8904,7 +8942,7 @@ void draw_files(ui::Ctx& c) {
         header_layer(c, false);
     }
     const char* act = here ? "Play" : "Switch file";
-    const ui::Prompt prompts[] = {{ui::kTabs, "Game mode"}, {ui::kUpDown, "Move"}, {ui::kConfirm, act}, {ui::kBack, "Back"}};
+    const ui::Prompt prompts[] = {{ui::kTabs, "Game mode"}, {ui::kUpDown, "Move"}, {ui::kConfirm, act}, {ui::kApply, "Delete"}, {ui::kBack, "Back"}};
     const float tx = ui::lu(c, 1.5f);   // (a texel of the cards' textures, in pixels)
     const ui::Art* card = ui::art("file_card");
     const ui::Art* tag = ui::art("file_tag");
@@ -9025,11 +9063,12 @@ void draw_files(ui::Ctx& c) {
         const bool saved = save_files.saved(files_choice);
         const char* line = waiting ? "Starting the game on this file..." :
                            files_failed ? "The choice could not be kept: nothing changed." :
+                           files_del_note ? files_del_note :   // ((Triforce) what the last Delete came to
                            here ? "The file the game is playing now. Its saves and autosaves are its own." :
                            saved ? "Another file, with its own saves and autosaves. The game starts again to play it: what is not saved in the "
                                    "file you are playing now is lost." :
                                    "An empty file: a new game of its own. The game starts again to play it.";
-        const ImU32 col = waiting || files_failed ? ui::kGoldHi : ui::kSoft;
+        const ImU32 col = waiting || files_failed || files_del_note ? ui::kGoldHi : ui::kSoft;
         const float px = ui::lu(c, 48), wrap = kFileCardW * tx, mid = ui::at(c, 0, 0).x;
         float y = bottom + ui::lu(c, 110);
         for (const char *t = line, *end = line + strlen(line); t < end;) {   // (each line in the middle, as the game sets a caption's)
@@ -9042,6 +9081,7 @@ void draw_files(ui::Ctx& c) {
         }
     }
     ui::prompt_bar(c, prompts, (int)(sizeof prompts / sizeof prompts[0]));
+    if (files_del_ask) draw_files_delete(c, now, settle);   // ((Triforce) Delete's question, over the page
 }
 
 /// ((Triforce) the Randomizer page's settings as OOTRR's settings file, {"<id>": value, ...} (rando_rows.h kSettings: true or false,
@@ -12642,6 +12682,7 @@ int menu_take_amiibo_ask() {
 }
 int menu_take_mod_cheat() { return mod_cheats.take(); }   // (Triforce: a mod's cheat the player switched, for the host)
 int menu_take_file_ask() { return save_files.take_ask(); }
+int menu_take_file_delete() { return files_delete.exchange(0); }
 int menu_take_rando_ask() { return rando_ask.exchange(0); }   // ((Triforce) Game Mode's Generate, for host/rando_seed.c   // (Triforce: the save file chosen that is not this run's, for the host)
 
 // ---- (Triforce) the options' own sounds: the game's interface sounds, after NX2navi's menu sounds. menu_tick says which
@@ -13746,6 +13787,12 @@ void menu_option_set(int id, int value) {
     }
     if (id == HOS_OPT_FILES_SAID) {
         save_files.said(value);
+        menu_refresh = true;
+        return;
+    }
+    if (id == HOS_OPT_FILES_DELETED) {   // ((Triforce) Save Select's Delete: done, the list emptied for the host's naming again
+        if (value == HOS_FILES_DELETED_DONE) save_files.reset();
+        files_deleted.store(value, std::memory_order_release);
         menu_refresh = true;
         return;
     }
@@ -15418,6 +15465,33 @@ void menu_tick() {
             for (int i = 0; i < K_N; i++) press[i] = false;
             ptr.pressed = 0;
         }
+        // ((Triforce) Save Select's Delete: X (the options' Apply key and button), the host's word on the last one first
+        bool x_press = false;
+        {
+            static bool x_held = false;
+            const bool x_down = mine && apply_key && (GetAsyncKeyState(apply_key) & 0x8000) != 0;
+            const bool x_queued = apply_key && host && host->take_key_press && host->take_key_press(apply_key) && mine;
+            x_press = (!x_held && (x_down || x_queued)) || (pad_apply >= 0 && pad(pad_apply));
+            x_held = x_down;
+        }
+        static bool del_vanilla = false;
+        if (const int d = files_deleted.exchange(0)) {
+            files_del_note = d == HOS_FILES_DELETED_DONE ? (del_vanilla ? "The file was deleted: it is an empty file now." : "The file was deleted.")
+                           : d == HOS_FILES_DELETED_PLAYING ? "That is the file the game is playing now: switch to another file to delete it."
+                           : "The file could not be wholly deleted: see the game's log.";
+            logf("menu: Save Select: Delete answered %d", d);
+            changed = true;
+        }
+        if (x_press && files_choice >= 0 && files_wait < 0) {   // (X: the question, for the card chosen; the file in play: why not)
+            if (files_choice == save_files.current())
+                files_del_note = "That is the file the game is playing now: switch to another file to delete it.";
+            else {
+                files_del_ask = true, files_del_sel = 1, files_del_file = files_choice;
+                files_del_name = save_files.names[files_choice];
+                mods_sound(HOS_MENU_SOUND_SYS_DECIDE);
+            }
+            changed = true;
+        }
         if (mouse) {   // (the card under the mouse chosen, a click on it plays it; a right click goes back)
             // ((Triforce, 11-25) the page's own Play button is gone (the owner's "fix the out-of-place buttons"): the chosen
             // card is the button, as the game's Load list takes a click. ((11-26) The owner: "add hovering effects, so when you
@@ -15438,15 +15512,37 @@ void menu_tick() {
             else page = 0;
             changed = true;
         };
+        if (files_del_ask) {   // ((Triforce) Delete's question: Up and Down its buttons, A chooses, B is No; the mouse as on the Game Mode page
+            if (mouse) {
+                const menu_hit::Hit hit = hits.at((float)mx, (float)my);
+                if (hit.part == menu_hit::kButton && hit.index >= 20 && hit.index < 22 && hit.index - 20 != files_del_sel && (moved || ptr.pressed))
+                    files_del_sel = hit.index - 20, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+                else if (hit.part == menu_hit::kButton && hit.index >= 20 && (ptr.pressed & HOS_MOUSE_LEFT)) press[7] = true;
+                if (ptr.pressed & HOS_MOUSE_RIGHT) press[5] = true;
+            }
+            if (press[1] && files_del_sel > 0) files_del_sel--, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+            else if (press[2] && files_del_sel < 1) files_del_sel++, mods_sound(HOS_MENU_SOUND_SYS_CURSOR), changed = true;
+            else if (press[5] || (press[7] && files_del_sel == 1)) files_del_ask = false, mods_sound(HOS_MENU_SOUND_PAUSE_BACK), changed = true;
+            else if (press[7]) {   // (Yes: the host deletes it, host/save_files.c, and names the files again)
+                files_del_ask = false, changed = true;
+                mods_sound(HOS_MENU_SOUND_SYS_DECIDE);
+                del_vanilla = save_files.mode_of(files_del_file) == 0;
+                files_delete.store(files_del_file + 1);
+                files_del_note = "Deleting the file...";
+                logf("menu: Save Select: file %d (%s) to be deleted", files_del_file + 1, files_del_name.c_str());
+            }
+            for (int i = 0; i < K_N; i++) press[i] = false;
+            ptr.pressed = 0, x_press = false, tab_left = tab_right = false;
+        }
         if (files_wait >= 0) {}   // (asked of the host: its word comes at the next tick or two, menu_tick's top)
         else if (press[5] || !n) leave(false);
         else if (tab_left || tab_right) {   // ((Triforce) the game modes: L and R, round; the file this run plays where it is one of them
             files_tab = (files_tab + (tab_right ? 1 : save_file_rows::kModes - 1)) % save_file_rows::kModes;
             files_choice = save_files.mode_of(save_files.current()) == files_tab ? save_files.current() : save_files.nth(files_tab, 0);
-            files_top = 0, files_failed = false, changed = true;
+            files_top = 0, files_failed = false, files_del_note = nullptr, changed = true;
             mods_sound(tab_left ? HOS_MENU_SOUND_TAB_LEFT : HOS_MENU_SOUND_TAB_RIGHT);
         } else if (press[7] && files_choice >= 0) {
-            files_failed = false;
+            files_failed = false, files_del_note = nullptr;
             if (save_files.choose(files_choice)) leave(true);   // (the file this run plays: on with it)
             else files_wait = files_choice, changed = true;
         } else if (files_choice >= 0) {   // ((Triforce) Up and Down among the shown mode's files
