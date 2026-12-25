@@ -109,10 +109,3 @@ static inline size_t nr_part_get(uint32_t size, const uint8_t hash[32], uint32_t
     memcpy(out, &h, sizeof h);
     return sizeof h;
 }
-
-/* whether a folder name in the mods folder is a seed the launcher made, on: "~Randomizer <seed>" or "Randomizer <seed>" (a
-   leading "-" or "_" is off: host/mods.c) */
-static inline int nr_seed_folder(const char *name) {
-    if (*name == '~') name++;
-    return !strncmp(name, "Randomizer ", 11) && name[11];
-}

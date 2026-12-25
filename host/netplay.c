@@ -54,7 +54,8 @@ int rx_option(int id, int otherwise);            /* rx_backend.c */
 int hos_ini_option(const char *key, int otherwise);   /* host/nn_applet.c */
 /* (host/netplay_rando.c: a randomizer lobby's seed, NP_SEED) */
 void hos_np_rando_joined(void);
-void hos_np_rando_rules(int rando);
+int hos_np_rando_rules(int rando);
+int hos_np_rando_make(void);
 void hos_np_rando_frame(const uint8_t *p, size_t n);
 size_t hos_np_rando_next(uint8_t *out, size_t cap);
 int hos_np_rando_save_ok(int rules_heard);
@@ -478,6 +479,8 @@ static int play_have, play_making, play_maker, play_host;   /* (play_host: the p
 static int64_t play_heard_at, play_said_at;
 
 static void set_status(int st, const char *fmt, ...);
+static void auto_connect_set(int on);
+static char leave_why[160];   /* ((Triforce) why we left the lobby ourselves (host/netplay_rando.c): the status's line then; "" none) */
 /* ((Triforce) a lost connection: joined by a connect code, the host's game is the server, so it closed or crashed (its banner);
    else the server's as said */
 static void host_gone_or(const char *what) {
@@ -503,7 +506,8 @@ static void set_status(int st, const char *fmt, ...) {
             AcquireSRWLockShared(&lock), snprintf(lobby, sizeof lobby, "%s", fields[HOS_NETPLAY_LOBBY]), ReleaseSRWLockShared(&lock);
             say_notice("Connected to lobby %s.", lobby);
         } else if (st == HOS_NETPLAY_FAILED) say_notice("%s %s", was == HOS_NETPLAY_IN_LOBBY ? "Disconnected:" : "Connection failed:", line);
-        else if (st == HOS_NETPLAY_OFF && (was == HOS_NETPLAY_IN_LOBBY || was == HOS_NETPLAY_CONNECTING)) say_notice("You left the lobby.");
+        else if (st == HOS_NETPLAY_OFF && (was == HOS_NETPLAY_IN_LOBBY || was == HOS_NETPLAY_CONNECTING))
+            say_notice("%s", leave_why[0] ? leave_why : "You left the lobby.");   /* ((Triforce) left by ourselves: why) */
     }
     if (!same) {   /* (the log's line: a player each, apart) */
         for (char *q = line; *q; q++) if (*q == '\n') *q = '|';
@@ -641,6 +645,8 @@ static int key_exchange(NpSock fd, const char *where) {
 }
 
 int hos_np_rando_lobby_seed(char *out, size_t cap);   /* host/netplay_rando.c */
+int hos_np_rando_lobby_ids(char *out, size_t cap);    /* host/netplay_rando.c */
+int hos_np_rando_lobby_had(void);                     /* host/netplay_rando.c */
 static const char *where_of(const char *map, int known, char *out, size_t cap) {   /* (a player's place, in English) */
     if (!known) snprintf(out, cap, "?");
     else if (!map[0]) snprintf(out, cap, "Loading");
@@ -890,6 +896,12 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
         AcquireSRWLockShared(&lock);
         NpRules r = make_rules;
         ReleaseSRWLockShared(&lock);
+        {   /* ((Triforce) the lobby's kind is the file's we play: a Randomizer file's a randomizer lobby, on our seed; a Vanilla
+               file's the plain game. host/netplay_rando.c) */
+            const uint8_t was = r.type;
+            r.type = hos_np_rando_make() ? NP_LOBBY_RANDOMIZER : NP_LOBBY_VANILLA;
+            if (r.type != was) hos_log("netplay: the lobby made a %s, as the file played is", r.type == NP_LOBBY_RANDOMIZER ? "randomizer's" : "plain game's");
+        }
         r.sync = (uint16_t)(r.sync & ~(NP_RULE_FRIENDLY_FIRE | NP_RULE_SCALING));   /* (the Settings rows: gpu/vk/vk_menu.cpp) */
         if (rx_option(HOS_OPT_NP_FRIENDLY_FIRE, hos_ini_option("np_friendly_fire", 0)) == 1) r.sync |= NP_RULE_FRIENDLY_FIRE;
         {   /* (the old 2-bit rule: Enemy HP's setting rounded, at most 3) */
@@ -913,7 +925,13 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
                     rules_now.sync & NP_SYNC_RUPEES ? "yes" : "no");
             hos_log("netplay: the lobby's play: friendly fire %s, enemy scaling %s", rules_now.sync & NP_RULE_FRIENDLY_FIRE ? "on" : "off",
                     (const char *[]){"the game's own", "1x a player", "2x a player", "3x a player"}[(rules_now.sync & NP_RULE_SCALING) >> NP_RULE_SCALING_SHIFT]);
-            hos_np_rando_rules(rules_now.type == NP_LOBBY_RANDOMIZER);   /* (ours read: the lobby says its seed next) */
+            /* (ours read: the lobby says its seed next. A Randomizer file in a lobby of the plain game: we leave it, and do not join
+               it again by ourselves: one of the Vanilla files is chosen at the title to play there) */
+            if (hos_np_rando_rules(rules_now.type == NP_LOBBY_RANDOMIZER)) {
+                snprintf(leave_why, sizeof leave_why, "This lobby requires the Vanilla game mode. Select file 1, 2, or 3 to join.");
+                auto_connect_set(0);
+                InterlockedExchange(&want, 0);
+            }
             lobby_line();
         }
         return 1;
@@ -1738,7 +1756,8 @@ static DWORD WINAPI net_main(void *arg) {
     hos_oot_netplay_watch(0);
     if (!InterlockedCompareExchange(&want, 1, 1)) {
         send_frame(conn.fd, NP_LEAVE, NULL, 0);
-        set_status(HOS_NETPLAY_OFF, "Not connected.");
+        if (leave_why[0]) set_status(HOS_NETPLAY_OFF, "%s", leave_why), leave_why[0] = 0;
+        else set_status(HOS_NETPLAY_OFF, "Not connected.");
     } else if (InterlockedCompareExchange(&state, 0, 0) != HOS_NETPLAY_FAILED) host_gone_or("The connection was lost.");
     np_close(conn.fd);
     crypto_wipe(&conn, sizeof conn);
@@ -2529,7 +2548,11 @@ int hos_netplay(int op, int field, char *text, int capacity) {
             ReleaseSRWLockShared(&lock);
         }
         break;
-    case HOS_NETPLAY_SEED:   /* ((Triforce) the Lobby's seed row: host/netplay_rando.c; its own state answered) */
+    case HOS_NETPLAY_SEED:   /* ((Triforce) the Lobby's seed row: host/netplay_rando.c; its own state answered. field 1: the lobby's
+                                seed's name into text instead, 1 when there is one; 2: its five icons) */
+        if (field == 1) return hos_np_rando_lobby_seed(text, (size_t)(capacity > 0 ? capacity : 0));
+        if (field == 2) return hos_np_rando_lobby_ids(text, (size_t)(capacity > 0 ? capacity : 0));   /* (its five icons: 1, 0 not yet, -1 never) */
+        if (field == 3) return hos_np_rando_lobby_had();   /* (a Randomizer file of it made before: 1) */
         return hos_np_rando_status(InterlockedCompareExchange(&state, 0, 0) == HOS_NETPLAY_IN_LOBBY, text, capacity);
     case HOS_NETPLAY_SEED_GET: return hos_np_rando_restart(text, capacity);
     case HOS_NETPLAY_TP_PICK:   /* (field: the player now, and the way, (dir + 1) << 8) */

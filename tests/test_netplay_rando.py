@@ -3,8 +3,9 @@ host/netplay.c the network, host/netplay_proto.h NP_SEED; no game, no server).
 
 Every game in a randomizer lobby plays the lobby's seed, its first player's: only OOTRR's seed.ootrr travels (14 KB, where
 the seed's built files are 88 MB). A game whose seed is another, or that has none, fetches the lobby's, and its player is
-offered to restart with it: the launcher that made the folder builds it (--rando-apply <file> --play <folder>) and starts
-the game again. Until its seed is the lobby's, a game sits out the lobby's save.
+offered to restart with it: the game plays its Randomizer file (randomizer/user-<id>, named by the seed file's bytes), made
+first by the game's own OOTRR when it is new (host/rando_seed.c hos_rando_seed_take), and starts again on it. Ours is the
+seed of the file being played, when it is a Randomizer file. Until its seed is the lobby's, a game sits out the lobby's save.
 
 - The rules, compiled with Monocypher's BLAKE2b (the hash that names a seed):
   - what a game does: nothing outside a randomizer lobby or when neither has a seed, send ours when the lobby has none,
@@ -12,15 +13,14 @@ the game again. Until its seed is the lobby's, a game sits out the lobby's save.
   - the save: asked for in any lobby once its rules are heard; in a randomizer lobby once its seed is heard and is ours (or
     neither has one), not while ours is on its way;
   - a seed's name read from its file ("seed": "..."), printable, cut to its room; a file that is not OOTRR's seed told apart;
-    a seed's folder in the mods folder ("~Randomizer <seed>", "Randomizer <seed>") told from others and from one switched off;
   - a seed sent in parts (each NP_SEED_PART_MOST at most, in order, its size, hash and name in every head) and put together
     again from the server's parts byte for byte; a part out of order, of another seed, too large or past the end passed over;
     the ask for the next part.
 - The sources: the protocol (version 9, NP_SEED, a 76-byte head, the part's size under the server's rate); the network
   keeps a join's seed from JOINED, reads ours at a randomizer lobby's rules, takes NP_SEED, sends one seed frame a network
-  tick and asks for the save only when hos_np_rando_save_ok; the launcher is found in triforce_version.txt (builder=, not the
-  Python builder) and run in the game's place at the restart (ShellExecuteW, execv), the game starting again as it is when
-  it cannot be; the NetPlay tab's Status row restarts as Restart Game does on a second press.
+  tick and asks for the save only when hos_np_rando_save_ok; ours is the Randomizer file's seed.ootrr; Get it hands the
+  lobby's to host/rando_seed.c, which plays the file of that world made before or makes it first (no generate: the file's own
+  bytes); the NetPlay tab's Status row restarts as Restart Game does on a second press (now, or once the file is made).
 
 python -I -B tests/test_netplay_rando.py [--cc gcc]
 """
@@ -84,10 +84,6 @@ int main(void) {
     CHECK(strlen(name) == NP_NAME && !strncmp(name, "0123456789", 10));
     nr_seed_name("{\"x\": 1}", 8, name, sizeof name);
     CHECK(name[0] == 0);
-    /* a seed's folder */
-    CHECK(nr_seed_folder("~Randomizer Hyrule42") && nr_seed_folder("Randomizer 7"));
-    CHECK(!nr_seed_folder("-~Randomizer Hyrule42") && !nr_seed_folder("_Randomizer 7") && !nr_seed_folder("Randomizer ") &&
-          !nr_seed_folder("~Link colors") && !nr_seed_folder("RandomizerX"));
     /* a seed in parts, to the server and back */
     enum { SIZE = 5000 };
     static uint8_t file[SIZE], back[SIZE], frame[sizeof(NpSeedHead) + NP_SEED_PART_MOST];
@@ -155,7 +151,21 @@ def source_checks():
     joined = net[net.index("case NP_JOINED:"):net.index("case NP_PEER_IN:")]
     check("hos_np_rando_joined();" in joined, "netplay.c: a join's seed not reset at JOINED")
     rules = net[net.index("case NP_RULES:"):net.index("case NP_SAVE_STATE:")]
-    check("hos_np_rando_rules(rules_now.type == NP_LOBBY_RANDOMIZER);" in rules, "netplay.c: ours not read at a randomizer lobby's rules")
+    check("if (hos_np_rando_rules(rules_now.type == NP_LOBBY_RANDOMIZER)) {" in rules, "netplay.c: ours not read at a randomizer lobby's rules")
+    leave = rules[rules.index("if (hos_np_rando_rules("):]
+    check("auto_connect_set(0);" in leave[:600] and "InterlockedExchange(&want, 0);" in leave[:600] and "requires the Vanilla game mode" in leave[:600],
+          "netplay.c: a Randomizer file does not leave a lobby of the plain game (nor stays out of it)")
+    check('if (leave_why[0]) set_status(HOS_NETPLAY_OFF, "%s", leave_why)' in net, "netplay.c: the status does not say why we left")
+    mk = net[net.index("case NP_CREATE_ASK:"):net.index("case NP_RULES:")]
+    check("r.type = hos_np_rando_make() ? NP_LOBBY_RANDOMIZER : NP_LOBBY_VANILLA;" in mk, "netplay.c: a lobby made not of the file played's kind")
+    check("int hos_np_rando_make(void) { return hos_save_files_mode() == SAVE_MODE_RANDO; }" in rando, "netplay_rando.c: the kind to make not the file's")
+    check('say_notice("%s", leave_why[0] ? leave_why : "You left the lobby.");' in net, "netplay.c: the banner does not say why we left")
+    check("if (field == 3) return hos_np_rando_lobby_had();" in net and "nr.had = hos_rando_seed_had(path)" in rando,
+          "netplay: a Randomizer file of the lobby's seed made before not told to the menu")
+    check("int hos_rando_seed_had(const char *path)" in (HOST / "rando_seed.c").read_text(encoding="utf-8"), "rando_seed.c: no check for a Randomizer file made before")
+    check("which is already generated. Would you like to restart with this file now?" in menu and '"Change Now"' in menu and "seed_ask_had = host->netplay(HOS_NETPLAY_SEED, 3" in menu,
+          "vk_menu.cpp: the question does not offer to change to a file of the lobby's seed made before")
+    check("if (field == 1) return hos_np_rando_lobby_seed(text" in net, "netplay.c: the lobby's seed's name not given to the menu")
     check("case NP_SEED:" in rules and "hos_np_rando_frame(p, n);" in rules, "netplay.c: NP_SEED not taken")
     check("const int ask = save_ask && hos_np_rando_save_ok(rules_have)" in net and "if (ask) save_ask = 0;" in net,
           "netplay.c: the save asked for before the lobby's seed is ours")
@@ -164,9 +174,22 @@ def source_checks():
     check("case HOS_NETPLAY_SEED:" in net and "case HOS_NETPLAY_SEED_GET: return hos_np_rando_restart(text, capacity);" in net,
           "netplay.c: the menu's seed ops")
     check("HOS_NETPLAY_SEED_GET" in api and "HOS_NETPLAY_SEED_OFFER" in api, "vk_api.h: the seed ops and states")
-    for part in ('"--rando-apply", seed, "--play", dir', "hos_relaunch_handoff(builder, args, 4);", "netplay_seed.ootrr",
-                 "netplay_seed_result.txt", "crypto_blake2b(", "nr_looks_like_seed(", "NP_SEED_MOST", "remove(p);"):
+    rr = rando[rando.index("int hos_np_rando_rules(int rando) {"):]
+    rr = rr[:rr.index("\n}\n")]
+    check("if (rando || hos_save_files_mode() != SAVE_MODE_RANDO) return 0;" in rr and "return 1;" in rr,
+          "netplay_rando.c: a Randomizer file in a lobby of the plain game not told to leave")
+    for part in ("hos_save_files_mode() == SAVE_MODE_RANDO", "seed.ootrr", "hos_rando_seed_take(seed, said", "netplay_seed.ootrr",
+                 "crypto_blake2b(", "nr_looks_like_seed(", "NP_SEED_MOST"):
         check(part in rando, "netplay_rando.c lacks " + part)
+    seedc = (HOST / "rando_seed.c").read_text(encoding="utf-8")
+    take = seedc[seedc.index("int hos_rando_seed_take("):]
+    check("seed_id(path, id, sizeof id)" in take and "hos_save_files_pick(SAVE_MODE_RANDO, seed_folder)" in take and "return 1;" in take
+          and "snprintf(seed_given, sizeof seed_given" in take and "return 2;" in take,
+          "rando_seed.c: a given seed not played from its file made before, or made first")
+    made = seedc[seedc.index("static DWORD WINAPI make_seed("):seedc.index("void hos_rando_frame(")]
+    check("if (given) {" in made and "CopyFileA(seed_given, seed_file, FALSE)" in made and "if (given && !hash_keep(log, hash))" in made,
+          "rando_seed.c: a given seed made with generate, or without its icons")
+    check("seed_given[0] = 0;" in seedc[seedc.index("void hos_rando_frame("):], "rando_seed.c: Generate makes a seed given before")
     check(rando.count("AcquireSRWLock") == rando.count("ReleaseSRWLock"), "netplay_rando.c: a lock taken and not let go")
     win = relaunch[relaunch.index("#ifdef _WIN32\n#include <shellapi.h>"):relaunch.index("#else")]
     check("ShellExecuteW(NULL, L\"open\", exe, args" in win and "if (handoff()) return;" in win,
@@ -179,8 +202,25 @@ def source_checks():
     check('constexpr char kNetStatus[] = "Status";' in menu and "{TAB_NETPLAY, kNetStatus," in menu, "vk_menu.cpp: no Status row (the lobby's seed's Get it)")
     press = menu[menu.index("else if (press[7] && r.name == kNetStatus)"):]
     press = press[:press.index("press[7] = false, changed = true;")]
-    check("else if (!net_seed_armed) net_seed_armed = true;" in press and "end_game(true);" in press and "HOS_NETPLAY_SEED_GET" in press,
-          "vk_menu.cpp: Get it does not restart as Restart Game, on a second press")
+    check("else if (!net_seed_armed) net_seed_armed = true;" in press and "end_game(true);" in press and "HOS_NETPLAY_SEED_GET" in press
+          and "if (got == 2) modes_making = true, modes_from_net = true" in press,
+          "vk_menu.cpp: Get it does not restart as Restart Game, on a second press (or once the seed is made)")
+    check("kQuestionSeed = 2" in menu and "This lobby is running a randomizer on seed " in menu and "Would you like to continue?" in menu,
+          "vk_menu.cpp: no question for a randomizer lobby's seed")
+    q = menu[menu.index("if (ask_kind == kQuestionSeed && (press[5] || press[7]))"):]
+    q = q[:q.index("} else if (press[5] || (press[7] && ask_sel == 0))")]
+    check("host->netplay(HOS_NETPLAY_DISCONNECT" in q and "HOS_NETPLAY_SEED_GET" in q and "end_game(true);" in q,
+          "vk_menu.cpp: the seed's question does not leave the lobby on No, or play the seed on Continue")
+    auto = menu[menu.index("seed_ask_name != name"):][:2000]
+    check("page = 5, ask_kind = kQuestionSeed" in auto and "open_now = true" in auto, "vk_menu.cpp: the seed's question not asked by itself")
+    check("host->netplay(HOS_NETPLAY_SEED, 2, ids" in menu and 'UI/Tex/Icon/%s.bntx.zs", seed_ask_ids[k]' in menu,
+          "vk_menu.cpp: the seed's question does not show its five icons")
+    check("if (field == 2) return hos_np_rando_lobby_ids(text" in net, "netplay.c: the lobby's seed's icons not given to the menu")
+    check("hos_rando_seed_hash(path, ids, sizeof ids)" in rando and "CreateThread(NULL, 0, ids_thread" in rando,
+          "netplay_rando.c: the lobby's seed's icons not asked of OOTRR off the network's thread")
+    check('const char *argv[] = {tool, "seed-hash", path, NULL};' in seedc, "rando_seed.c: OOTRR's seed-hash not run")
+    patch = (ROOT / "scripts" / "rando" / "ootrr_patches" / "01-seed-hash-always.patch").read_text(encoding="utf-8")
+    check('Some("seed-hash") => slice_cmd::seed_hash' in patch and "pub fn seed_hash(" in patch, "ootrr patch: no seed-hash command")
 
 
 def find_monocypher():

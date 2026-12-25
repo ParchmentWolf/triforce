@@ -2578,6 +2578,7 @@ bool modes_ask = false;                     // (Randomizer's question: make a se
 int modes_ask_sel = 0;                      // (its choice: 0 Generate, 1 Cancel)
 const char* modes_note = nullptr;           // (a word under the cards: what became of the last choice)
 bool modes_making = false;                  // (a seed asked of the host, until it answers: host/rando_seed.c)
+bool modes_from_net = false;                // ((Triforce) that seed the NetPlay lobby's (the Status row's Get it): its answer said there too
 std::atomic<int> rando_ask{0}, rando_said{0};   // (HOS_OPT_RANDO_ASK for the host; HOS_OPT_RANDO_SAID, its word)
 bool files_at_title = false;                // (the page was opened by the title, not by its row: Back and Play give the game its list)
 int files_wait = -1;                        // (the file asked of the host, until it answers)
@@ -4470,8 +4471,11 @@ int apply_slot[kRows];               // (a row's slot in apply_state, -1 none)
 const char* apply_names[mr::kMax];
 /// A row taken at Apply
 bool applies(const Row& r) { return r.value == &opts.dlss || r.value == &opts.resolution || r.value == &opts.upscale_pre; }
-enum { kQuestionRestart = 0, kQuestionApply = 1 };
-int ask_kind = kQuestionRestart;     // (page 5's question: the restart question, or Apply's)
+enum { kQuestionRestart = 0, kQuestionApply = 1, kQuestionSeed = 2 };
+int ask_kind = kQuestionRestart;     // (page 5's question: the restart question, or Apply's; (Triforce) or a randomizer lobby's seed's)
+std::string seed_ask_name;           // ((Triforce) the lobby's seed the question names, and the last one asked (asked once a seed)
+char seed_ask_ids[5][48] = {};
+bool seed_ask_had = false;           // ((Triforce) a Randomizer file of it made before: the question offers to change to it, nothing made       // ((Triforce) its five icons (OOTRR's seed hash, the game's icon ids), drawn under the question; "" none
 constexpr int kApplyGuide = 40;      // (the options' Apply guide, a kButton of the mouse's: none of page 0's other parts is one)
 void apply_values(int* now) {
     for (int i = 0; i < kRows; i++)
@@ -9967,13 +9971,20 @@ void draw_ask(ui::Ctx& c) {
     const float s = c.s;
     // ((Triforce, 11-26) Apply's question (ask_kind) is this one's, as the owner asked ("Same prompt as the Restart pop up"):
     // its title, what it would take, the same two buttons with Apply Now in Restart Now's place, the same guides)
-    const bool apply = ask_kind == kQuestionApply;
+    const bool apply = ask_kind == kQuestionApply, seed = ask_kind == kQuestionSeed;
     // (the dialog over the page: darker still; the whole window, the Full panel with it. ((Triforce, 11-26) Inside the game's own
     // Options screen (over_game) nothing of ours dims it first, and the game's list showed through under the question's text (the
     // lab's first run of Apply's question): as dark as the game's own Quit dialog makes the pause menu behind it)
     dim_page(c, ui::rgba(8, 5, 2, c.over_game ? 215 : 110));
-    ui::banner(c, 0, apply ? "Apply Settings" : "Restart Needed");
-    const std::string ask = apply ? i18n::tr("Apply ") + apply_list_shown(i18n::tr(" and ")) + "?"
+    ui::banner(c, 0, seed ? "Randomizer Lobby" : apply ? "Apply Settings" : "Restart Needed");
+    // ((Triforce) a randomizer lobby whose seed is not ours (host/netplay_rando.c): Continue plays it (its file, made first when
+    // new, then a restart), Leave Lobby disconnects)
+    const std::string ask = seed && seed_ask_had
+                                ? i18n::tr("This lobby is running a randomizer ") + seed_ask_name +
+                                      i18n::tr(" which is already generated. Would you like to restart with this file now?")
+                          : seed ? i18n::tr("This lobby is running a randomizer on seed ") + seed_ask_name +
+                                       i18n::tr(" and requires you to generate the seed and restart to play. Would you like to continue?")
+                          : apply ? i18n::tr("Apply ") + apply_list_shown(i18n::tr(" and ")) + "?"
                                   : i18n::tr("Restart to apply ") + restart_list_shown(i18n::tr(" and ")) + "?";   // ((Triforce) translated)
     const float wrap = ui::lu(c, 1440), px = ui::lu(c, 54 * ui::kType);
     const float th = ui::para(c, c.f.body, px, ImVec2(), 0, ask.c_str(), wrap, false);
@@ -9991,19 +10002,36 @@ void draw_ask(ui::Ctx& c) {
             while (t < end && (*t == ' ' || *t == '\n')) t++;
         }
     }
+    if (seed && seed_ask_ids[0][0]) {   // ((Triforce) the seed's hash: its five icons, as Save Select's card shows them
+        const float side = ui::lu(c, 96), gap = ui::lu(c, 14), x0 = c.w * 0.5f - (5 * side + 4 * gap) * 0.5f;
+        y += px * 0.4f;
+        for (int k = 0; k < 5 && seed_ask_ids[k][0]; k++) {
+            RadialMenuTex ic{};
+            snprintf(ic.file, sizeof ic.file, "UI/Tex/Icon/%s.bntx.zs", seed_ask_ids[k]);
+            snprintf(ic.tex, sizeof ic.tex, "%s", seed_ask_ids[k]);
+            const ImVec2 a0(x0 + k * (side + gap), y), b0(x0 + k * (side + gap) + side, y + side);
+            c.d->AddRectFilled(a0, b0, ui::rgba(10, 8, 6, 150), ui::lu(c, 10));
+            float box[4] = {0, 0, 1, 1};
+            if (ImTextureData* t = wheel_icon(ic); t && wheel_icon_state(ic, box) == 1)
+                c.d->AddImage(t->GetTexRef(), a0, b0, ImVec2(box[0], box[1]), ImVec2(box[2], box[3]));
+        }
+        y += side + px * 0.3f;
+    }
     ui::text_mid_centre(c, c.f.body, ui::lu(c, 52), c.w * 0.5f, y + 16 * s, ui::kSoft,
                         apply ? "The game goes on where it is. The picture may pause for a moment."
+                              : seed && seed_ask_had ? "Progress since your last save is lost. That file's saves are kept as they are."
+                              : seed ? "Progress since your last save is lost. A new seed takes a minute or two to make."
                               : "Progress since your last save is lost.");
     // (SystemWindow_00's buttons: PaCommonBtnThin's plate, 684 x 156 units, 188 apart; the upper one acts, the lower one backs out)
     const float bw = ui::lu(c, 336), bh = ui::lu(c, 72);
-    const char* labels[2] = {"Later", apply ? "Apply Now" : "Restart Now"};
+    const char* labels[2] = {seed ? "Leave Lobby" : "Later", seed ? (seed_ask_had ? "Change Now" : "Continue") : apply ? "Apply Now" : "Restart Now"};
     for (int i = 0; i < 2; i++) {
         const float my = ui::at(c, 0, i ? -330.0f : -518.0f).y;
         const ImVec2 a(c.w * 0.5f - bw, my - bh), b(c.w * 0.5f + bw, my + bh);
         ui::button(c, a, b, labels[i], i == ask_sel);
         hits.add(a.x, a.y, b.x, b.y, menu_hit::kButton, i);
     }
-    const ui::Prompt prompt_list[] = {{ui::kConfirm, "Confirm"}, {ui::kBack, "Later"}};
+    const ui::Prompt prompt_list[] = {{ui::kConfirm, "Confirm"}, {ui::kBack, seed ? "Leave Lobby" : "Later"}};
     ui::prompt_bar(c, prompt_list, 2);
 }
 
@@ -15471,7 +15499,7 @@ void menu_tick() {
     if (modes_making) {
         const int said = rando_said.load(std::memory_order_acquire);
         if (said == HOS_RANDO_DONE) {
-            modes_making = false, rando_said.store(0), menu_refresh = true;
+            modes_making = false, modes_from_net = false, rando_said.store(0), menu_refresh = true;
             save();
             pipeline_cache_save(true);
             memory_trial_orderly_end();
@@ -15487,7 +15515,39 @@ void menu_tick() {
                 "The seed's save file could not be made."};
             modes_making = false, rando_said.store(0), menu_refresh = true;
             modes_note = why[std::clamp(said - HOS_RANDO_NO_TOOL, 0, 4)];
+            if (modes_from_net) net_seed_why = modes_note, modes_from_net = false;
             logf("menu: Game Mode: the Randomizer seed was not made (%d)", said);
+        }
+    }
+    // ((Triforce) a randomizer lobby's seed that is not ours, fetched (host/netplay_rando.c): asked at once, over whatever is open, a
+    // seed once; not while a seed is being made or another question is up. Checked twice a second)
+    {
+        static int64_t seed_check;
+        const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now_ns >= seed_check && net_usable() && !modes_making && page != 5) {
+            seed_check = now_ns + 500000000LL;
+            char name[64] = "";
+            static int64_t seen_at;   // (when this seed was first seen offered: its icons waited for 4 s at most)
+            static std::string seen;
+            char ids[200] = "";
+            int named = 0;
+            if (net_seed(nullptr) == HOS_NETPLAY_SEED_OFFER && host->netplay(HOS_NETPLAY_SEED, 1, name, (int)sizeof name) == 1 &&
+                seed_ask_name != name && (seen != name ? (seen = name, seen_at = now_ns, false) : true) &&
+                ((named = host->netplay(HOS_NETPLAY_SEED, 2, ids, (int)sizeof ids)) != 0 || now_ns - seen_at > 4000000000LL)) {
+                seed_ask_name = name;
+                seed_ask_had = host->netplay(HOS_NETPLAY_SEED, 3, nullptr, 0) == 1;
+                memset(seed_ask_ids, 0, sizeof seed_ask_ids);
+                int k = 0;
+                for (const char* t = named == 1 ? ids : ""; *t && k < 5; k++) {
+                    const char* e = strchr(t, ',');
+                    const size_t n = e ? (size_t)(e - t) : strlen(t);
+                    snprintf(seed_ask_ids[k], sizeof seed_ask_ids[k], "%.*s", (int)std::min(n, sizeof seed_ask_ids[k] - 1), t);
+                    t += n + (e ? 1 : 0);
+                }
+                logf("menu: the lobby's seed %s is not ours: asked", name);
+                open_now = true, embed_open = false, listening = 0;
+                page = 5, ask_kind = kQuestionSeed, ask_sel = 1, menu_refresh = true;
+            }
         }
     }
     // (Triforce) the host's word on a file chosen at the file select: kept as the next start's, the game restarts as Restart now does; or not kept)
@@ -16143,7 +16203,23 @@ void menu_tick() {
             if (ptr.pressed & HOS_MOUSE_RIGHT) press[5] = true;
         }
         if (press[1] || press[2] || press[3] || press[4] || tab_left || tab_right) ask_sel ^= 1, changed = true;
-        if (press[5] || (press[7] && ask_sel == 0)) {
+        if (ask_kind == kQuestionSeed && (press[5] || press[7])) {   // ((Triforce) the lobby's seed: Leave Lobby, or Continue
+            const bool go = press[7] && ask_sel == 1;
+            open_now = false, page = 0, ask_kind = kQuestionRestart, changed = true;
+            if (!go) {
+                logf("menu: the lobby's seed %s declined: the lobby is left", seed_ask_name.c_str());
+                host->netplay(HOS_NETPLAY_DISCONNECT, 0, nullptr, 0);
+            } else {
+                char why[192] = "";
+                const int got = host->netplay(HOS_NETPLAY_SEED_GET, 0, why, (int)sizeof why);
+                logf("menu: the lobby's seed %s taken: %s", seed_ask_name.c_str(), why);
+                if (got == 1) end_game(true);
+                else {
+                    net_seed_why = why;
+                    if (got == 2) modes_making = true, modes_from_net = true, rando_said.store(0);
+                }
+            }
+        } else if (press[5] || (press[7] && ask_sel == 0)) {
             later();
         } else if (press[7] && ask_kind == kQuestionApply) {   // ((Triforce, 11-26) Apply Now: then the restart question, if one waits)
             menu_apply("the question's Apply Now");
@@ -16789,8 +16865,14 @@ void menu_tick() {
             else {
                 char why[192] = "";
                 net_seed_armed = false;
-                if (host->netplay(HOS_NETPLAY_SEED_GET, 0, why, (int)sizeof why) == 1) end_game(true);
-                else net_seed_why = why;
+                // ((Triforce) 1: the lobby's seed's file made before, the game restarts on it now; 2: being made, the game
+                // restarts on it as on a Generated seed (modes_making); else why not)
+                const int got = host->netplay(HOS_NETPLAY_SEED_GET, 0, why, (int)sizeof why);
+                if (got == 1) end_game(true);
+                else {
+                    net_seed_why = why;
+                    if (got == 2) modes_making = true, modes_from_net = true, rando_said.store(0);
+                }
             }
             press[7] = false, changed = true;
         }

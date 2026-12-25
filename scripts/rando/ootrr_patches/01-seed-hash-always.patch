@@ -1,5 +1,17 @@
+diff --git a/randomizer/cli/src/main.rs b/randomizer/cli/src/main.rs
+index 1de581d..63c9599 100644
+--- a/randomizer/cli/src/main.rs
++++ b/randomizer/cli/src/main.rs
+@@ -411,6 +411,7 @@ fn main() -> ExitCode {
+         }
+         Some("generate") => slice_cmd::generate(&a[1..]),
+         Some("build") => slice_cmd::build(&a[1..]),
++        Some("seed-hash") => slice_cmd::seed_hash(&a[1..]),   // (Triforce) a seed file's five icons, the game's ids
+         Some("colors-preview") => slice_cmd::preview(&a[1..]),
+         Some("slice-scan") => slice_cmd::scan_cmd(&a[1..]),
+         Some("pot-scan") => pot_scan_cmd::run(&a[1..]),
 diff --git a/randomizer/cli/src/slice_cmd.rs b/randomizer/cli/src/slice_cmd.rs
-index 867731b..8ac644a 100644
+index 867731b..87fbbf7 100644
 --- a/randomizer/cli/src/slice_cmd.rs
 +++ b/randomizer/cli/src/slice_cmd.rs
 @@ -94,6 +94,7 @@ pub fn generate(a: &[String]) -> Res<()> {
@@ -20,7 +32,7 @@ index 867731b..8ac644a 100644
      Ok(())
  }
  
-@@ -172,7 +176,8 @@ pub fn build(a: &[String]) -> Res<()> {
+@@ -172,10 +176,17 @@ pub fn build(a: &[String]) -> Res<()> {
      }
      let (seed, race): (SeedFile, Option<ootrr_core::race::RaceFile>) = ootrr_core::race::open(&fs::read_to_string(arg(&rest, 0, "missing seed file")?)?)?;
      // A race seed always shows its hash, which is drawn with the Randomizer line.
@@ -30,3 +42,29 @@ index 867731b..8ac644a 100644
      if hash.is_some() {
          cos.title = true;
      }
++    // (Triforce) its five icons' game ids, as generate prints them: a seed built without generate (one fetched) has them too
++    let ids: Vec<String> = match &race {
++        Some(rf) => rf.icon_ids().into_iter().map(String::from).collect(),
++        None => ootrr_core::hash_art::ids(&seed.checksum()).into_iter().map(|i| i.to_string()).collect(),
++    };
++    println!("seed hash ids: {}", ids.join(", "));
+     let game: &str = arg(&rest, 1, "missing romfs_root")?;
+     let load: &str = arg(&rest, 2, "missing load_dir")?;
+     let name: String = ootrr_core::mod_out::fill_name(arg(&rest, 3, "missing mod_name")?, &seed.seed);
+@@ -261,3 +272,16 @@ pub fn scan_cmd(a: &[String]) -> Res<()> {
+     print!("{}", scan::summary(&s));
+     Ok(())
+ }
++
++/// (Triforce) `seed-hash <seed file>`: the seed's five icons (the game's icon ids) as `generate` and `build` print them,
++/// without building anything (a seed fetched from another player, named before it is built)
++pub fn seed_hash(a: &[String]) -> Res<()> {
++    let path: &str = a.first().map(|s| s.as_str()).ok_or(Error::Format("missing seed file"))?;
++    let (seed, race): (SeedFile, Option<ootrr_core::race::RaceFile>) = ootrr_core::race::open(&fs::read_to_string(path)?)?;
++    let ids: Vec<String> = match &race {
++        Some(rf) => rf.icon_ids().into_iter().map(String::from).collect(),
++        None => ootrr_core::hash_art::ids(&seed.checksum()).into_iter().map(|i| i.to_string()).collect(),
++    };
++    println!("seed hash ids: {}", ids.join(", "));
++    Ok(())
++}
