@@ -11850,6 +11850,7 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_AP_FILE_ASK) return menu_take_ap_file_ask();   // ((Triforce) the Archipelago player file: host/ap_files.c
         if (id == HOS_OPT_AP_CONNECT_ASK) return menu_take_ap_connect_ask();   // ((Triforce) the Archipelago connector: host/ap_client.c
         if (id == HOS_OPT_FILES_ASK) return menu_take_file_ask();   // (Triforce: the save file chosen at the title's file select, host/save_files.c)
+        if (id == HOS_OPT_FILES_DELETE) return menu_take_file_delete();   // ((Triforce) Save Select's Delete: host/save_files.c
         if (id == HOS_OPT_SHADOW_RES) return std::clamp(opts.shadow_res, 0, 2);   // ((Triforce) 11-24: host/oot_shadow.c)
         if (id == HOS_OPT_FULLSCREEN_SCREEN) return std::max(opts.fs_screen, 0);   // ((Triforce) 11-24: host/display.c)
         if (id == HOS_OPT_STARTUP_OVER) return startup_work_over.load() ? 1 : 0;   // ((Triforce, 12-08) host/startup_guard.c

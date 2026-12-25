@@ -483,6 +483,7 @@ int menu_take_mod_cheat();
 /// (Triforce) The save file the player chose to play that is not this run's, its number (1 the first), since the last call; 0
 /// none (vk_api.h HOS_OPT_FILES_ASK, save_file_rows.h)
 int menu_take_file_ask();
+int menu_take_file_delete();   // ((Triforce) Save Select's Delete: host/save_files.c
 int menu_take_rando_ask();   // ((Triforce) Game Mode's Generate: host/rando_seed.c
 int menu_take_ap_file_ask();   // ((Triforce) the Archipelago player file: host/ap_files.c
 int menu_take_ap_connect_ask();   // ((Triforce) the Archipelago connector: host/ap_client.c

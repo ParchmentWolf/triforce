@@ -240,3 +240,16 @@ int hos_ap_seed_play(char *text, int cap) {
     hos_log("archipelago: the room's file (%s) is the next start's", folder);
     return 1;
 }
+
+/* host/save_files.c, Save Select's Delete: an Archipelago file deleted. When it is the connected room's, its file is forgotten
+   (not offered to restart with: it is gone), and made again at that room's next connect */
+void hos_ap_seed_deleted(const char *folder) {
+    char want[AP_KEY + 8];
+    AcquireSRWLockShared(&key_lock);
+    snprintf(want, sizeof want, "user-%s", key_now);
+    ReleaseSRWLockShared(&key_lock);
+    if (!folder || strcmp(folder, want)) return;
+    const LONG st = InterlockedCompareExchange(&file_state, 0, 0);
+    if (st == HOS_AP_SLOT_READY) InterlockedExchange(&file_state, HOS_AP_SLOT_NONE);
+    hos_log("archipelago: the connected room's file (%s) was deleted: it is made again at its next connect", folder);
+}
