@@ -749,12 +749,12 @@ static void merge_size_tables(void) {
     }
 }
 
-/* ((Triforce) game modes) a randomizer seed's own files (its folder's seed\\romfs, OOTRR's: host/rando_seed.c), over every mod's:
-   the file this run plays is that seed's, and nothing of it is served to another file */
+/* ((Triforce) game modes) a randomizer seed's own files (its folder's seed\\romfs, OOTRR's: host/rando_seed.c; an Archipelago
+   slot's, host/ap_seed.c), over every mod's: the file this run plays is that seed's, and nothing of it is served to another file */
 static void rando_seed_scan(void) {
     int first = 0;
     const char *dir = hos_save_files_dir(&first);
-    if (!dir || hos_save_files_mode() != SAVE_MODE_RANDO) return;
+    if (!dir || (hos_save_files_mode() != SAVE_MODE_RANDO && hos_save_files_mode() != SAVE_MODE_AP)) return;
     char romfs[MAX_PATH];
     snprintf(romfs, sizeof romfs, "%s\\seed\\romfs", dir);
     if (GetFileAttributesA(romfs) == INVALID_FILE_ATTRIBUTES) {

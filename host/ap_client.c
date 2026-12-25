@@ -48,6 +48,7 @@ typedef int ApSock;
 #define ap_sock_close close
 #endif
 #include "../gpu/vk/vk_api.h"
+#include "save_files.h"   /* (this run's file: an Archipelago one connects again by itself) */
 #include "cJSON.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/ctr_drbg.h"
@@ -68,6 +69,8 @@ typedef int ApSock;
 #include "../third_party/stb_image/stb_image.h"
 
 void hos_log(const char *fmt, ...);
+void hos_ap_seed_offer(const char *key, const char *patch_json);   /* host/ap_seed.c: the room's slot's file */
+void hos_ap_seed_forget(void);
 int rx_option(int id, int otherwise);
 void rx_option_set(int id, int value);
 
@@ -447,6 +450,92 @@ static int ws_upgrade(Conn *c, mbedtls_ctr_drbg_context *rng, const char *host, 
     return !strncmp(acc, lower, wn);
 }
 
+/* ---- JSON written back as OOTRR reads it: cJSON prints a large whole number in exponent form (a location's id, 4407790333565980,
+   as 4.40779033356598e+15), which OOTRR's patch reader does not take as a number; here each whole number is its digits ---- */
+typedef struct {
+    char *p;
+    size_t n, cap;
+    int bad;
+} JBuf;
+static void jput(JBuf *b, const char *t, size_t n) {
+    if (b->bad) return;
+    if (b->n + n + 1 > b->cap) {
+        size_t c = b->cap ? b->cap : 4096;
+        while (b->n + n + 1 > c) c *= 2;
+        char *g = (char *)realloc(b->p, c);
+        if (!g) {
+            b->bad = 1;
+            return;
+        }
+        b->p = g, b->cap = c;
+    }
+    memcpy(b->p + b->n, t, n), b->n += n, b->p[b->n] = 0;
+}
+static void jstr(JBuf *b, const char *s) {
+    jput(b, "\"", 1);
+    for (const unsigned char *c = (const unsigned char *)s; *c; c++) {
+        char e[8];
+        if (*c == '"' || *c == '\\') e[0] = '\\', e[1] = (char)*c, jput(b, e, 2);
+        else if (*c < 0x20) snprintf(e, sizeof e, "\\u%04x", *c), jput(b, e, 6);
+        else jput(b, (const char *)c, 1);
+    }
+    jput(b, "\"", 1);
+}
+static void jval(JBuf *b, const cJSON *v) {
+    char t[40];
+    if (cJSON_IsObject(v) || cJSON_IsArray(v)) {
+        const int obj = cJSON_IsObject(v);
+        jput(b, obj ? "{" : "[", 1);
+        const cJSON *e;
+        int k = 0;
+        cJSON_ArrayForEach(e, v) {
+            if (k++) jput(b, ",", 1);
+            if (obj) jstr(b, e->string ? e->string : ""), jput(b, ":", 1);
+            jval(b, e);
+        }
+        jput(b, obj ? "}" : "]", 1);
+    } else if (cJSON_IsString(v)) jstr(b, v->valuestring);
+    else if (cJSON_IsNumber(v)) {
+        const double d = v->valuedouble;
+        if (d == (double)(long long)d && d > -9007199254740992.0 && d < 9007199254740992.0) snprintf(t, sizeof t, "%lld", (long long)d);
+        else snprintf(t, sizeof t, "%.17g", d);
+        jput(b, t, strlen(t));
+    } else if (cJSON_IsTrue(v)) jput(b, "true", 4);
+    else if (cJSON_IsFalse(v)) jput(b, "false", 5);
+    else jput(b, "null", 4);
+}
+/* v as JSON text (malloc'd; NULL when out of memory) */
+static char *json_exact(const cJSON *v) {
+    JBuf b = {NULL, 0, 0, 0};
+    jval(&b, v);
+    if (b.bad) free(b.p), b.p = NULL;
+    return b.p;
+}
+
+/* ---- connected again by itself: archipelago_connected.txt beside the game, 1 from a room's letting us in until Disconnect ---- */
+static int flag_path(char *out, size_t cap) {
+    char game[MAX_PATH];
+    if (!hos_game_path_a(game, MAX_PATH)) return 0;
+    char *s = strrchr(game, '\\') > strrchr(game, '/') ? strrchr(game, '\\') : strrchr(game, '/');
+    if (!s) return 0;
+    s[1] = 0;
+    return snprintf(out, cap, "%sarchipelago_connected.txt", game) < (int)cap;
+}
+static void flag_set(int on) {
+    char p[MAX_PATH + 32];
+    if (!flag_path(p, sizeof p)) return;
+    FILE *f = fopen(p, "wb");
+    if (f) fprintf(f, "%d\n", on), fclose(f);
+}
+static int flag_on(void) {
+    char p[MAX_PATH + 32], t[8] = "";
+    FILE *f = flag_path(p, sizeof p) ? fopen(p, "rb") : NULL;
+    if (!f) return 0;
+    if (!fgets(t, sizeof t, f)) t[0] = 0;
+    fclose(f);
+    return t[0] == '1';
+}
+
 /* ---- Archipelago ---- */
 static void say_state(int st) {
     InterlockedExchange(&ap_state, st);
@@ -691,6 +780,13 @@ static DWORD WINAPI ap_main(void *unused) {
                     players = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(cmd, "players"), 1);
                     slots = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(cmd, "slot_info"), 1);
                     ap_note(patch ? "Connected as %s." : "Connected as %s, but this slot is not a Triforce one: its game cannot be played here.", slot);
+                    if (patch) flag_set(1);   /* (a start on the room's file connects again by itself) */
+                    if (patch) {   /* (the slot's file: made from its patch when there is none, host/ap_seed.c) */
+                        const cJSON *key = cJSON_GetObjectItemCaseSensitive(sd, "seed_key");
+                        char *ptext = json_exact(patch);   /* (its ids as digits: OOTRR's reader) */
+                        hos_ap_seed_offer(cJSON_IsString(key) ? key->valuestring : NULL, ptext);
+                        free(ptext);
+                    }
                     {   /* (the games' names, for the log's lines) */
                         cJSON *ask = cJSON_CreateArray(), *gd = cJSON_CreateObject(), *games = cJSON_AddArrayToObject(gd, "games");
                         const cJSON *si;
@@ -737,6 +833,7 @@ static DWORD WINAPI ap_main(void *unused) {
     else if (ended == HOS_AP_LOST) ap_note("The connection was lost.");
     else if (ended == HOS_AP_OFF) ap_note("Disconnected.");
     ws_rng = NULL;
+    hos_ap_seed_forget();
     say_state(ended);
     InterlockedExchange(&ap_want, 0);
     InterlockedExchange(&ap_running, 0);
@@ -748,8 +845,17 @@ void hos_ap_client_frame(void) {
     static LONG told = -1;
     const LONG now = InterlockedCompareExchange(&ap_state, 0, 0);
     if (now != told) told = now, rx_option_set(HOS_OPT_AP_STATE, (int)now);
-    const int ask = rx_option(HOS_OPT_AP_CONNECT_ASK, 0);
-    if (ask == 2) InterlockedExchange(&ap_want, 0);
+    int ask = rx_option(HOS_OPT_AP_CONNECT_ASK, 0);
+    static int first = 1;
+    if (first && hos_save_files_on()) {   /* (once the save files are known: an Archipelago file left connected connects again) */
+        first = 0;
+        if (!ask && flag_on() && hos_save_files_mode() == SAVE_MODE_AP) {
+            hos_log("archipelago: connecting by itself (this Archipelago file was left connected; Disconnect stops that)");
+            ap_note("Connecting again by itself: this file was left connected.");
+            ask = 1;
+        }
+    }
+    if (ask == 2) InterlockedExchange(&ap_want, 0), flag_set(0);
     if (ask != 1 || InterlockedCompareExchange(&ap_running, 1, 1)) return;
 #ifdef _WIN32
     static int wsa;
@@ -772,3 +878,6 @@ char *hos_ap_client_slot_data(char *slot, size_t cap) {
     ReleaseSRWLockShared(&ap_lock);
     return copy;
 }
+
+/* host/ap_seed.c: a line for the Console's log (what became of the room's file) */
+void hos_ap_client_note(const char *text) { ap_note("%s", text); }

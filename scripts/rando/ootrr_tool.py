@@ -139,6 +139,20 @@ def place_apworld(src, tool, game, want, say):
     return True
 
 
+def place_ap_logo(game):
+    """(Triforce) Archipelago's logo (third_party/archipelago/icon.png, MIT, with its license) as <game>/multiworld/archipelago.png,
+    for the Game Mode screen's Archipelago card (gpu/vk/vk_menu.cpp ap_logo_load). True when it is there"""
+    src = Path(__file__).resolve().parent.parent.parent / "third_party" / "archipelago"
+    dest = Path(game) / MULTIWORLD_DIR
+    if not (src / "icon.png").is_file():
+        return False
+    dest.mkdir(parents=True, exist_ok=True)
+    for name, out in (("icon.png", "archipelago.png"), ("LICENSE", "archipelago-LICENSE.txt")):
+        if not (dest / out).is_file() or (dest / out).read_bytes() != (src / name).read_bytes():
+            shutil.copy2(src / name, dest / out)
+    return True
+
+
 def put_program(built, dest):
     """The program copied in beside it and renamed over the one there: a copy of it still running (Linux: "text file busy")
     keeps its own, the next start takes this one"""
@@ -150,6 +164,7 @@ def put_program(built, dest):
 def build(work, game, say=print):
     """The program into <game>/randomizer-tool: True when it is there for this release and these patches"""
     work, game = Path(work), Path(game)
+    place_ap_logo(game)   # (the Archipelago card's picture: no OOTRR needed for it)
     dest = game / TOOL_DIR
     mark = dest / "built_from.txt"
     want = stamp()

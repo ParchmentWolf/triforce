@@ -135,8 +135,8 @@ def check_sources():
     check(number(header, "SAVE_ENTRIES") == number(rows, "kSlots") and number(header, "SAVE_FILE_NAME") + 1 == number(rows, "kName"),
           "the host's files and the menu's have not the same room")
     # ((Triforce) game modes: as many on both sides, the mode's bits in the same place
-    check(re.search(r"SAVE_MODE_VANILLA, SAVE_MODE_RANDO, SAVE_MODES\b", header) and "constexpr int kModes = 2, kModeShift = 4;" in rows
-          and "enum { HOS_FILE_MODE_SHIFT = 4 };" in api and len(re.findall(r'"[^"]*"', block(header, "static const char *const save_mode_dirs"))) == 2,
+    check(re.search(r"SAVE_MODE_VANILLA, SAVE_MODE_RANDO, SAVE_MODE_AP, SAVE_MODES\b", header) and "constexpr int kModes = 3, kModeShift = 4;" in rows
+          and "enum { HOS_FILE_MODE_SHIFT = 4 };" in api and len(re.findall(r'"[^"]*"', block(header, "static const char *const save_mode_dirs"))) == 3,
           "the host's game modes and the menu's are not the same")
     # the menu: told by the host, asks at the title once, restarts on the host's word, the row and the page
     check("if (id == HOS_OPT_FILES_ASK) return menu_take_file_ask();" in replay and "int menu_take_file_ask() { return save_files.take_ask(); }" in menu,
@@ -152,8 +152,10 @@ def check_sources():
     go = block(menu, "bool title_tab_go(int tab) {")
     # ((Triforce) game modes: and Vanilla chosen on the Game Mode page (its tab's), nowhere else in the tick)
     modes = tick[tick.index("} else if (open_now.load() && page == kGameModePage) {"):tick.index("} else if (open_now.load() && page == kCosPage) {")]
-    check("files_offered" not in menu and tick.count("files_open(true)") == 1 and modes.count("files_open(true)") == 1 and go.count("files_open(true)") == 1
-          and "(tab >= 1 && !files_tab_shown())" in go, "the file select opens by itself, or not from Save Select's tab or Game Mode's Vanilla alone")
+    # ((Triforce) and Archipelago's card, on its own tab when it has files)
+    check("files_offered" not in menu and tick.count("files_open(true)") == 2 and modes.count("files_open(true)") == 2 and go.count("files_open(true)") == 1
+          and "(tab >= 1 && !files_tab_shown())" in go and "files_tab = 2;" in modes,
+          "the file select opens by itself, or not from Save Select's tab or Game Mode's Vanilla and Archipelago alone")
     shown = block(menu, "bool files_tab_shown(")
     check("save_files.shown() > 0" in shown and "HOS_MODS_LIST_TITLE" in shown, "Save Select shows off the title, or before the host named the files")
     tabs = block(menu, "void draw_title_tabs(ui::Ctx& c, bool decide) {")

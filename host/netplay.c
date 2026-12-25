@@ -2571,6 +2571,14 @@ int hos_netplay(int op, int field, char *text, int capacity) {
         int hos_ap_client_say(const char *text);
         return hos_ap_client_say(text);
     }
+    case HOS_NETPLAY_AP_FILE: {   /* ((Triforce) the room's slot's file: host/ap_seed.c */
+        int hos_ap_seed_state(void);
+        return hos_ap_seed_state();
+    }
+    case HOS_NETPLAY_AP_PLAY: {
+        int hos_ap_seed_play(char *text, int cap);
+        return hos_ap_seed_play(text, capacity);
+    }
     case HOS_NETPLAY_PLAY: {   /* (the lobby's settings for the NetPlay tab: ours as its host, or another's shown in our rows) */
         AcquireSRWLockShared(&save_lock);
         const int in = InterlockedCompareExchange(&state, 0, 0) == HOS_NETPLAY_IN_LOBBY;
