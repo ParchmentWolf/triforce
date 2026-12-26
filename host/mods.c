@@ -698,6 +698,15 @@ static void merge_size_tables(void) {
             if (GetFileAttributesA(paths[np]) != INVALID_FILE_ATTRIBUTES) np++, from_mods++;
         }
         if (!from_mods) return;
+        {   /* ((Triforce) the seed played's own table too (a randomizer's or an Archipelago slot's): the files it adds (its keys'
+               colours, say) have rows only there, and a load that finds no row for them never ends */
+            int first = 0;
+            const char *dir = hos_save_files_dir(&first);
+            if (dir && np < 40 && (hos_save_files_mode() == SAVE_MODE_RANDO || hos_save_files_mode() == SAVE_MODE_AP)) {
+                snprintf(paths[np], MAX_PATH, "%s\\seed\\romfs\\System\\Resource\\%s", dir, name);
+                if (GetFileAttributesA(paths[np]) != INVALID_FILE_ATTRIBUTES) np++;
+            }
+        }
         SizeRow *rows = NULL;
         size_t nrows = 0, cap_rows = 0, nnames = 0;
         uint8_t *names = NULL;
