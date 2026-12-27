@@ -28,7 +28,7 @@
 #include "../gpu/vk/vr_server.h"   /* ((Triforce VR) VR on by a VR server running at the start */
 #include "../gpu/vk/vk_api.h"     /* ((Triforce) HOS_OPT_TIMELESS */
 
-typedef struct { char *key; char *host; uint64_t size; int is_dir, logged; volatile uint64_t need; } Entry;   /* key: romfs path, lower case, '/'; need: hos_mods_table_size's */
+typedef struct { char *key; char *host; uint64_t size; int is_dir, logged, seed; volatile uint64_t need; } Entry;   /* key: romfs path, lower case, '/'; need: hos_mods_table_size's; seed: the randomizer seed's (rando_seed_scan) */
 static Entry *table;
 static size_t table_cap, table_n;
 static char mods_root[MAX_PATH];   /* ((Triforce) the mods folder, as mods_scan found it: hos_mods_from_mod) */
@@ -87,6 +87,7 @@ static int link_colors_path(const char *host) {
     return m && m > host && (m[-1] == 92 || m[-1] == '/') && (m[12] == 92 || m[12] == '/');   /* (92: a backslash) */
 }
 static int colors_gave_way;
+static int putting_seed;   /* (rando_seed_scan) */
 static char colors_first[160];
 static void put(const char *key, const char *host, uint64_t size, int is_dir) {
     if ((table_n + 1) * 2 > table_cap) {   /* (grow: rehash) */
@@ -115,6 +116,7 @@ static void put(const char *key, const char *host, uint64_t size, int is_dir) {
     table[i].host = _strdup(host);
     table[i].size = size;
     table[i].is_dir = is_dir;
+    table[i].seed = putting_seed;
 }
 
 /* a mod's romfs folder, recursively: rel is the path inside the RomFS so far ("" at its root) */
@@ -621,7 +623,7 @@ static void linkle_packs_make(void) {
                                                  "Component/ShooterParam/Player_Child.game__component__ShooterParam.bgyml"}};
         const char *const who = child ? "Child" : "Adult";
         const Entry *e = find(child ? "pack/actor/player_child.pack.zs" : "pack/actor/player_adult.pack.zs");
-        if (!e || strstr(e->host, "add_anims")) continue;
+        if (!e || e->seed || strstr(e->host, "add_anims")) continue;
         size_t hn = 0, tn = 0, pn = 0;
         uint8_t *hb = unzs_file(e->host, &hn), *tb, *pb = NULL;
         snprintf(path, sizeof path, "%s\\Pack\\Actor\\Player_%s.pack.zs", timeless_root, who);
@@ -759,7 +761,9 @@ static void merge_size_tables(void) {
 }
 
 /* ((Triforce) game modes) a randomizer seed's own files (its folder's seed\\romfs, OOTRR's: host/rando_seed.c; an Archipelago
-   slot's, host/ap_seed.c), over every mod's: the file this run plays is that seed's, and nothing of it is served to another file */
+   slot's, host/ap_seed.c), first, under everything else: the file this run plays is that seed's, and nothing of it is served to another file.
+   ((Triforce, 12-27) the seed sits on the game's files alone: our layers (animations, texts, FasterQuest, Timeless Equipment, the
+   big shields) and the mods go over it, and none of them gives way to a seed's file: a seed's own version of a file is no mod's) */
 static void rando_seed_scan(void) {
     int first = 0;
     const char *dir = hos_save_files_dir(&first);
@@ -770,8 +774,10 @@ static void rando_seed_scan(void) {
         hos_log("mods: this randomizer file has no seed in it (%s): the game's own files", romfs);
         return;
     }
+    putting_seed = 1;
     const int n = index_romfs(romfs, "", 0);
-    hos_log("mods: the randomizer seed's %d RomFS files, over the mods' (%s)", n, romfs);
+    putting_seed = 0;
+    hos_log("mods: the randomizer seed's %d RomFS files, under the mods' and ours (%s)", n, romfs);
 }
 
 /* hos_main.c, once the image is loaded (image_path: not used; exefs patches are applied when the game is built) */
@@ -779,6 +785,7 @@ void hos_mods_init(const char *image_path) {
     void hos_mod_cheats_ready(void);
     (void)image_path;
     code_record_load();
+    rando_seed_scan();   /* ((Triforce) game modes: a randomizer seed's files first, everything else over them */
     add_anims_scan();
     netplay_scan();
     timeless_scan();
@@ -786,7 +793,6 @@ void hos_mods_init(const char *image_path) {
     fasterquest_scan();
     all_text_scan();
     mods_scan();
-    rando_seed_scan();   /* ((Triforce) game modes: a randomizer seed's files over the mods' */
     vr_text_scan();   /* ((Triforce VR) after the mods: over theirs */
     merge_size_tables();
     linkle_packs_make();
@@ -815,9 +821,10 @@ int hos_mods_romfs(const char *rel, char *out, size_t cap) {
     if (hos_netplay_romfs(key, out, cap)) return 1;
     int hos_scenes_romfs(const char *key, char *out, size_t cap);    /* ((Triforce, 11-24) scenes.c: the Foliage and Rain rows' files */
     Entry *e = table_n ? find(key) : NULL;
-    if (timeless_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
-    if (big_shields_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Child holds big shields' */
-    if (fasterquest_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) FasterQuest's Skips' files */
+    const Entry *own = e && !e->seed ? e : NULL;   /* ((Triforce) a seed's file is no mod's: our layers go over it */
+    if (timeless_romfs(rel, key, own, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
+    if (big_shields_romfs(rel, key, own, out, cap)) return 1;   /* ((Triforce) Child holds big shields' */
+    if (fasterquest_romfs(rel, key, own, out, cap)) return 1;   /* ((Triforce) FasterQuest's Skips' files */
     int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char *out, size_t cap);   /* ((Triforce) Link's parts' textures, marked for his colours: oot_cosmetics.c */
     if (hos_cosmetics_romfs(rel, key, e && !e->is_dir ? e->host : NULL, out, cap)) return 1;
     if (!e || e->is_dir) return hos_prompts_romfs(key, out, cap) || hos_scenes_romfs(key, out, cap);
