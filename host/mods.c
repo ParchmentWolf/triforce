@@ -413,12 +413,15 @@ static void big_shields_scan(void) {
     snprintf(slash + 1, sizeof root - (size_t)(slash + 1 - root), "big_shields\\romfs");
     if (GetFileAttributesA(root) != INVALID_FILE_ATTRIBUTES) snprintf(big_shields_root, sizeof big_shields_root, "%s", root);
 }
+static char shield_packs[2][MAX_PATH];   /* (shield_packs_make: the Hylian's, the Mirror's, made over a pack below) */
 static int big_shields_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
     int rx_option(int id, int otherwise);
     int hos_ini_option(const char *name, int otherwise);
-    if (!big_shields_root[0] || e || (strcmp(key, "pack/actor/weapon_shield_hylian.pack.zs") && strcmp(key, "pack/actor/weapon_shield_mirror.pack.zs")))
-        return 0;
+    const int k = !strcmp(key, "pack/actor/weapon_shield_mirror.pack.zs");
+    if (!big_shields_root[0] || (!k && strcmp(key, "pack/actor/weapon_shield_hylian.pack.zs"))) return 0;
+    if (e && !shield_packs[k][0]) return 0;   /* (a pack below its tag could not be changed in: shield_packs_make says why) */
     if (rx_option(HOS_OPT_CHILD_BIG_SHIELD, hos_ini_option("child_big_shield", 0)) <= 0) return 0;
+    if (e) return snprintf(out, cap, "%s", shield_packs[k]), 1;
     snprintf(out, cap, "%s\\%s", big_shields_root, rel);
     return 1;
 }
@@ -480,24 +483,24 @@ static int fasterquest_romfs(const char *rel, const char *key, const Entry *e, c
     snprintf(out, cap, "%s\\%d\\romfs\\%s", fasterquest_root, mask, rel);
     return 1;
 }
-static char linkle_packs[2][MAX_PATH];   /* (linkle_packs_make: the adult's, the child's) */
+static char lent_packs[2][MAX_PATH];   /* (lent_packs_make: the adult's, the child's) */
 static int timeless_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
     int rx_option(int id, int otherwise);
     int hos_ini_option(const char *name, int otherwise);
     if (!timeless_root[0]) return 0;
-    if (e && strstr(key, ".skeleton.")) return 0;   /* (Linkle's, under a lent project's name: linkle_packs_make) */
+    if (e && strstr(key, ".skeleton.")) return 0;   /* (Linkle's, under a lent project's name: lent_packs_make) */
     if (!strncmp(key, "model/triforce_lent_", 20) || !strncmp(key, "animationevent/animation/triforce_lent_", 39)) {
         snprintf(out, cap, "%s\\%s", timeless_root, rel);
         return 1;
     }
     const int child = !strcmp(key, "pack/actor/player_child.pack.zs");
     if (!child && strcmp(key, "pack/actor/player_adult.pack.zs")) return 0;
-    const int hers = e && linkle_packs[child][0];
-    if (e && !hers && !strstr(e->host, "add_anims")) return 0;   /* (a mod's own Link) */
+    const int over = e && lent_packs[child][0];   /* (a pack below, the lent ones put over it: lent_packs_make) */
+    if (e && !over && !strstr(e->host, "add_anims")) return 0;   /* (one they could not go over: lent_packs_make says why) */
     const int on = rx_option(HOS_OPT_TIMELESS, hos_ini_option("timeless_equipment", 0)) > 0;
     hos_log("mods: Link's pack (%s) loaded %s the lent animations", child ? "child" : "adult", on ? "with" : "without");
     if (!on) return 0;
-    if (hers) return snprintf(out, cap, "%s", linkle_packs[child]), 1;
+    if (over) return snprintf(out, cap, "%s", lent_packs[child]), 1;
     snprintf(out, cap, "%s\\Pack\\Actor\\Player_%s.pack.zs", timeless_root, child ? "Child" : "Adult");
     return 1;
 }
@@ -512,6 +515,7 @@ static int size_row_cmp(const void *a, const void *b) {
     const SizeRow *x = (const SizeRow *)a, *y = (const SizeRow *)b;
     return x->crc < y->crc ? -1 : x->crc > y->crc ? 1 : x->size > y->size ? -1 : x->size < y->size;
 }
+static const ZSTD_DDict *zs_dict(unsigned id);
 static uint8_t *unzs_file(const char *path, size_t *n) {
     HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);   /* (not fopen: its backslashes on Linux) */
     if (h == INVALID_HANDLE_VALUE) return NULL;
@@ -524,7 +528,12 @@ static uint8_t *unzs_file(const char *path, size_t *n) {
     if (!p || got != pn) { free(p); return NULL; }
     const unsigned long long size = ZSTD_getFrameContentSize(p, pn);
     uint8_t *d = size && size < (64ull << 20) && size != ZSTD_CONTENTSIZE_UNKNOWN && size != ZSTD_CONTENTSIZE_ERROR ? (uint8_t *)malloc((size_t)size) : NULL;
-    if (d && ZSTD_decompress(d, (size_t)size, p, pn) != size) free(d), d = NULL;
+    const unsigned id = ZSTD_getDictID_fromFrame(p, pn);   /* ((Triforce, 12-27) the game's packs and a mod's or seed's are made with its dictionaries */
+    const ZSTD_DDict *dict = id ? zs_dict(id) : NULL;
+    ZSTD_DCtx *z = d && dict ? ZSTD_createDCtx() : NULL;
+    if (d && (id && !dict)) free(d), d = NULL;
+    else if (d && (dict ? ZSTD_decompress_usingDDict(z, d, (size_t)size, p, pn, dict) : ZSTD_decompress(d, (size_t)size, p, pn)) != size) free(d), d = NULL;
+    ZSTD_freeDCtx(z);
     free(p);
     *n = d ? (size_t)size : 0;
     return d;
@@ -550,10 +559,6 @@ static size_t zs_raw_write(const char *path, const uint8_t *b, size_t n) {
     return ok ? o : 0;
 }
 
-/* ((Triforce) Playable Linkle with Timeless Equipment: her mod brings Link's packs, so the ones with the lent animations and items
-   (timeless_romfs) are not given. Hers are made here from both at each start: her pack, its AnimationParam and what Link keeps ready
-   to draw and throws as timeless/ has them (the mod has the game's own), young Linkle's AnimationParam the one lend_anims.py made
-   for her. Each lent project of hers is fitted from young Link's skeleton, the file her mod has for its own */
 typedef struct { const uint8_t *b; size_t n; uint32_t data, files; const uint8_t *nodes, *names; } Sarc;
 static int sarc_open(Sarc *s, const uint8_t *b, size_t n) {
     uint16_t head, files;
@@ -574,49 +579,75 @@ static const char *sarc_at(const Sarc *s, uint32_t i, const uint8_t **d, uint32_
     *d = s->b + s->data + node[2], *n = node[3] - node[2];
     return (const char *)name;
 }
-static void linkle_packs_make(void) {
+static int sarc_find(const Sarc *s, const char *want, const uint8_t **d, uint32_t *n) {
+    for (uint32_t i = 0; i < s->files; i++) {
+        const char *name = sarc_at(s, i, d, n);
+        if (name && !strcmp(name, want)) return 1;
+    }
+    return 0;
+}
+/* ((Triforce, 12-27) the game's zstd dictionaries (its RomFS's Pack/ZsDic.pack.zs, a plain frame): the one of an id */
+extern const char *hos_romfs_dir;   /* (nn_fs.c) */
+static const ZSTD_DDict *zs_dict(unsigned id) {
+    static ZSTD_DDict *dicts[8];
+    static int ndicts, tried;
+    if (!tried && hos_romfs_dir) {
+        tried = 1;
+        char path[MAX_PATH];
+        size_t pn = 0;
+        snprintf(path, sizeof path, "%s\\Pack\\ZsDic.pack.zs", hos_romfs_dir);
+        uint8_t *p = unzs_file(path, &pn);
+        Sarc z;
+        if (sarc_open(&z, p, pn))
+            for (uint32_t i = 0; i < z.files && ndicts < 8; i++) {
+                const uint8_t *d;
+                uint32_t dn;
+                const char *name = sarc_at(&z, i, &d, &dn);
+                const size_t ln = name ? strlen(name) : 0;
+                if (ln > 6 && !strcmp(name + ln - 6, ".zsdic") && (dicts[ndicts] = ZSTD_createDDict(d, dn))) ndicts++;
+            }
+        free(p);
+    }
+    for (int i = 0; i < ndicts; i++) if (ZSTD_getDictID_fromDDict(dicts[i]) == id) return dicts[i];
+    return NULL;
+}
+/* ((Triforce, 12-27) Timeless Equipment over a pack below it: a mod's Link (Playable Linkle's, any other's) or a randomizer seed's.
+   Its pack is made here from that one at each start: each file timeless/'s pack has otherwise than the game's own (his AnimationParam,
+   what he keeps ready to draw and throws: ActorHolderParam, ShooterParam) as timeless/ has it, the rest of it the pack below's; young Linkle's AnimationParam the one lend_anims.py made for
+   her. Each lent project of hers is fitted from young Link's skeleton, the file her mod has for its own */
+static void lent_packs_make(void) {
     int hos_oot_cosmetics_linkle(void);   /* (oot_cosmetics.c: her mod is on) */
     char game[MAX_PATH], path[MAX_PATH + 160];
     hos_game_path_a(game, sizeof game);
     char *slash = (char *)last_sep(game);
-    if (!slash || !timeless_root[0] || !hos_oot_cosmetics_linkle()) return;
+    if (!slash || !timeless_root[0]) return;
     slash[1] = 0;
+    static const char linkle_anim[] = "Component/AnimationParam/Player_Linkle_Child.engine__component__AnimationParam.bgyml";
+    const int linkle = hos_oot_cosmetics_linkle();
     for (int child = 0; child < 2; child++) {
-        static const char *const taken[2][3] = {{"Component/AnimationParam/Player.engine__component__AnimationParam.bgyml",
-                                                 "Component/ActorHolderParam/Player_Adult.game__component__ActorHolderParam.bgyml",
-                                                 "Component/ShooterParam/Player.game__component__ShooterParam.bgyml"},
-                                                {"Component/AnimationParam/Player_Linkle_Child.engine__component__AnimationParam.bgyml",
-                                                 "Component/ActorHolderParam/Player_Child.game__component__ActorHolderParam.bgyml",
-                                                 "Component/ShooterParam/Player_Child.game__component__ShooterParam.bgyml"}};
         const char *const who = child ? "Child" : "Adult";
         const Entry *e = find(child ? "pack/actor/player_child.pack.zs" : "pack/actor/player_adult.pack.zs");
-        if (!e || e->seed || strstr(e->host, "add_anims")) continue;
-        size_t hn = 0, tn = 0, pn = 0;
-        uint8_t *hb = unzs_file(e->host, &hn), *tb, *pb = NULL;
+        if (!e || strstr(e->host, "add_anims")) continue;   /* (the game's own Link, or add_anims': timeless/'s pack is his) */
+        size_t hn = 0, tn = 0, pn = 0, gn = 0;
+        uint8_t *hb = unzs_file(e->host, &hn), *tb, *pb = NULL, *gb = NULL;
         snprintf(path, sizeof path, "%s\\Pack\\Actor\\Player_%s.pack.zs", timeless_root, who);
         tb = unzs_file(path, &tn);
-        if (child) snprintf(path, sizeof path, "%s\\%s.zs", timeless_root, taken[1][0]), pb = unzs_file(path, &pn);
-        Sarc h, t;
-        const uint8_t *put_b[3] = {pb};
-        uint32_t put_n[3] = {(uint32_t)pn};
-        int got = pb != NULL, set = 0;
-        if (sarc_open(&h, hb, hn) && sarc_open(&t, tb, tn))
-            for (uint32_t i = 0; i < t.files; i++) {
-                const uint8_t *d;
-                uint32_t n;
-                const char *name = sarc_at(&t, i, &d, &n);
-                for (int k = child; name && k < 3; k++) if (!strcmp(name, taken[child][k])) put_b[k] = d, put_n[k] = n, got++;
-            }
-        uint8_t *out = got == 3 ? (uint8_t *)calloc(1, hn + put_n[0] + put_n[1] + put_n[2] + 16ull * h.files + 16) : NULL;
-        size_t o = h.data;
+        if (hos_romfs_dir) snprintf(path, sizeof path, "%s\\Pack\\Actor\\Player_%s.pack.zs", hos_romfs_dir, who), gb = unzs_file(path, &gn);
+        if (child && linkle) snprintf(path, sizeof path, "%s\\%s.zs", timeless_root, linkle_anim), pb = unzs_file(path, &pn);
+        Sarc h, t, g;
+        int anim = 0, set = 0;
+        uint8_t *out = sarc_open(&h, hb, hn) && sarc_open(&t, tb, tn) && sarc_open(&g, gb, gn) ? (uint8_t *)calloc(1, hn + tn + pn + 16ull * h.files + 16) : NULL;
+        size_t o = out ? h.data : 0;
         if (out) {
             memcpy(out, hb, h.data);
             for (uint32_t i = 0; i < h.files; i++) {   /* (each file again, 8 to 16 bytes apart as the game's packs have them) */
-                const uint8_t *d;
-                uint32_t n;
+                const uint8_t *d, *td, *gd;
+                uint32_t n, tdn, gdn;
                 const char *name = sarc_at(&h, i, &d, &n);
-                if (!name) { set = -1; break; }
-                for (int k = 0; k < 3; k++) if (!strcmp(name, taken[child][k])) d = put_b[k], n = put_n[k], set++;
+                if (!name) { anim = 0; break; }
+                if (pb && !strcmp(name, linkle_anim)) d = pb, n = (uint32_t)pn, anim++, set++;
+                else if (sarc_find(&t, name, &td, &tdn) && (!sarc_find(&g, name, &gd, &gdn) || gdn != tdn || memcmp(gd, td, tdn)))   /* (lent_anims.py's) */
+                    d = td, n = tdn, anim += !strncmp(name, "Component/AnimationParam/", 25), set++;
                 o = (o + 15) & ~(size_t)15;
                 const uint32_t span[2] = {(uint32_t)(o - h.data), (uint32_t)(o - h.data) + n};
                 memcpy(out + (h.nodes - hb) + 16ull * i + 8, span, 8), memcpy(out + o, d, n), o += n;
@@ -624,16 +655,18 @@ static void linkle_packs_make(void) {
             const uint32_t whole = (uint32_t)o;
             memcpy(out + 8, &whole, 4);
         }
-        if (set == 3) {
+        if (anim) {
             snprintf(path, sizeof path, "%smods_sizes", game), CreateDirectoryA(path, NULL);
-            snprintf(path, sizeof path, "%smods_sizes\\Linkle_%s.pack.zs", game, who);
-            if (zs_raw_write(path, out, o)) snprintf(linkle_packs[child], sizeof linkle_packs[child], "%.*s", (int)sizeof linkle_packs[child] - 1, path);
+            snprintf(path, sizeof path, "%smods_sizes\\Lent_%s.pack.zs", game, who);
+            if (zs_raw_write(path, out, o)) snprintf(lent_packs[child], sizeof lent_packs[child], "%.*s", (int)sizeof lent_packs[child] - 1, path);
         }
-        hos_log("mods: Linkle's pack (%s) %s the lent animations and items", child ? "child" : "adult", linkle_packs[child][0] ? "made with" : "is not one this knows: without");
-        free(out), free(pb), free(tb), free(hb);
+        hos_log("mods: Link's pack (%s) below Timeless Equipment (%s): %s", child ? "child" : "adult", e->seed ? "the seed's" : e->host,
+                lent_packs[child][0] ? "the lent animations and items put over it" : "no AnimationParam of Link's in it: the pack below as it is");
+        (void)set;
+        free(out), free(pb), free(tb), free(hb), free(gb);
     }
-    const Entry *sk = find("model/linkl__child_01_animation.skeleton.bfres.zs");
-    if (!sk || !linkle_packs[1][0]) { linkle_packs[1][0] = 0; return; }
+    const Entry *sk = linkle ? find("model/linkl__child_01_animation.skeleton.bfres.zs") : NULL;
+    if (!sk || !lent_packs[1][0]) return;
     char host[MAX_PATH];
     const uint64_t size = sk->size;
     snprintf(host, sizeof host, "%s", sk->host);   /* (put may move the table) */
@@ -642,6 +675,51 @@ static void linkle_packs_make(void) {
         char key[80];
         snprintf(key, sizeof key, "model/triforce_lent_adult_%s.skeleton.bfres.zs", parts[i]);
         put(key, host, size, 0);
+    }
+}
+/* ((Triforce, 12-27) Child holds big shields over a shield pack below it (a mod's, a seed's): the one tag big_shields.py takes out
+   of the shield's ShieldParam (the word its file and the game's differ in) changed so in the pack below's too, at each start */
+static void shield_packs_make(void) {
+    char game[MAX_PATH], path[MAX_PATH + 160], param[160];
+    hos_game_path_a(game, sizeof game);
+    char *slash = (char *)last_sep(game);
+    if (!slash || !big_shields_root[0] || !hos_romfs_dir) return;
+    slash[1] = 0;
+    static const char *const names[2] = {"Weapon_Shield_Hylian", "Weapon_Shield_Mirror"};
+    for (int k = 0; k < 2; k++) {
+        char key[96];
+        snprintf(key, sizeof key, "pack/actor/%s.pack.zs", names[k]);
+        lower_slash(key);
+        const Entry *e = find(key);
+        if (!e) continue;
+        snprintf(param, sizeof param, "Component/ShieldParam/%s.game__component__ShieldParam.bgyml", names[k]);
+        size_t on = 0, gn = 0, bn = 0;
+        snprintf(path, sizeof path, "%s\\Pack\\Actor\\%s.pack.zs", big_shields_root, names[k]);
+        uint8_t *ob = unzs_file(path, &on);
+        snprintf(path, sizeof path, "%s\\Pack\\Actor\\%s.pack.zs", hos_romfs_dir, names[k]);
+        uint8_t *gb = unzs_file(path, &gn), *bb = unzs_file(e->host, &bn);
+        Sarc os_, gs, bs;
+        const uint8_t *od, *gd, *bd;
+        uint32_t odn, gdn, bdn;
+        int ok = sarc_open(&os_, ob, on) && sarc_open(&gs, gb, gn) && sarc_open(&bs, bb, bn) && sarc_find(&os_, param, &od, &odn) &&
+                 sarc_find(&gs, param, &gd, &gdn) && sarc_find(&bs, param, &bd, &bdn) && odn == gdn;
+        uint32_t was = 0, now = 0;
+        int diffs = 0;
+        for (uint32_t i = 0; ok && i + 4 <= odn; i += 4)
+            if (memcmp(od + i, gd + i, 4)) memcpy(&was, gd + i, 4), memcpy(&now, od + i, 4), diffs++;
+        ok = ok && diffs == 1;
+        long at = -1;
+        for (uint32_t i = 0; ok && i + 4 <= bdn; i++)
+            if (!memcmp(bd + i, &was, 4)) { if (at >= 0) { ok = 0; break; } at = (long)i; }
+        if (ok && at >= 0) {
+            memcpy(bb + (bd - bb) + at, &now, 4);
+            snprintf(path, sizeof path, "%smods_sizes", game), CreateDirectoryA(path, NULL);
+            snprintf(path, sizeof path, "%smods_sizes\\BigShield_%s.pack.zs", game, names[k]);
+            if (zs_raw_write(path, bb, bn)) snprintf(shield_packs[k], sizeof shield_packs[k], "%.*s", (int)sizeof shield_packs[k] - 1, path);
+        }
+        hos_log("mods: %s below Child holds big shields (%s): %s", names[k], e->seed ? "the seed's" : e->host,
+                shield_packs[k][0] ? "its tag changed over it" : "its tag not found once: the pack below as it is");
+        free(ob), free(gb), free(bb);
     }
 }
 
@@ -729,8 +807,9 @@ static void merge_size_tables(void) {
 
 /* ((Triforce) game modes) a randomizer seed's own files (its folder's seed\\romfs, OOTRR's: host/rando_seed.c), first, under everything else:
    the file this run plays is that seed's, and nothing of it is served to another file.
-   ((Triforce, 12-27) the seed sits on the game's files alone: our layers (animations, texts, FasterQuest, Timeless Equipment, the
-   big shields) and the mods go over it, and none of them gives way to a seed's file: a seed's own version of a file is no mod's) */
+   ((Triforce, 12-27) the seed sits on the game's files alone: our layers (animations, texts) and the mods go over it; Timeless
+   Equipment and the big shields are made over whatever pack is below them, a seed's too (lent_packs_make, shield_packs_make).
+   FasterQuest's copies, the game's own files with its changes, still give way to a file below: a seed's flows give its own items */
 static void rando_seed_scan(void) {
     int first = 0;
     const char *dir = hos_save_files_dir(&first);
@@ -760,7 +839,8 @@ void hos_mods_init(const char *image_path) {
     all_text_scan();
     mods_scan();
     merge_size_tables();
-    linkle_packs_make();
+    lent_packs_make();
+    shield_packs_make();
     code_patches_gone();
     hos_mod_cheats_ready();   /* (mod_cheats.c: every mod's cheat file is read) */
 }
@@ -784,10 +864,9 @@ int hos_mods_romfs(const char *rel, char *out, size_t cap) {
     int hos_prompts_romfs(const char *key, char *out, size_t cap);   /* prompts.c: the button prompts, where no mod has the file */
     int hos_scenes_romfs(const char *key, char *out, size_t cap);    /* ((Triforce, 11-24) scenes.c: the Foliage and Rain rows' files */
     Entry *e = table_n ? find(key) : NULL;
-    const Entry *own = e && !e->seed ? e : NULL;   /* ((Triforce) a seed's file is no mod's: our layers go over it */
-    if (timeless_romfs(rel, key, own, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
-    if (big_shields_romfs(rel, key, own, out, cap)) return 1;   /* ((Triforce) Child holds big shields' */
-    if (fasterquest_romfs(rel, key, own, out, cap)) return 1;   /* ((Triforce) FasterQuest's Skips' files */
+    if (timeless_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
+    if (big_shields_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Child holds big shields' */
+    if (fasterquest_romfs(rel, key, e, out, cap)) return 1;   /* (a file below, a seed's too, as it is: their copies are the game's own files' */   /* ((Triforce) FasterQuest's Skips' files */
     int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char *out, size_t cap);   /* ((Triforce) Link's parts' textures, marked for his colours: oot_cosmetics.c */
     if (hos_cosmetics_romfs(rel, key, e && !e->is_dir ? e->host : NULL, out, cap)) return 1;
     if (!e || e->is_dir) return hos_prompts_romfs(key, out, cap) || hos_scenes_romfs(key, out, cap);
