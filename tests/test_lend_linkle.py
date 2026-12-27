@@ -1,4 +1,4 @@
-"""Timeless Equipment with Playable Linkle on (scripts/add_anims/lend_anims.py linkle_param, host/mods.c linkle_packs_make): young
+"""Timeless Equipment with Playable Linkle on (scripts/add_anims/lend_anims.py linkle_param, host/mods.c lent_packs_make): young
 Linkle's AnimationParam lists the lent projects first, each fitted to her, then her mod's own; her packs are given while the row is on
 alone; and what is taken into them is what lend_anims.py puts into Link's."""
 import pathlib
@@ -23,14 +23,29 @@ class LendLinkle(unittest.TestCase):
 
     def test_host(self):
         mods = (ROOT / "host" / "mods.c").read_text(encoding="utf-8")
-        make = mods[mods.index("static void linkle_packs_make(void)"):]
-        for name in (lend.LINKLE, lend.HOLDER % "Child", lend.HOLDER % "Adult", lend.SHOOTER["Child"], lend.SHOOTER["Adult"]):
-            self.assertIn('"%s"' % name, make)
+        make = mods[mods.index("static void lent_packs_make(void)"):]
+        make = make[:make.index("\n}\n")]
+        self.assertIn('"%s"' % lend.LINKLE, mods)   # (young Linkle's AnimationParam: the one lend_anims.py made for her)
+        self.assertIn("memcmp(gd, td, tdn)", make)   # (each file lend_anims.py changed from the game's own, taken from timeless/)
         for part in lend.PARTS:   # (a skeleton for each lent project)
-            self.assertIn('"%s"' % part.lower(), make)
+            self.assertIn('"%s"' % part.lower(), mods[mods.index("static void lent_packs_make(void)"):])
+        self.assertIn('strstr(e->host, "add_anims")', make)   # (the game's own Link or add_anims': timeless/'s own pack)
+        self.assertNotIn("e->seed) continue", make)   # (a seed's pack is one below too)
         body = mods[mods.index("static int timeless_romfs("):]
-        self.assertLess(body.index("if (!on) return 0;"), body.index("linkle_packs[child]), 1"))   # (off: the mod's own, as the console's Link)
+        self.assertLess(body.index("if (!on) return 0;"), body.index("lent_packs[child]), 1"))   # (off: the pack below, as the console's Link)
 
+    def test_shields_and_dictionaries(self):
+        mods = (ROOT / "host" / "mods.c").read_text(encoding="utf-8")
+        body = mods[mods.index("static int big_shields_romfs("):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("shield_packs[k]", body)   # (a pack below: the one made over it)
+        self.assertLess(body.index("HOS_OPT_CHILD_BIG_SHIELD"), body.index("shield_packs[k]), 1"))
+        self.assertIn("shield_packs_make();", mods)
+        un = mods[mods.index("static uint8_t *unzs_file("):]
+        self.assertIn("ZSTD_getDictID_fromFrame", un[:un.index("\n}\n")])   # (the game's packs, a mod's or a seed's: its dictionaries)
+        serve = mods[mods.index("int hos_mods_romfs("):]
+        for f in ("timeless_romfs(rel, key, e,", "big_shields_romfs(rel, key, e,", "fasterquest_romfs(rel, key, e,"):
+            self.assertIn(f, serve)
 
 if __name__ == "__main__":
     unittest.main()
