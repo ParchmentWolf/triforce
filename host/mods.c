@@ -29,6 +29,7 @@
 
 typedef struct { char *key; char *host; uint64_t size; int is_dir, logged, seed; volatile uint64_t need; } Entry;   /* key: romfs path, lower case, '/'; need: hos_mods_table_size's; seed: the randomizer seed's (rando_seed_scan) */
 static Entry *table;
+extern const char *hos_romfs_dir;   /* (nn_fs.c: the game's RomFS folder) */
 static size_t table_cap, table_n;
 
 /* ((Triforce, 12-07) A host path of ours opened with fopen: the table's paths and the ones made here are joined with Windows'
@@ -471,17 +472,93 @@ static int fasterquest_file(const char *key) {
         if (!strcmp(key, fasterquest_files[i].key)) return (int)i;
     return -1;
 }
+static char fasterquest_over[MAX_PATH];   /* (fasterquest_layer: its copies made over the files below, "" none) */
 static int fasterquest_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
     int rx_option(int id, int otherwise);
     int hos_ini_option(const char *name, int otherwise);
-    const int i = e ? -1 : fasterquest_file(key);
+    const int i = fasterquest_file(key);
     if (i < 0) return 0;
     int mask = 0;
     for (int k = 0; k < 3 && fasterquest_files[i].option[k]; k++)
         if (rx_option(fasterquest_files[i].option[k], hos_ini_option(fasterquest_files[i].ini[k], 0)) > 0) mask |= 1 << k;
     if (!mask) return 0;
+    if (fasterquest_over[0]) {   /* ((Triforce, 12-27) its copy made over the file below, when there is one */
+        snprintf(out, cap, "%s\\%d\\romfs\\%s", fasterquest_over, mask, rel);
+        if (GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES) return 1;
+    }
+    if (e) return 0;   /* (a file below its changes could not be made over: fasterquest_over.log says why) */
     snprintf(out, cap, "%s\\%d\\romfs\\%s", fasterquest_root, mask, rel);
     return 1;
+}
+/* ((Triforce, 12-27) FasterQuest's Skips over a file below them (a mod's, a randomizer seed's): fasterquest/ holds copies of the
+   game's own files, so where one is below, OOTRR's own edits (the ones scripts/add_anims/fasterquest.py was ported from) are made
+   over it at the start by OOTRR's program (randomizer-tool: fq-layer, our patch scripts/rando/ootrr_patches/02-fasterquest-layer)
+   into <game>fasterquest_over/<mask>/romfs, made again only when a file below (or the program) changed. One it cannot change is
+   given as it is (a seed's own cut already: OOTRR's story skips and short gets) */
+static void fasterquest_layer(void) {
+    int hos_rando_tool(char *out, size_t cap), hos_rando_run(const char *const *argv, const char *log);
+    char game[MAX_PATH], tool[MAX_PATH], dir[MAX_PATH + 32], list[MAX_PATH + 32], logp[MAX_PATH + 32], from[MAX_PATH + 48];
+    hos_game_path_a(game, sizeof game);
+    char *slash = (char *)last_sep(game);
+    if (!slash || !fasterquest_root[0] || !hos_romfs_dir || !hos_rando_tool(tool, sizeof tool)) return;
+    slash[1] = 0;
+    static const char rauru[] = "event/eventflow/dm_sageroom_0005.bfevfl.zs";   /* (DoorOfTime gives his gift: a seed's item) */
+    size_t cap = 16384, n = 0, sn = 0;
+    char *text = (char *)malloc(cap), *stamp = (char *)malloc(cap);
+    if (!text || !stamp) return free(text), free(stamp);
+    const size_t files = sizeof fasterquest_files / sizeof fasterquest_files[0];
+    WIN32_FIND_DATAA at;
+    HANDLE look = FindFirstFileA(tool, &at);
+    if (look != INVALID_HANDLE_VALUE) FindClose(look);
+    sn += (size_t)snprintf(stamp + sn, cap - sn, "1 %lu %lu\n", (unsigned long)at.nFileSizeLow, (unsigned long)at.ftLastWriteTime.dwLowDateTime);
+    for (size_t i = 0; i <= files && n + 2 * MAX_PATH < cap && sn + 2 * MAX_PATH < cap; i++) {
+        const char *key = i < files ? fasterquest_files[i].key : rauru;
+        const Entry *e = find(key);
+        if (!e || e->is_dir) continue;
+        char host[MAX_PATH];
+        snprintf(host, sizeof host, "%s", e->host);
+#ifndef _WIN32
+        for (char *c = host; *c; c++) if (*c == 92) *c = '/';   /* (OOTRR is a program of its own: no path shim for it) */
+#endif
+        n += (size_t)snprintf(text + n, cap - n, "%s=%s\n", key, host);
+        look = FindFirstFileA(e->host, &at);
+        if (look != INVALID_HANDLE_VALUE) FindClose(look);
+        sn += (size_t)snprintf(stamp + sn, cap - sn, "%s %lu %lu\n", e->host, (unsigned long)at.nFileSizeLow, (unsigned long)at.ftLastWriteTime.dwLowDateTime);
+    }
+    if (!n) return free(text), free(stamp);   /* (no file below: fasterquest/'s own copies) */
+    snprintf(dir, sizeof dir, "%sfasterquest_over", game);
+    snprintf(from, sizeof from, "%s\\from.txt", dir);
+    size_t was_n = 0;
+    char *was = read_whole(from, 1 << 20, &was_n);
+    const int same = was && was_n == sn && !memcmp(was, stamp, sn);
+    free(was);
+    if (!same) {
+        snprintf(list, sizeof list, "%sfasterquest_over.list", game);
+        snprintf(logp, sizeof logp, "%sfasterquest_over.log", game);
+        HANDLE f = CreateFileA(list, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        DWORD wrote = 0;
+        const int listed = f != INVALID_HANDLE_VALUE && WriteFile(f, text, (DWORD)n, &wrote, NULL) && wrote == n;
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        char romfs[MAX_PATH], out_dir[MAX_PATH + 32], list_arg[MAX_PATH + 32];
+        snprintf(romfs, sizeof romfs, "%s", hos_romfs_dir), snprintf(out_dir, sizeof out_dir, "%s", dir), snprintf(list_arg, sizeof list_arg, "%s", list);
+#ifndef _WIN32
+        for (char *c = out_dir; *c; c++) if (*c == 92) *c = '/';
+        for (char *c = list_arg; *c; c++) if (*c == 92) *c = '/';
+#endif
+        const char *argv[] = {tool, "fq-layer", "--romfs", romfs, "--out", out_dir, "--list", list_arg, NULL};
+        const DWORD t0 = GetTickCount();
+        const int ok = listed && hos_rando_run(argv, logp);
+        if (ok) {
+            f = CreateFileA(from, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (f != INVALID_HANDLE_VALUE) WriteFile(f, stamp, (DWORD)sn, &wrote, NULL), CloseHandle(f);
+        }
+        hos_log("mods: FasterQuest over the files below: %s in %lu ms (%s)", ok ? "made" : "could not be made", (unsigned long)(GetTickCount() - t0), logp);
+        if (!ok) return free(text), free(stamp);
+    } else {
+        hos_log("mods: FasterQuest over the files below: as made before (%s)", dir);
+    }
+    snprintf(fasterquest_over, sizeof fasterquest_over, "%s", dir);
+    free(text), free(stamp);
 }
 static char lent_packs[2][MAX_PATH];   /* (lent_packs_make: the adult's, the child's) */
 static int timeless_romfs(const char *rel, const char *key, const Entry *e, char *out, size_t cap) {
@@ -587,7 +664,6 @@ static int sarc_find(const Sarc *s, const char *want, const uint8_t **d, uint32_
     return 0;
 }
 /* ((Triforce, 12-27) the game's zstd dictionaries (its RomFS's Pack/ZsDic.pack.zs, a plain frame): the one of an id */
-extern const char *hos_romfs_dir;   /* (nn_fs.c) */
 static const ZSTD_DDict *zs_dict(unsigned id) {
     static ZSTD_DDict *dicts[8];
     static int ndicts, tried;
@@ -809,7 +885,7 @@ static void merge_size_tables(void) {
    the file this run plays is that seed's, and nothing of it is served to another file.
    ((Triforce, 12-27) the seed sits on the game's files alone: our layers (animations, texts) and the mods go over it; Timeless
    Equipment and the big shields are made over whatever pack is below them, a seed's too (lent_packs_make, shield_packs_make).
-   FasterQuest's copies, the game's own files with its changes, still give way to a file below: a seed's flows give its own items */
+   FasterQuest's rows are made over a file below too (fasterquest_layer): a seed's flows keep its own items */
 static void rando_seed_scan(void) {
     int first = 0;
     const char *dir = hos_save_files_dir(&first);
@@ -841,6 +917,7 @@ void hos_mods_init(const char *image_path) {
     merge_size_tables();
     lent_packs_make();
     shield_packs_make();
+    fasterquest_layer();
     code_patches_gone();
     hos_mod_cheats_ready();   /* (mod_cheats.c: every mod's cheat file is read) */
 }
@@ -866,7 +943,7 @@ int hos_mods_romfs(const char *rel, char *out, size_t cap) {
     Entry *e = table_n ? find(key) : NULL;
     if (timeless_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Timeless Equipment's */
     if (big_shields_romfs(rel, key, e, out, cap)) return 1;   /* ((Triforce) Child holds big shields' */
-    if (fasterquest_romfs(rel, key, e, out, cap)) return 1;   /* (a file below, a seed's too, as it is: their copies are the game's own files' */   /* ((Triforce) FasterQuest's Skips' files */
+    if (fasterquest_romfs(rel, key, e, out, cap)) return 1;   /* (its copy made over a file below, a seed's too: fasterquest_layer) */   /* ((Triforce) FasterQuest's Skips' files */
     int hos_cosmetics_romfs(const char *rel, const char *key, const char *host, char *out, size_t cap);   /* ((Triforce) Link's parts' textures, marked for his colours: oot_cosmetics.c */
     if (hos_cosmetics_romfs(rel, key, e && !e->is_dir ? e->host : NULL, out, cap)) return 1;
     if (!e || e->is_dir) return hos_prompts_romfs(key, out, cap) || hos_scenes_romfs(key, out, cap);
