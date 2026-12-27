@@ -1,0 +1,278 @@
+diff --git a/randomizer/cli/src/fq_layer.rs b/randomizer/cli/src/fq_layer.rs
+new file mode 100644
+index 0000000..62fe059
+--- /dev/null
++++ b/randomizer/cli/src/fq_layer.rs
+@@ -0,0 +1,252 @@
++//! (Triforce) `fq-layer`: FasterQuest's Skips over the files below them. Triforce's FasterQuest rows are copies of the game's own
++//! files made at its build (Triforce's scripts/add_anims/fasterquest.py); where a mod or a randomizer seed brings its own copy of
++//! one, the game runs this at its start to make that row's changes over the copy below instead, with OOTRR's own edits (the ones
++//! fasterquest.py was ported from):
++//!
++//! ootrr fq-layer --romfs <game romfs> --out <dir> [--list <file of rel=file lines>] <rel>=<file below> ...
++//!
++//! rel: the file's RomFS path, as Triforce's host/mods.c names it (lower case). Each file is written as <dir>/<mask>/romfs/<its
++//! path>, mask the rows of that file that are on (bit 0 its first, in fasterquest.py's FILES order), for each mask but 0. A file
++//! that cannot be changed is left out and said on stderr: the game then gives the file below as it is. A file made here with no
++//! file below (the other chest flow, DoorOfTime under a Rauru's scene below) is given over the game's own too.
++
++use std::collections::BTreeMap;
++use std::collections::BTreeSet;
++use std::fs;
++use std::path::{Path, PathBuf};
++
++use ootrr_core::bfevfl::Bf;
++use ootrr_core::byml::Byml;
++use ootrr_core::error::{Error, Res};
++use ootrr_core::fast;
++use ootrr_core::flow_locations::dict_id;
++use ootrr_core::qol::{chest_anim, skip, skull_kid_session, tower_escape};
++use ootrr_core::romfs::Romfs;
++use ootrr_core::short_get;
++use ootrr_core::story_skip;
++use ootrr_core::zs;
++
++type Change = fn(&[u8], &Ctx) -> Res<Vec<u8>>;
++
++struct Ctx {
++    big: BTreeSet<String>,
++}
++
++const SKIP_LOCK: &str = "Event/EventSetting/EventSettingComponent/SkipSetting/DisableSkip.engine__event__SkipSetting.bgyml";
++const SETTING_TABLE: &str = "RSDB/EventSetting.Product.111.rstbl.byml.zs";
++const ANALYZED_TABLE: &str = "RSDB/GameAnalyzedEventInfo.Product.111.rstbl.byml.zs";
++
++fn flow(raw: &[u8], edit: impl FnOnce(&mut Bf) -> Res<()>) -> Res<Vec<u8>> {
++    let mut b: Bf = Bf::parse(raw)?;
++    edit(&mut b)?;
++    let out: Vec<u8> = b.write()?;
++    if Bf::parse(&out)? != b {
++        return Err(Error::Format("fq-layer: a changed flow does not read back as it was written"));
++    }
++    Ok(out)
++}
++fn first(b: &mut Bf) -> Res<&mut ootrr_core::bfevfl::Flow> {
++    b.flows.first_mut().ok_or(Error::Format("fq-layer: the file holds no flow"))
++}
++fn unlock(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    skip::flip(raw)
++}
++fn pace(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    fast::pace(raw)
++}
++fn no_window(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    flow(raw, |b| {
++        if short_get::patch_pickup_window(b)? == 0 {
++            return Err(Error::Format("fq-layer: no pickup window to take out"));
++        }
++        Ok(())
++    })
++}
++fn short_pouch(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    flow(raw, short_get::patch)
++}
++fn chest_small(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    flow(raw, |b| chest_anim::clone_chain(first(b)?).map(|_| ()))
++}
++fn chest_big(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    flow(raw, |b| chest_anim::reroute(first(b)?).map(|_| ()))
++}
++fn chest_settings(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    let mut y: Byml = Byml::parse(raw)?;
++    chest_anim::settings(&mut y)?;
++    y.write()
++}
++fn chest_analyzed(raw: &[u8], c: &Ctx) -> Res<Vec<u8>> {
++    let mut y: Byml = Byml::parse(raw)?;
++    chest_anim::analyzed(&mut y, &c.big)?;
++    y.write()
++}
++fn tower_flow(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    flow(raw, tower_escape::patch_flow)
++}
++fn tower_anchors(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    let mut y: Byml = Byml::parse(raw)?;
++    if tower_escape::patch_anchor(&mut y) == 0 {
++        return Err(Error::Format("fq-layer: no anchor loads the collapsing tower ahead"));
++    }
++    y.write()
++}
++fn skull(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++    flow(raw, skull_kid_session::patch)
++}
++
++/// fasterquest.py's FILES: each file's rows' changes, in its order (host/mods.c's fasterquest_files has the same rows)
++fn files() -> Vec<(&'static str, Vec<Change>)> {
++    vec![
++        (SKIP_LOCK, vec![unlock as Change]),
++        ("Event/EventFlow/Dm_SY_Get.bfevfl.zs", vec![pace as Change, no_window]),
++        ("Event/EventFlow/Dm_SY_Treasurebox.bfevfl.zs", vec![pace as Change, no_window, chest_big]),
++        ("Event/EventFlow/Dm_SY_TreasureboxSmall.bfevfl.zs", vec![pace as Change, no_window, chest_small]),
++        (SETTING_TABLE, vec![chest_settings as Change]),
++        (ANALYZED_TABLE, vec![chest_analyzed as Change]),
++        ("Event/EventFlow/Dm_SY_Get_WithoutPlayer.bfevfl.zs", vec![no_window as Change]),
++        ("Event/EventFlow/GetPouchContent.bfevfl.zs", vec![short_pouch as Change]),
++        ("Event/EventFlow/Defeat_Ganon.bfevfl.zs", vec![tower_flow as Change]),
++        ("Banc/InsideGanonCastle/InsideGanonCastle_Dynamic.bcett.byml.zs", vec![tower_anchors as Change]),
++        ("Event/EventFlow/Npc_SkullKid_Child_02.bfevfl.zs", vec![skull as Change]),
++    ]
++}
++
++fn put(out: &Path, mask: u32, rel: &str, data: &[u8]) -> Res<()> {
++    let p: PathBuf = rel.split('/').fold(out.join(mask.to_string()).join("romfs"), |a, s| a.join(s));
++    if let Some(dir) = p.parent() {
++        fs::create_dir_all(dir)?;
++    }
++    fs::write(&p, data)?;
++    Ok(())
++}
++
++pub fn run(a: &[String]) -> Res<()> {
++    let mut romfs: Option<PathBuf> = None;
++    let mut out: Option<PathBuf> = None;
++    let mut below: BTreeMap<String, PathBuf> = BTreeMap::new();
++    let mut i: usize = 0;
++    while i < a.len() {
++        match a[i].as_str() {
++            "--romfs" if i + 1 < a.len() => (romfs, i) = (Some(PathBuf::from(&a[i + 1])), i + 2),
++            "--out" if i + 1 < a.len() => (out, i) = (Some(PathBuf::from(&a[i + 1])), i + 2),
++            "--list" if i + 1 < a.len() => {
++                for line in fs::read_to_string(&a[i + 1])?.lines() {
++                    if let Some((rel, file)) = line.split_once('=') {
++                        below.insert(rel.to_ascii_lowercase(), PathBuf::from(file));
++                    }
++                }
++                i += 2;
++            }
++            s => {
++                let (rel, file) = s.split_once('=').ok_or_else(|| Error::Msg(format!("fq-layer: {s} is not <rel>=<file>")))?;
++                below.insert(rel.to_ascii_lowercase(), PathBuf::from(file));
++                i += 1;
++            }
++        }
++    }
++    let (romfs, out) = match (romfs, out) {
++        (Some(r), Some(o)) => (r, o),
++        _ => return Err(Error::Msg("usage: ootrr fq-layer --romfs <romfs> --out <dir> <rel>=<file> ...".into())),
++    };
++    let mut rf: Romfs = Romfs::open(&romfs)?;
++    let _ = fs::remove_dir_all(&out);
++    fs::create_dir_all(&out)?;
++    let lower = |rel: &str| below.get(&rel.to_ascii_lowercase()).cloned();
++    let have = |rel: &str| -> Option<Vec<u8>> { lower(rel).and_then(|p| fs::read(p).ok()) };
++    // (the big chest events: the settings table's rows, the one below if there is one)
++    let mut ctx = Ctx { big: BTreeSet::new() };
++    {
++        let z: Vec<u8> = match have(SETTING_TABLE) {
++            Some(b) => b,
++            None => rf.read(SETTING_TABLE)?,
++        };
++        let mut y: Byml = Byml::parse(&rf.zs.decompress(&z)?)?;
++        ctx.big = chest_anim::settings(&mut y)?;
++    }
++    let mut made: usize = 0;
++    for (rel, rows) in files() {
++        // (the two chest flows call each other's entries by the names their maker gives: made together, the game's own for the
++        // one with no file below)
++        let pair: [&str; 2] = ["Event/EventFlow/Dm_SY_Treasurebox.bfevfl.zs", "Event/EventFlow/Dm_SY_TreasureboxSmall.bfevfl.zs"];
++        let partner: bool = pair.contains(&rel) && pair.iter().any(|r| lower(r).is_some());
++        let Some(z) = have(rel).or_else(|| if partner { rf.read(rel).ok() } else { None }) else { continue };
++        let packed: bool = rel.ends_with(".zs");
++        let raw: Vec<u8> = if packed { rf.zs.decompress(&z)? } else { z.clone() };
++        let id: Option<u32> = if packed { dict_id(&z) } else { None };
++        let mut ok: usize = 0;
++        for mask in 1u32..(1 << rows.len()) {
++            let mut data: Vec<u8> = raw.clone();
++            let mut failed: Option<Error> = None;
++            for (k, change) in rows.iter().enumerate() {
++                if mask >> k & 1 == 1 {
++                    match change(&data, &ctx) {
++                        Ok(d) => data = d,
++                        Err(e) => {
++                            failed = Some(e);
++                            break;
++                        }
++                    }
++                }
++            }
++            match failed {
++                Some(e) => eprintln!("fq-layer: {rel} (rows {mask:b}) cannot be changed over the file below: {e}"),
++                None => {
++                    put(&out, mask, rel, &if packed { zs::compress_raw(&data, id)? } else { data })?;
++                    ok += 1;
++                }
++            }
++        }
++        println!("fq-layer: {rel}: {ok} of {} made over the file below", (1u32 << rows.len()) - 1);
++        made += ok;
++    }
++    // ((the Story Scenes row, one mask) OOTRR's story skip, each flow on its own: one the file below has cut already is given as it is)
++    use story_skip as ss;
++    type Edit<'a> = Box<dyn Fn(&mut Bf) -> Res<()> + 'a>;
++    let medal: String = match ss::placed(&mut rf, &have, ss::RAURU_FILE, ss::RAURU_INDEX, ss::RAURU_EVENT, ss::RAURU_PARAM) {
++        Ok(m) => m,
++        Err(e) => {
++            eprintln!("fq-layer: Rauru's gift cannot be read: {e}");
++            String::new()
++        }
++    };
++    let flags = ootrr_core::flags_build::load(&mut rf)?;
++    let got_name: String = format!("IsGet.{medal}");
++    let got: Option<String> = flags.by_hash(ootrr_core::flags::hash_name(&got_name) as u64).is_some().then_some(got_name);
++    let mut story: Vec<(String, Edit)> = vec![
++        (ss::BRIDGE_FILE.into(), Box::new(|b: &mut Bf| { ss::patch_bridge(b)?; ss::patch_field_owl(b) })),
++        (ss::GIFT_FILE.into(), Box::new(ss::patch_gift)),
++        (ss::RIVER_FILE.into(), Box::new(ss::patch_river_owl)),
++        (ss::ARRIVE_FILE.into(), Box::new(|b: &mut Bf| { ss::patch_woods_owls(b)?; ss::patch_burning(b) })),
++        (ss::ARROWS_FILE.into(), Box::new(ss::patch_light_arrows)),
++    ];
++    if !medal.is_empty() {
++        let (m, g) = (medal.clone(), got.clone());
++        story.push((ss::DOOR_FILE.into(), Box::new(move |b: &mut Bf| { ss::patch_draw(b, &m, g.as_deref())?; ss::patch_escape(b) })));
++    }
++    for c in ss::SHEIK_CUTS.iter() {
++        story.push((ss::sheik_file(c.scene), Box::new(move |b: &mut Bf| ss::patch_sheik(b, c))));
++    }
++    for (rel, edit) in &story {
++        // (DoorOfTime gives Rauru's gift: made too when his scene is below, a seed's item in it)
++        let rauru: bool = rel == ss::DOOR_FILE && lower(ss::RAURU_FILE).is_some();
++        if lower(rel).is_none() && !rauru {
++            continue;
++        }
++        let z: Vec<u8> = match have(rel) {
++            Some(b) => b,
++            None => rf.read(rel)?,
++        };
++        let id: Option<u32> = dict_id(&z);
++        match flow(&rf.zs.decompress(&z)?, |b| edit(b)) {
++            Ok(d) => {
++                put(&out, 1, rel, &zs::compress_raw(&d, id)?)?;
++                made += 1;
++                println!("fq-layer: {rel}: made over the file below");
++            }
++            Err(e) => eprintln!("fq-layer: {rel} cannot be cut over the file below (it is given as it is): {e}"),
++        }
++    }
++    println!("fq-layer: {made} files made in {}", out.display());
++    Ok(())
++}
+diff --git a/randomizer/cli/src/main.rs b/randomizer/cli/src/main.rs
+index 1de581d..d824476 100644
+--- a/randomizer/cli/src/main.rs
++++ b/randomizer/cli/src/main.rs
+@@ -41,6 +41,7 @@ mod teleport_check;
+ mod teleport_cmd;
+ mod teleport_merge_cmd;
+ mod slice_cmd;
++mod fq_layer;   // ((Triforce) FasterQuest's Skips over the files below them
+ mod spot_cmd;
+ mod start_defaults_cmd;
+ mod treasure_cmd;
+@@ -415,6 +416,7 @@ fn main() -> ExitCode {
+         Some("slice-scan") => slice_cmd::scan_cmd(&a[1..]),
+         Some("pot-scan") => pot_scan_cmd::run(&a[1..]),
+         Some("rock-scan") => pot_scan_cmd::run_rocks(&a[1..]),
++        Some("fq-layer") => fq_layer::run(&a[1..]),   // (Triforce) FasterQuest's Skips over the files below them
+         Some("remake-pot-scan") => pot_scan_cmd::run_remake(&a[1..]),
+         Some("spot-audit") => spot_cmd::audit(&a[1..]),
+         Some("spot-regions") => spot_cmd::regions(&a[1..]),

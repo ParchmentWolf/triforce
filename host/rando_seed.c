@@ -65,7 +65,7 @@ static void remove_tree(const char *dir) {
     RemoveDirectoryA(dir);
 }
 
-/* OOTRR run with its arguments (argv[0] its program), its words into log: 1 when it ended well */
+/* OOTRR run with its arguments (argv[0] its program), its words into log: 1 when it ended well (host/mods.c too: hos_rando_run) */
 static int run(const char *const *argv, const char *log) {
 #ifdef _WIN32
     char line[8 * SEED_PATH];
@@ -137,6 +137,18 @@ static int seed_id(const char *path, char *out, size_t cap) {
         for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211ull, total++;
     fclose(f);
     return total && snprintf(out, cap, "user-%010llx", (unsigned long long)(h >> 24)) < (int)cap;
+}
+
+/* ((Triforce, 12-27) OOTRR's program in the game folder (randomizer-tool): 1, 0 none (host/mods.c's FasterQuest over a file below) */
+int hos_rando_tool(char *out, size_t cap) {
+    char game[MAX_PATH];
+    if (!game_dir(game, sizeof game)) return 0;
+#ifdef _WIN32
+    snprintf(out, cap, "%srandomizer-tool\\ootrr.exe", game);
+#else
+    snprintf(out, cap, "%srandomizer-tool/ootrr", game);
+#endif
+    return GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES;
 }
 
 static DWORD WINAPI make_seed(void *unused) {
