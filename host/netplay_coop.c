@@ -22,11 +22,13 @@
 
    Silver rupees have no record (no item get hands one over from outside its chest): a room's count is how many of its
    chests anyone has checked, set as the seed counts them (four flags in order, the fifth sets the room's solved flags), so
-   the rupees two players find add up. Small keys are handed over as any item, and the keys used are shared too: each
-   dungeon's keys we use (its SmallKeyNum down, its SmallKeyTotalNum not) are added to the lobby's count of that dungeon's
-   (NP_SV_ADD of OOTRR.Coop.<key>.Used.<dungeon>: the server sums them and tells everyone), and our keys are made the keys we
-   were given less the lobby's used (a door another opened is open here too, through the merged save). Uses not told yet
-   (made away from the lobby) are kept in the file's folder (coop_keys.txt) until they are. */
+   the rupees two players find add up. Small keys are handed over as any item, and our keys are made the keys we were given
+   less the keys the lobby used: each small key door's opened flag (IsChainLockDoorOpen.<door>, host/netplay_key_doors.h) is a
+   world flag, merged, so the doors open here are the lobby's (one two players opened counted once, as it stands in the game).
+   A key used here that opens none of those doors (its SmallKeyNum down, its SmallKeyTotalNum not, no listed door opening in
+   the moments after) is added to the lobby's count of such uses (NP_SV_ADD of OOTRR.Coop.<key>.Unlisted.<dungeon>: the server
+   sums any such count and tells everyone). Uses not told yet (made away from the lobby) are kept in the file's folder
+   (coop_keys.txt) until they are. */
 #include "hos.h"
 #include "hos_paths.h"
 #include "netplay_proto.h"
@@ -36,6 +38,7 @@
 #include <string.h>
 #include "cJSON.h"
 #include "save_files.h"
+#include "netplay_key_doors.h"
 
 int hos_oot_flag_named(Ctx *c, const char *name);
 int hos_oot_flag_named_set(Ctx *c, const char *name, int on);
@@ -96,16 +99,17 @@ static int64_t busy_since, last_poll;
 #define ROOMS 8
 static char *room_flags[ROOMS][6];   /* (each silver rupee room's: four counted, then its solved ones; NULL the end) */
 static int n_rooms;
-/* (each dungeon with small keys: our keys and the lobby's count of those used) */
-static const char *const dungeons[] = {"ForestTemple", "FireTemple", "WaterTemple", "ShadowTemple", "SpiritTemple", "BottomOfTheWell",
-                                       "GerudoTrainingGround", "InsideGanonCastle", "GerudoFortress", "InsideTheDekuTree", "DodongoCavern",
-                                       "InsideJabuJabuBelly", "IceCavern"};
-#define DUNGEONS (int)(sizeof dungeons / sizeof *dungeons)
+/* (each dungeon with small keys: our keys, its doors open, and the lobby's count of uses no listed door shows) */
+#define DUNGEONS (int)(sizeof key_doors / sizeof *key_doors)
+#define dungeons(d) key_doors[d].dungeon
+#define PENDING_NS 3000000000LL   /* (a use waits this long for its door's flag) */
 static struct {
-    uint32_t used_net;     /* (OOTRR.Coop.<key>.Used.<dungeon>'s hash) */
-    int used, used_known;  /* (the lobby's count, as the server last said) */
+    uint32_t used_net;     /* (OOTRR.Coop.<key>.Unlisted.<dungeon>'s hash) */
+    int used, used_known;  /* (the lobby's count of unlisted uses, as the server last said) */
     int unsent, inflight;  /* (ours not told yet; told and not summed back yet) */
-    int base, num, total, wrote;   /* (our keys as last read, base 0 not yet; wrote: what we set them to, -1 none) */
+    int pending;           /* (ours not matched to a door yet) */
+    int64_t pending_at;
+    int base, num, total, wrote, open;   /* (our keys as last read, base 0 not yet; wrote: set to, -1 none; doors open) */
 } dkey[DUNGEONS];
 /* (the game's changes are queued for its frame's applier, and a full queue ends the game: so many set a tick, the rest later) */
 #define BUDGET 24
@@ -155,7 +159,7 @@ static void keys_load(void) {
         char name[64];
         int n;
         if (sscanf(line, "%63s %d", name, &n) != 2) continue;
-        for (int d = 0; d < DUNGEONS; d++) if (!strcmp(name, dungeons[d])) dkey[d].unsent = n > 0 ? n : 0;
+        for (int d = 0; d < DUNGEONS; d++) if (!strcmp(name, dungeons(d))) dkey[d].unsent = n > 0 ? n : 0;
     }
     fclose(f);
 }
@@ -164,7 +168,7 @@ static void keys_save(void) {
     keys_path(p, sizeof p);
     FILE *f = fopen(p, "wb");
     if (!f) return;
-    for (int d = 0; d < DUNGEONS; d++) if (dkey[d].unsent) fprintf(f, "%s %d\n", dungeons[d], dkey[d].unsent);
+    for (int d = 0; d < DUNGEONS; d++) if (dkey[d].unsent) fprintf(f, "%s %d\n", dungeons(d), dkey[d].unsent);
     fclose(f);
 }
 
@@ -253,7 +257,7 @@ static void load(void) {
     cJSON_Delete(j);
     for (int d = 0; d < DUNGEONS; d++) {
         char n[96];
-        snprintf(n, sizeof n, "OOTRR.Coop.%s.Used.%s", seed_key, dungeons[d]);
+        snprintf(n, sizeof n, "OOTRR.Coop.%s.Unlisted.%s", seed_key, dungeons(d));
         dkey[d].used_net = hos_oot_name_hash(n), dkey[d].wrote = -1;
     }
     keys_load();
@@ -418,23 +422,45 @@ static void silver_tick(Ctx *c) {
     }
 }
 
-/* each dungeon's keys: ours used told to the lobby, and ours made the keys given less the lobby's used (not while an item get
-   plays, nor while ours wait to be told or summed back: the sum would give a key just used back) */
-static void keys_tick(Ctx *c, int giving) {
+/* a dungeon's small key doors open in our game (the lobby's, merged) */
+static int doors_open(Ctx *c, int d) {
+    int n = 0;
+    for (int k = 0; k < key_doors[d].n; k++) {
+        char nm[64];
+        snprintf(nm, sizeof nm, "IsChainLockDoorOpen.%llu", (unsigned long long)key_doors[d].door[k]);
+        n += hos_oot_flag_named(c, nm) == 1;
+    }
+    return n;
+}
+
+/* each dungeon's keys: ours used told to the lobby when no listed door shows them, and ours made the keys given less its
+   doors open and the lobby's other uses (not while an item get plays, nor while ours wait for a door or to be told or summed
+   back: the sum would give a key just used back) */
+static void keys_tick(Ctx *c, int giving, int64_t now) {
     const int s = hos_netplay_save_live(), lobby = s && hos_netplay_save_rando();
     int changed = 0;
     for (int d = 0; d < DUNGEONS; d++) {
         char nn[96], nt[96];
         int num, total;
-        snprintf(nn, sizeof nn, "DungeonInfo.%s.SmallKeyNum", dungeons[d]);
-        snprintf(nt, sizeof nt, "DungeonInfo.%s.SmallKeyTotalNum", dungeons[d]);
+        snprintf(nn, sizeof nn, "DungeonInfo.%s.SmallKeyNum", dungeons(d));
+        snprintf(nt, sizeof nt, "DungeonInfo.%s.SmallKeyTotalNum", dungeons(d));
         if (!hos_oot_int_named(c, nn, &num) || !hos_oot_int_named(c, nt, &total)) continue;
+        const int open = doors_open(c, d);
         if (dkey[d].wrote >= 0 && num == dkey[d].wrote) dkey[d].num = num, dkey[d].wrote = -1;   /* (ours set: no use) */
         if (dkey[d].base && dkey[d].wrote < 0 && total == dkey[d].total && num < dkey[d].num) {
-            dkey[d].unsent += dkey[d].num - num, changed = 1;
-            hos_log("netplay co-op: %d %s key(s) used here", dkey[d].num - num, dungeons[d]);
+            if (!dkey[d].pending) dkey[d].pending_at = now;
+            dkey[d].pending += dkey[d].num - num;
+            hos_log("netplay co-op: %d %s key(s) used here", dkey[d].num - num, dungeons(d));
         }
-        dkey[d].base = 1, dkey[d].total = total;
+        if (dkey[d].base && open > dkey[d].open && dkey[d].pending) {   /* (a listed door opened: its key shown by the door) */
+            const int k = open - dkey[d].open < dkey[d].pending ? open - dkey[d].open : dkey[d].pending;
+            dkey[d].pending -= k;
+        }
+        if (dkey[d].pending && now - dkey[d].pending_at > PENDING_NS) {   /* (no listed door: told as an unlisted use) */
+            dkey[d].unsent += dkey[d].pending, dkey[d].pending = 0, changed = 1;
+            hos_log("netplay co-op: a %s key used on a door not listed: told to the lobby", dungeons(d));
+        }
+        dkey[d].base = 1, dkey[d].total = total, dkey[d].open = open;
         if (dkey[d].wrote < 0) dkey[d].num = num;
         if (!lobby) continue;
         if (dkey[d].unsent && !dkey[d].inflight && budget > 0) {
@@ -443,11 +469,11 @@ static void keys_tick(Ctx *c, int giving) {
             memcpy(out + 1, &dkey[d].used_net, 4), memcpy(out + 5, &v, 4);
             if (hos_netplay_save_out(s, out, sizeof out)) dkey[d].unsent = 0, dkey[d].inflight = 1, changed = 1;
         }
-        if (giving || dkey[d].unsent || dkey[d].inflight || dkey[d].wrote >= 0 || budget <= 0) continue;
-        const int want = total - (dkey[d].used_known ? dkey[d].used : 0) > 0 ? total - (dkey[d].used_known ? dkey[d].used : 0) : 0;
+        if (giving || dkey[d].pending || dkey[d].unsent || dkey[d].inflight || dkey[d].wrote >= 0 || budget <= 0) continue;
+        const int used = open + (dkey[d].used_known ? dkey[d].used : 0), want = total - used > 0 ? total - used : 0;
         if (want != num && hos_oot_int_named_set(c, nn, want)) {
             dkey[d].wrote = want, budget--;
-            hos_log("netplay co-op: %s keys %d -> %d (given %d, the lobby used %d)", dungeons[d], num, want, total, dkey[d].used);
+            hos_log("netplay co-op: %s keys %d -> %d (given %d, doors open %d, other uses %d)", dungeons(d), num, want, total, open, used - open);
         }
     }
     if (changed) keys_save();
@@ -514,10 +540,11 @@ void hos_netplay_coop_tick(Ctx *c) {
                 for (int d = 0; d < DUNGEONS; d++) {   /* (the keys it used before: told to the lobby) */
                     char nm[96];
                     int num, total;
-                    snprintf(nm, sizeof nm, "DungeonInfo.%s.SmallKeyNum", dungeons[d]);
+                    snprintf(nm, sizeof nm, "DungeonInfo.%s.SmallKeyNum", dungeons(d));
                     const int has = hos_oot_int_named(c, nm, &num);
-                    snprintf(nm, sizeof nm, "DungeonInfo.%s.SmallKeyTotalNum", dungeons[d]);
-                    if (has && hos_oot_int_named(c, nm, &total) && total > num) dkey[d].unsent += total - num;
+                    snprintf(nm, sizeof nm, "DungeonInfo.%s.SmallKeyTotalNum", dungeons(d));
+                    const int open = doors_open(c, d);
+                    if (has && hos_oot_int_named(c, nm, &total) && total - num > open) dkey[d].unsent += total - num - open;
                 }
                 keys_save();
             }
@@ -549,7 +576,7 @@ void hos_netplay_coop_tick(Ctx *c) {
             hos_oot_flag_named_set(c, "OOTRR.AP.Pending", 1);
         }
     }
-    keys_tick(c, giving);
+    keys_tick(c, giving, now);
     tell_checks();
     ReleaseSRWLockExclusive(&g_lock);
 }
