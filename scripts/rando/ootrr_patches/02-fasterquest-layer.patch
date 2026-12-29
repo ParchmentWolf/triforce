@@ -1,9 +1,9 @@
 diff --git a/randomizer/cli/src/fq_layer.rs b/randomizer/cli/src/fq_layer.rs
 new file mode 100644
-index 0000000..8c04c61
+index 0000000..2cd6874
 --- /dev/null
 +++ b/randomizer/cli/src/fq_layer.rs
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,290 @@
 +//! (Triforce) `fq-layer`: FasterQuest's Skips over the files below them. Triforce's FasterQuest rows are copies of the game's own
 +//! files made at its build (Triforce's scripts/add_anims/fasterquest.py); where a mod or a randomizer seed brings its own copy of
 +//! one, the game runs this at its start to make that row's changes over the copy below instead, with OOTRR's own edits (the ones
@@ -76,11 +76,26 @@ index 0000000..8c04c61
 +fn short_pouch(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
 +    flow(raw, short_get::patch)
 +}
++/// (as OOTRR's own big chests check theirs: a changed chest flow whose events do not all lead somewhere sound is not given)
++fn sound(f: &ootrr_core::bfevfl::Flow, what: &str) -> Res<()> {
++    match ootrr_core::dungeon_credit::sound(f).first() {
++        Some(m) => Err(Error::Msg(format!("fq-layer: the {what} chest flow is broken, {m}"))),
++        None => Ok(()),
++    }
++}
 +fn chest_small(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
-+    flow(raw, |b| chest_anim::clone_chain(first(b)?).map(|_| ()))
++    flow(raw, |b| {
++        let f = first(b)?;
++        chest_anim::clone_chain(f)?;
++        sound(f, "small")
++    })
 +}
 +fn chest_big(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
-+    flow(raw, |b| chest_anim::reroute(first(b)?).map(|_| ()))
++    flow(raw, |b| {
++        let f = first(b)?;
++        chest_anim::reroute(f)?;
++        sound(f, "big")
++    })
 +}
 +/// (only the rows the game's own table has: a seed's own big chest events, its keys' and compasses' and the like, keep the big
 +/// chest scene's settings, as their entries are not rerouted to the small chest flow and play the big chest scene still)
