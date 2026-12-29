@@ -230,8 +230,12 @@ static void flat_fp_camera(Ctx *c) {
     t_last = now;
     const double lx = g_fp_look[0] / 32767.0, ly = g_fp_look[1] / 32767.0;
     if (fabs(lx) > 0.15) yaw = wrap_pi(yaw - lx * 2.1 * dt);   /* (some 120 degrees a second at the stick's edge) */
-    if (fabs(ly) > 0.15) pitch = fmax(-1.2, fmin(1.2, pitch - ly * 1.6 * dt));
-    else if (!g_fp_keep) pitch -= copysign(fmin(2.62 * dt, fabs(pitch) * (1 - exp(-6.0 * dt))), pitch);   /* (let go: back level) */
+    if (g_fp_keep) {   /* (a projectile's: the stick turns it, and it stays where it was aimed) */
+        if (fabs(ly) > 0.15) pitch = fmax(-1.2, fmin(1.2, pitch - ly * 1.6 * dt));
+    } else {   /* (C-up's alone: toward the stick's height, as the shield's aim; let go, back level) */
+        const double to = fabs(ly) > 0.15 ? -1.2 * (ly - copysign(0.15, ly)) / 0.85 : 0;
+        pitch += (to - pitch) * (1 - exp(-8.0 * dt));
+    }
     const double fx = sin(yaw), fz = cos(yaw), cp = cos(pitch);
     const int child = oot_game_childhood();
     const double up = child ? 0.97 : 1.43, ahead = child ? 0.12 : 0.16;   /* (his eyes) */
