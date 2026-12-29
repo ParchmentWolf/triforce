@@ -18,8 +18,8 @@ import zstandard
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [HERE, os.path.join(ROOT, "scripts", "add_anims"), os.path.join(ROOT, "nx2"), os.path.join(ROOT, "scripts", "vr_text")]
+import byml  # noqa: E402  (ours before add_anims': it puts its own folder, with a byml.py of its own, first)
 import add_anims  # noqa: E402
-import byml  # noqa: E402
 import sarc  # noqa: E402
 
 PUPPET = "NetPuppet_%s"

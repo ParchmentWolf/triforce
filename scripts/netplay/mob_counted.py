@@ -13,8 +13,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [os.path.join(ROOT, "scripts", "netplay"), os.path.join(ROOT, "scripts", "add_anims"), os.path.join(ROOT, "nx2")]
+import byml  # noqa: E402  (ours before add_anims': it puts its own folder, with a byml.py of its own, first)
 import add_anims  # noqa: E402
-import byml  # noqa: E402
 
 M64 = 0xffffffffffffffff
 
