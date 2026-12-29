@@ -27,8 +27,12 @@
    from then on, for this run. The netplay-flag-hunting branch (NETPLAY_FLAG_HUNTING 1) also writes it to
    netplay/lowered.txt, read again at the next start, for scripts/netplay/lowered_review.py to compare with the list's.
    Values by class: owned items (0 or 1; the bottles too, their contents apart), counts (tokens, heart pieces, the hearts'
-   and magic's most), and as the lobby's rules say: ammo, masks, rupees, the bottles' contents; a randomizer lobby keeps the
-   counts and the trade sequences each player's own (its counts from the collected flags: to come).
+   and magic's most), and as the lobby's rules say: ammo, masks, rupees, the bottles' contents.
+
+   A randomizer lobby shares no values at all and takes nothing back: its saves are merged (a flag up anywhere is up for all,
+   a quest the furthest anyone is), so players can split up or play at different times. What each finds there is shared by
+   host/netplay_coop.c instead, which owns the flags and keys that show a location was checked (none of them shared here):
+   each player's items come from the seed's own item gets, the partners' finds handed over in the game.
 
    The game data's manager gdm (gpu/vk/oot_game_data.h), a section a kind (+0x60 each): the Bools' at +0 (entries 0x18
    bytes, the live bit +0x16), the Ints' at +0xc0 (0x28 bytes: +0x18 the default, +0x1c the live value, +0x20 the saved),
@@ -329,10 +333,10 @@ static int32_t step_of(uint64_t eents, uint32_t k) {
 
 /* whether this lobby shares a value (its class, the lobby's rules) */
 static int value_shared(uint32_t i) {
-    const int rando = rules.type == NP_LOBBY_RANDOMIZER;
+    if (rules.type == NP_LOBBY_RANDOMIZER) return 0;   /* (each player's items its own seed's gets: host/netplay_coop.c) */
     switch (list.vcls[i]) {
     case V_OWNED: return 1;
-    case V_COUNT: case V_TRADE: case V_MOST: return !rando;
+    case V_COUNT: case V_TRADE: case V_MOST: return 1;
     case V_AMMO: return (rules.sync & NP_SYNC_AMMO) != 0;
     case V_MASK: return (rules.sync & NP_SYNC_MASKS) != 0;
     case V_RUPEES: return (rules.sync & NP_SYNC_RUPEES) != 0;
@@ -545,6 +549,10 @@ static void holds_clear(void) {
     for (uint32_t i = 0; i < list.nv; i++) vhold[i] = INT32_MIN;
 }
 
+/* host/netplay_coop.c: whether our save is in the lobby's now (its session, 0 not), and the lobby a randomizer's */
+int hos_netplay_save_live(void) { return phase == P_LIVE ? session : 0; }
+int hos_netplay_save_rando(void) { return rules.type == NP_LOBBY_RANDOMIZER; }
+
 /* host/netplay_puppet.c: once a frame while Link is in a steady map (event: one plays; map: when that map began; scene: its
    place's np_scene_id; variant: the map's of its place, np_place) */
 void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsigned variant) {
@@ -552,6 +560,17 @@ void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
     if (!list.ok) return;
     const uint64_t gdm = ld64(ld64(GDM_SLOT));
     if (!gdm || !resolve(gdm)) return;
+    {   /* (a Randomizer co-op's location flags and keys: host/netplay_coop.c's, never shared here) */
+        int hos_netplay_coop_owns(int key, uint64_t v);
+        static int coop_marked;
+        if (!coop_marked && hos_netplay_coop_owns(-1, 0)) {
+            int n = 0;
+            for (uint32_t g = 0; g < list.nb + list.nk; g++)
+                if (hos_netplay_coop_owns(g >= list.nb, g < list.nb ? list.bools[g] : list.keys[g - list.nb])) SET(own, g), n++;
+            coop_marked = 1;
+            hos_log("netplay: %d of the shared flags and keys show a location checked: the co-op's, not shared here", n);
+        }
+    }
     const int64_t now = hos_now_ns();
     memset(local, 0, sizeof local);   /* (every frame: a one-off is up a frame or a few) */
     const uint64_t bents = ld64(gdm + 0x18), kents = ld64(gdm + 0xc60), eents = ld64(gdm + ENUMS + 0x18), ients = ld64(gdm + INTS + 0x18);
@@ -650,11 +669,11 @@ void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
            count, so an event or a map's load while it runs costs it nothing, and another map's load counts afresh) */
         if (new_map) mirror_best = -1, mirror_stall = 0;
         if (event) return;
-        const int left = apply(c, gdm, 1, now);
+        const int left = apply(c, gdm, rules.type != NP_LOBBY_RANDOMIZER, now);   /* (a randomizer lobby's: merged, nothing taken back) */
         if (mirror_best < 0 || left < mirror_best) mirror_best = left, mirror_stall = 0;
         else mirror_stall++;
         if (!left || mirror_stall >= MIRROR_STALL) {
-            if (left) {
+            if (left && rules.type != NP_LOBBY_RANDOMIZER) {
                 const int h = hold_back((const uint8_t (*)[PAGE])offer);
                 hos_log("netplay: %d of our save's values did not take the lobby's: %d held back, not told", left, h);
             }
@@ -666,7 +685,7 @@ void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
     }
     default: break;
     }
-    if (new_map) {   /* (a map loaded: a save's or a reload's, nothing of it the lobby has not) */
+    if (new_map && rules.type != NP_LOBBY_RANDOMIZER) {   /* (a map loaded: a save's or a reload's, nothing of it the lobby has not) */
         phase = P_MIRROR, mirror_best = -1, mirror_stall = 0;
         return;
     }

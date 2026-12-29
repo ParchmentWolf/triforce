@@ -1,0 +1,164 @@
+diff --git a/randomizer/cli/src/coop.rs b/randomizer/cli/src/coop.rs
+new file mode 100644
+index 0000000..e2a8fc9
+--- /dev/null
++++ b/randomizer/cli/src/coop.rs
+@@ -0,0 +1,98 @@
++//! (Triforce) A co-op seed: `build --coop` gives every shuffled location a record of the mailbox an Archipelago slot's mod
++//! has (crate::ap), so another player's find there can be handed over in this game too, and writes `coop.json` beside the
++//! mod's files: the seed's key, then each location's record, item and the flags and keys that show it was checked (as an
++//! Archipelago slot's detect: crate::ap::export).
++
++use std::collections::BTreeMap as BM;
++use std::collections::BTreeSet as BS;
++use std::path::Path as P;
++
++use ootrr_core::ap::checks;
++use ootrr_core::ap::export::Detect;
++use ootrr_core::ap::mailbox::{Record, Style};
++use ootrr_core::error::Res;
++use ootrr_core::json::Json;
++use ootrr_core::settings::seed::SeedFile;
++use ootrr_core::slice::data::{Away, Data};
++
++pub const FILE: &str = "coop.json";
++
++pub struct Coop {
++    pub key: String,
++    pub recs: Vec<Record>,
++    pub marks: Vec<String>,
++    pub given: Vec<String>,
++    pub table: Json,
++    pub left_out: Vec<String>,
++}
++
++/// A record's name, as host/ap_game.c names one: the first 12 hex digits of the SHA-256 of its parts, NUL between them.
++pub fn key(a: &str, b: &str) -> String {
++    ootrr_core::settings::digest::sha256_hex(format!("{a}\0{b}").as_bytes())[..12].to_string()
++}
++
++pub fn prepare(seed: &SeedFile) -> Res<Coop> {
++    let d: Data = Data::load()?;
++    let det: Detect = Detect::load()?;
++    let shared: BS<String> = det.shared(&d);
++    let marks: BM<String, String> = checks::wanted(&d, seed.placements.keys().map(|s| s.as_str()))?;
++    let given: Vec<String> = checks::given(&ootrr_core::slice::support::plan(&seed.settings()?.settings)?, &marks);
++    let mut recs: Vec<Record> = Vec::new();
++    let mut rows: Vec<Json> = Vec::new();
++    let mut left_out: Vec<String> = Vec::new();
++    for (loc, item) in &seed.placements {
++        let (mut flags, mut keys): (BS<String>, BS<String>) = det.of(&d, loc);
++        flags.retain(|x| !shared.contains(x));
++        keys.retain(|x| !shared.contains(x));
++        if let Some(m) = marks.get(loc) {
++            flags.insert(m.clone());
++        }
++        let k: String = key("coop", loc);
++        let r: Record = match Record::of(&d, &k, item) {
++            Ok(r) => r,
++            Err(e) => {
++                left_out.push(format!("{loc} ({item}): {e}"));
++                continue;
++            }
++        };
++        if flags.is_empty() && keys.is_empty() {
++            left_out.push(format!("{loc} ({item}): nothing shows it was checked"));
++            continue;
++        }
++        // (the item's picture in a notice: UI/Tex/Icon/<actor>, a family's first tier's)
++        let icon: String = match &r.style {
++            Style::Get(a) | Style::Window(a) | Style::Tiers(_, a) | Style::Dungeon(a, _, _) => a.clone(),
++            Style::Rupees(n) => ootrr_core::ap::mailbox::RUPEES.iter().find(|x| x.1 == *n).map(|x| x.0.to_string()).unwrap_or_default(),
++        };
++        rows.push(
++            Json::obj()
++                .with("name", Json::Str(loc.clone()))
++                .with("item", Json::Str(item.clone()))
++                .with("icon", Json::Str(icon))
++                .with("rec", Json::Str(k))
++                .with("quiet", Json::Bool(r.quiet()))
++                .with("flags", Json::strs(flags.iter().map(|x| x.as_str())))
++                .with("keys", Json::strs(keys.iter().map(|x| x.as_str()))),
++        );
++        recs.push(r);
++    }
++    let dungeon: Vec<_> = recs
++        .iter()
++        .filter_map(|r| match &r.style {
++            Style::Dungeon(_, k, dg) => Some((*k, *dg)),
++            _ => None,
++        })
++        .collect();
++    ootrr_core::slice::data::set_extra_dungeon_items(dungeon);
++    ootrr_core::slice::data::set_away(Away { marks: marks.clone(), ..Default::default() });
++    let k: String = key("coop", &seed.seed);
++    let table: Json = Json::obj().with("seed_key", Json::Str(k.clone())).with("locations", Json::Arr(rows));
++    Ok(Coop { key: k, recs, marks: marks.into_values().collect(), given, table, left_out })
++}
++
++pub fn write(root: &P, c: &Coop) -> Res<()> {
++    let mut t: String = c.table.pretty();
++    t.push('\n');
++    std::fs::write(root.join(FILE), t)?;
++    Ok(())
++}
+diff --git a/randomizer/cli/src/main.rs b/randomizer/cli/src/main.rs
+index f87205d..1365d2b 100644
+--- a/randomizer/cli/src/main.rs
++++ b/randomizer/cli/src/main.rs
+@@ -7,6 +7,7 @@ mod check_catalog;
+ mod check_msbt;
+ mod check_rstbl;
+ mod check_sarc;
++mod coop;
+ mod deku_bridge_cmd;
+ mod door_fix_cmd;
+ mod door_open_cmd;
+diff --git a/randomizer/cli/src/slice_cmd.rs b/randomizer/cli/src/slice_cmd.rs
+index d327396..5947ff1 100644
+--- a/randomizer/cli/src/slice_cmd.rs
++++ b/randomizer/cli/src/slice_cmd.rs
+@@ -118,6 +118,7 @@ pub fn build(a: &[String]) -> Res<()> {
+     let mut cos: Cosmetics = Cosmetics::default();
+     let mut update: Option<String> = None;
+     let mut with_update: bool = false;
++    let mut coop: bool = false;
+     let mut i: usize = 0;
+     while i < a.len() {
+         if a[i] == "--update" {
+@@ -125,6 +126,11 @@ pub fn build(a: &[String]) -> Res<()> {
+             i += 2;
+             continue;
+         }
++        if a[i] == "--coop" {
++            coop = true;
++            i += 1;
++            continue;
++        }
+         if a[i] == "--include-update" {
+             with_update = true;
+             i += 1;
+@@ -223,7 +229,22 @@ pub fn build(a: &[String]) -> Res<()> {
+             cos.title = false;
+         }
+     }
+-    let b: Built = slice::build_for(&seed, romfs, P::new(load), name, host)?;
++    // (Triforce) a co-op seed: every location's record, for another player's find there (crate::coop)
++    let b: Built = if coop {
++        let c: crate::coop::Coop = crate::coop::prepare(&seed)?;
++        let mut hook = |rf: &mut ootrr_core::romfs::Romfs, work: &P, outs: &mut Vec<ootrr_core::staging::Out>| -> Res<()> {
++            ootrr_core::ap::stage(rf, outs, work, &c.key, &c.recs, &c.marks, &c.given)
++        };
++        let b: Built = slice::edit::build_for_with(&seed, romfs, P::new(load), name, host, Some(&mut hook))?;
++        crate::coop::write(&b.root, &c)?;
++        println!("co-op: {} locations handed over to the other players, {} left out", c.recs.len(), c.left_out.len());
++        for l in &c.left_out {
++            println!("co-op: left out: {l}");
++        }
++        b
++    } else {
++        slice::build_for(&seed, romfs, P::new(load), name, host)?
++    };
+     let c: &BuildCounts = &b.counts;
+     print!("{}", b.report);
+     if cos.title {
