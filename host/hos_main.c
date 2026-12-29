@@ -1036,6 +1036,8 @@ static void oot_inventory_refresh(Ctx *c, int64_t now) {
         if (loaded) hos_oot_skips_tick(c);
         void hos_ap_game_tick(Ctx *c);   /* ((Triforce) an Archipelago slot's checks and items: host/ap_game.c */
         if (loaded) hos_ap_game_tick(c);
+        void hos_netplay_coop_tick(Ctx *c);   /* ((Triforce) NetPlay's Randomizer co-op: host/netplay_coop.c */
+        if (loaded) hos_netplay_coop_tick(c);
         /* ((Triforce) the map and Link's age, logged when either changes: the window after a crash says "while you were
            playing" from these lines (host/hos_crash_dialog.h), and a log's reader sees where a problem happened */
         static char logged[100];
@@ -1624,6 +1626,7 @@ int hos_oot_flag_named(Ctx *c, const char *name) {
     const uint64_t mgr = oot_singleton(c, OOT_GAMEDATA_SLOT), entry = mgr ? oot_gd_bool(c, mgr, oot_murmur3(name)) : 0;
     return entry ? recomp_load8(c, entry + 22) & 1 : -1;
 }
+uint32_t hos_oot_name_hash(const char *name) { return oot_murmur3(name); }   /* ((Triforce) a GameData name's hash, as the game's */
 int hos_oot_flag_named_set(Ctx *c, const char *name, int on) {
     const int now = hos_oot_flag_named(c, name);
     if (now < 0) return 0;
@@ -2744,6 +2747,19 @@ int64_t hos_oot_player_seen_ns(void) {
    16 bytes each, the id (u64) at +0 and the value at +12 (a save's taken heart pieces and containers read 1 there, the rest
    0). *at keeps where id was found, so a read after the first is one entry, not a search (-1: not found yet). Read only,
    each address checked to be the guest's */
+/* ((Triforce) host/netplay_coop.c) a Bool64bitKey set, through the game's own setter (f_83781720: x0 the manager, x1 the value,
+   x2 the key), queued for the frame's applier as the game's own change. 1 when called */
+int hos_oot_gamedata_bool64_set(Ctx *c, uint64_t id) {
+    A64Fn set = a64_lookup(0x83781720ULL);
+    const uint64_t mgr = oot_singleton(c, OOT_GAMEDATA_SLOT);
+    if (!set || !mgr) return 0;
+    const Ctx saved = *c;
+    c->x[31] = (c->x[31] - 0x100) & ~0xfULL;
+    c->x[0] = mgr, c->x[1] = 1, c->x[2] = id;
+    set(c);
+    *c = saved;
+    return 1;
+}
 int hos_oot_gamedata_bool64(uint64_t id, int *at) {
     const uint64_t *holder = hos_guest_range(0x84c9e180ULL, 8);   /* (OOT_GAMEDATA_SLOT) */
     const uint64_t *mgr_at = holder && *holder ? hos_guest_range(*holder, 8) : NULL;

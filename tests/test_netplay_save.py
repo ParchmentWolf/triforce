@@ -161,6 +161,7 @@ void hos_netplay_save_seeded(int s) { (void)s; }
 int hos_netplay_save_state(int s) { (void)s; return state_now; }
 void hos_netplay_flag_out(const NpFlagEvent *e) { (void)e; }
 int hos_netplay_flag_in(NpFlagEvent *e) { (void)e; return 0; }
+int hos_netplay_coop_owns(int key, uint64_t v) { (void)key, (void)v; return 0; }   /* (host/netplay_coop.c: no co-op here) */
 
 static void table_put(uint64_t table, uint32_t size, uint32_t hash, uint32_t idx) {
     for (uint32_t i = hash % size;; i = i + 1 < size ? i + 1 : 0)
@@ -301,9 +302,14 @@ def check_source():
     check("if (new_map) mirror_best = -1, mirror_stall = 0;\n        if (event) return;" in mirror,
           "netplay_save.c: an event or another map's load counts against the mirror")
     check("mirror_stall >= MIRROR_STALL" in mirror and "hold_back(" in mirror, "netplay_save.c: a mirror that gives up does not hold back what is left")
-    live = sav[sav.index("if (new_map) {   /* (a map loaded"):]
+    live = sav[sav.index("if (new_map && rules.type != NP_LOBBY_RANDOMIZER) {   /* (a map loaded"):]
     check(live.index("holds_release(") < live.index("tell_lobby((const uint8_t (*)[PAGE])offer, 0);"),
           "netplay_save.c: the holds are not let go before anything is told")
+    # (a randomizer lobby: no values shared, its saves merged with nothing taken back or held, its location flags the co-op's)
+    check("if (rules.type == NP_LOBBY_RANDOMIZER) return 0;" in sav, "netplay_save.c: a randomizer lobby still shares values")
+    check("apply(c, gdm, rules.type != NP_LOBBY_RANDOMIZER, now)" in mirror and "if (left && rules.type != NP_LOBBY_RANDOMIZER)" in mirror,
+          "netplay_save.c: a randomizer lobby's save is mirrored (taken back or held), not merged")
+    check("hos_netplay_coop_owns(g >= list.nb" in sav, "netplay_save.c: the co-op's location flags are shared as world flags")
     check("!BIT(held, g)" in sav and "elevel[k] != ehold[k]" in sav and "vlocal[i] == vhold[i]" in sav,
           "netplay_save.c: tell_lobby tells what a mirror left held")
 

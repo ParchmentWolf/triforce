@@ -208,7 +208,8 @@ static DWORD WINAPI make_seed(void *unused) {
     if (GetFileAttributesA(final_dir) == INVALID_FILE_ATTRIBUTES) {   /* (the same world made before: that file, as it is) */
         snprintf(log, sizeof log, "%s%cbuild.log", making, sep);
         snprintf(name, sizeof name, "OOTRR-%s", seed);
-        const char *build[] = {tool, "build", seed_file, hos_romfs_dir, mods, name, "--host", "hookshot", NULL};
+        /* (--coop: every location's record, for a NetPlay partner's find there: ootrr_patches/03-netplay-coop.patch) */
+        const char *build[] = {tool, "build", seed_file, hos_romfs_dir, mods, name, "--host", "hookshot", "--coop", NULL};
         char made[SEED_PATH], kept[SEED_PATH];
         snprintf(made, sizeof made, "%s%c%s", mods, sep, name);
         snprintf(kept, sizeof kept, "%s%cseed", making, sep);
@@ -335,3 +336,67 @@ int hos_rando_seed_had(const char *path) {
 
 /* host/ap_files.c: OOTRR run as Generate runs it (its words into log): 1 when it ended well */
 int hos_rando_run(const char *const *argv, const char *log) { return run(argv, log); }
+
+/* ((Triforce) NetPlay's Randomizer co-op, host/netplay_coop.c) A file whose seed was made before co-op (no seed\coop.json):
+   its seed's game files made again with --coop on a thread of their own, into the file's seed-coop, which the next start puts
+   in place of seed (hos_rando_coop_swap: the files are read from disk while the game runs, so not before). Its saves are
+   untouched: the same seed, the same world */
+static volatile LONG coop_state;   /* (0 idle, 1 making, 2 ready for the next start, 3 failed) */
+static char coop_dir[SEED_PATH];
+static DWORD WINAPI coop_make(void *unused) {
+    (void)unused;
+#ifdef _WIN32
+    const char sep = '\\';
+#else
+    const char sep = '/';
+#endif
+    char tool[SEED_PATH], seed_file[SEED_PATH], making[SEED_PATH], mods[SEED_PATH], log[SEED_PATH], made[SEED_PATH], ready[SEED_PATH];
+    if (!hos_rando_tool(tool, sizeof tool) || !hos_romfs_dir) return InterlockedExchange(&coop_state, 3), 0;
+    snprintf(seed_file, sizeof seed_file, "%s%cseed.ootrr", coop_dir, sep);
+    snprintf(making, sizeof making, "%s%c.coop-making", coop_dir, sep);
+    snprintf(mods, sizeof mods, "%s%cmod", making, sep);
+    snprintf(log, sizeof log, "%s%cbuild.log", making, sep);
+    snprintf(made, sizeof made, "%s%cOOTRR-coop", mods, sep);
+    snprintf(ready, sizeof ready, "%s%cseed-coop", coop_dir, sep);
+    remove_tree(making), remove_tree(ready);
+    if (!CreateDirectoryA(making, NULL)) return InterlockedExchange(&coop_state, 3), 0;
+    hos_log("randomizer: this file's seed was made before co-op: its game files made again for it (%s)", coop_dir);
+    const char *build[] = {tool, "build", seed_file, hos_romfs_dir, mods, "OOTRR-coop", "--host", "hookshot", "--coop", NULL};
+    if (!run(build, log) || !MoveFileA(made, ready)) {
+        hos_log("randomizer: the co-op game files could not be made: OOTRR's words are in %s", log);
+        return InterlockedExchange(&coop_state, 3), 0;
+    }
+    remove_tree(making);
+    hos_log("randomizer: the co-op game files are made (%s): in place at the next start", ready);
+    InterlockedExchange(&coop_state, 2);
+    return 0;
+}
+/* host/netplay_coop.c: the running file's seed made again for co-op (dir: the file's folder). 1 started or ready already */
+int hos_rando_coop_remake(const char *dir) {
+    const LONG st = InterlockedCompareExchange(&coop_state, 0, 0);
+    if (st == 1 || st == 2) return 1;
+    snprintf(coop_dir, sizeof coop_dir, "%s", dir);
+    InterlockedExchange(&coop_state, 1);
+    HANDLE t = CreateThread(NULL, 0, coop_make, NULL, 0, NULL);
+    if (!t) return InterlockedExchange(&coop_state, 3), 0;
+    CloseHandle(t);
+    return 1;
+}
+int hos_rando_coop_state(void) { return (int)InterlockedCompareExchange(&coop_state, 0, 0); }
+/* host/mods.c, at the start before the seed's files are read: a seed made again for co-op put in place of the old one */
+void hos_rando_coop_swap(const char *dir) {
+    char ready[SEED_PATH], json[SEED_PATH], seed[SEED_PATH], old[SEED_PATH];
+    snprintf(ready, sizeof ready, "%s\\seed-coop", dir);
+    snprintf(json, sizeof json, "%s\\coop.json", ready);
+    if (GetFileAttributesA(json) == INVALID_FILE_ATTRIBUTES) return;
+    snprintf(seed, sizeof seed, "%s\\seed", dir);
+    snprintf(old, sizeof old, "%s\\seed-old", dir);
+    remove_tree(old);
+    if (GetFileAttributesA(seed) != INVALID_FILE_ATTRIBUTES && !MoveFileA(seed, old)) return;
+    if (!MoveFileA(ready, seed)) {
+        MoveFileA(old, seed);
+        return;
+    }
+    remove_tree(old);
+    hos_log("randomizer: the seed's co-op game files are in place (%s)", seed);
+}

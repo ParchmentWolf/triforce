@@ -294,6 +294,11 @@ static void found_say(char kind, const char *fmt, ...) {
     ReleaseSRWLockExclusive(&lock);
     InterlockedExchange(&found_n, k);
 }
+/* ((Triforce) host/netplay_coop.c: a Randomizer co-op partner's find handed over to us: "Eden found [icon] Progressive Hookshot." */
+void hos_netplay_found_note(const char *icon, const char *who, const char *name) {
+    found_say('i', "%s\t%s found\t%s.", icon ? icon : "", who && who[0] ? who : "A player", name);
+}
+void hos_netplay_found_line(const char *text) { found_say('d', "%s", text); }
 /* host/netplay_mobs.c: our game beat a boss (its target), told to the lobby */
 void hos_netplay_say_cleared(int target) {
     if (beaten_boss(target)) InterlockedExchange(&cleared_say, target + 1);
@@ -1181,6 +1186,13 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
             const int sess = save_session;
             ReleaseSRWLockExclusive(&save_lock);
             found_frame(p[0], p + 1, at - 1, sess);
+            {   /* ((Triforce) a Randomizer co-op's checks among them: host/netplay_coop.c, with who found them ("" the lobby's own) */
+                void hos_netplay_coop_heard(const char *who, const uint8_t *items, size_t n);
+                char who[NP_NAME + 1] = "";
+                if (p[0] != NP_SERVER_ID && p[0] != my_id && p[0] >= 1 && p[0] <= NP_MAX_PLAYERS)
+                    AcquireSRWLockShared(&peers_lock), snprintf(who, sizeof who, "%s", peers[p[0]].name), ReleaseSRWLockShared(&peers_lock);
+                hos_netplay_coop_heard(who, p + 1, at - 1);
+            }
         }
         return 1;
     default: return 1;

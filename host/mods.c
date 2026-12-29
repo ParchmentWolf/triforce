@@ -1028,6 +1028,8 @@ static void rando_seed_scan(void) {
     int first = 0;
     const char *dir = hos_save_files_dir(&first);
     if (!dir || (hos_save_files_mode() != SAVE_MODE_RANDO && hos_save_files_mode() != SAVE_MODE_AP)) return;
+    void hos_rando_coop_swap(const char *dir);   /* ((Triforce) host/rando_seed.c: a seed made again for NetPlay's co-op, put in place */
+    if (hos_save_files_mode() == SAVE_MODE_RANDO) hos_rando_coop_swap(dir);
     char romfs[MAX_PATH];
     snprintf(romfs, sizeof romfs, "%s\\seed\\romfs", dir);
     if (GetFileAttributesA(romfs) == INVALID_FILE_ATTRIBUTES) {
