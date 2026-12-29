@@ -9,8 +9,9 @@ record asked for with Recv and Pending is had a tick later, the network's calls 
   and a notice says who found what (none for a quiet one: rupees); one already had is not handed over again;
 - the lobby's checks heard before the table is read are kept for it;
 - a silver rupee room counts everyone's checks: its four flags in order, the solved ones at the fifth;
-- a key used here is added to the lobby's count of that dungeon's (NP_SV_ADD), and our keys are made the keys given less the
-  lobby's used once the sum comes back (none taken while ours wait);
+- our keys are made the keys given less the dungeon's small key doors open (merged: a partner's door takes one here too, a door
+  opened by two counted once) and the lobby's uses on doors not listed: a key used here with no listed door opening is added
+  to that count (NP_SV_ADD) once its door had time to show, none taken while ours wait;
 - the sources: the seed built with --coop, netplay_save.c leaves the co-op's flags alone, hos_main.c ticks it.
 
 python -I -B tests/test_netplay_coop.py [--cc gcc]
@@ -141,9 +142,9 @@ static void heard(const char *who, const char *rec) {
     const uint32_t h = net(rec);
     memcpy(p + 1, &h, 4), hos_netplay_coop_heard(who, p, 5);
 }
-static void lobby_used(int32_t v) {   /* (the server's sum of the Forest Temple's keys used) */
+static void lobby_used(int32_t v) {   /* (the server's sum of the Forest Temple's unlisted uses) */
     uint8_t p[9] = {NP_SV_COUNT};
-    const uint32_t h = hos_oot_name_hash("OOTRR.Coop.k.Used.ForestTemple");
+    const uint32_t h = hos_oot_name_hash("OOTRR.Coop.k.Unlisted.ForestTemple");
     memcpy(p + 1, &h, 4), memcpy(p + 5, &v, 4), hos_netplay_coop_heard("", p, 9);
 }
 
@@ -160,6 +161,7 @@ int main(int argc, char **argv) {
     reg("Chest.A", 1), reg("Mark.C", 0), reg("Chest.D", 0);   /* (A: shown before co-op) */
     for (int i = 1; i <= 5; i++) { char n[16]; snprintf(n, sizeof n, "Chest.E%d", i), reg(n, 0); }
     reg("S1", 0), reg("S2", 0), reg("S3", 0), reg("S4", 0), reg("SOLVED", 0);
+    reg("IsChainLockDoorOpen.1163369963105284964", 0), reg("IsChainLockDoorOpen.2293725469462648563", 0);   /* (two Forest Temple doors) */
     keys[nk] = 111, keyv[nk++] = 0;
     heard("Eden", recs[3]);   /* (before the table is read: kept for it) */
     for (int i = 0; i < 3; i++) tick();
@@ -196,20 +198,27 @@ int main(int argc, char **argv) {
     heard("", "E4"), heard("Eden", "E5");
     for (int i = 0; i < 3; i++) tick();
     CHECK(V("S4") == 1 && V("SOLVED") == 1);
-    /* (keys: one used here, told; none given back while it is summed; Eden's use taken from ours once the sum says so) */
-    knum = 1;
+    /* (keys: one used here on a listed door: shown by the door, not told; a partner's door takes one here) */
+    knum = 1, hos_oot_flag_named_set(NULL, "IsChainLockDoorOpen.1163369963105284964", 1);
+    tick(), tick();
+    CHECK(nadd == 0 && knum == 1);
+    hos_oot_flag_named_set(NULL, "IsChainLockDoorOpen.2293725469462648563", 1), tick();
+    CHECK(knum == 0 && nadd == 0);
     tick();
-    CHECK(nadd == 1 && add_v == 1 && add_hash == hos_oot_name_hash("OOTRR.Coop.k.Used.ForestTemple") && knum == 1);
-    tick();
+    CHECK(knum == 0 && nadd == 0);   /* (ours set: not a use) */
+    /* (a key given, then used on a door not listed: told after its wait, nothing given back meanwhile, then the sum agrees) */
+    ktotal = 3, knum = 1, tick();
     CHECK(knum == 1);
-    lobby_used(1), tick();
-    CHECK(knum == 1 && nadd == 1);
-    lobby_used(2), tick();
-    CHECK(knum == 0 && nadd == 1);
+    knum = 0, tick();
+    CHECK(nadd == 0 && knum == 0);
+    for (int i = 0; i < 6; i++) tick();
+    CHECK(nadd == 1 && add_v == 1 && add_hash == hos_oot_name_hash("OOTRR.Coop.k.Unlisted.ForestTemple") && knum == 0);
     tick();
-    CHECK(knum == 0 && nadd == 1);   /* (ours set: not a use) */
-    ktotal = 3, knum = 1, tick();    /* (a key given: one in hand, the lobby's used as it was) */
-    CHECK(knum == 1 && nadd == 1);
+    CHECK(knum == 0);
+    lobby_used(1), tick();
+    CHECK(knum == 0 && nadd == 1);
+    lobby_used(0), tick();   /* (were the sum lower: the key back) */
+    CHECK(knum == 1);
     printf("COOP %d\n", failures);
     return failures != 0;
 }
@@ -230,6 +239,9 @@ def main():
           "netplay_save.c: the co-op's flags or a randomizer lobby's values shared")
     check("if (loaded) hos_netplay_coop_tick(c);" in (HOST / "hos_main.c").read_text(encoding="utf-8"), "hos_main.c: the co-op not ticked")
     check("hos_netplay_coop_heard(who, p + 1, at - 1);" in (HOST / "netplay.c").read_text(encoding="utf-8"), "netplay.c: the lobby's checks not handed to the co-op")
+    doors = (HOST / "netplay_key_doors.h").read_text(encoding="utf-8")
+    check('{"ForestTemple", 5,' in doors and '{"GerudoTrainingGround", 9,' in doors and (ROOT / "scripts" / "netplay" / "key_doors.py").is_file(),
+          "netplay_key_doors.h: the dungeons' small key doors not listed (scripts/netplay/key_doors.py)")
     rs = (HOST / "rando_seed.c").read_text(encoding="utf-8")
     check('"--host", "hookshot", "--coop", NULL};' in rs and "void hos_rando_coop_swap(" in rs, "rando_seed.c: seeds not built for co-op, or an older one not made again")
     check("hos_rando_coop_swap(dir);" in (HOST / "mods.c").read_text(encoding="utf-8"), "mods.c: a seed made again for co-op not put in place")
