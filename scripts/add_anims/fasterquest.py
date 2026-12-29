@@ -42,7 +42,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (the build runs its tools with -I)
 import add_anims as a  # noqa: E402
 import bfevfl  # noqa: E402
-import byml  # noqa: E402
+import byml_rw as byml  # noqa: E402  (not byml.py: NetPlay's tools have one, and add_anims' folder comes first on the path)
 import evfl_params  # noqa: E402
 import story_skip  # noqa: E402
 
