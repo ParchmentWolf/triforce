@@ -318,19 +318,20 @@ index 1de581d..4568876 100644
          Some("spot-regions") => spot_cmd::regions(&a[1..]),
 diff --git a/randomizer/cli/src/seed_merge.rs b/randomizer/cli/src/seed_merge.rs
 new file mode 100644
-index 0000000..dae7c58
+index 0000000..04af8ff
 --- /dev/null
 +++ b/randomizer/cli/src/seed_merge.rs
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,167 @@
 +//! (Triforce) `seed-merge`: a randomizer seed's file and the one over it (a mod's, Triforce's own texts) made one. The seed
-+//! sits on the game's files alone and every layer goes over it; where a layer brings a whole text archive or RSDB table the
-+//! seed also changes, the game runs this at its start, and serves the merged file in place of the one over the seed:
++//! sits on the game's files alone and every layer goes over it; where a layer brings a whole text archive, pack or RSDB table
++//! the seed also changes, the game runs this at its start, and serves the merged file in place of the one over the seed:
 +//!
 +//! ootrr seed-merge --romfs <game romfs> --out <dir> --list <file of rel<TAB>seed's file<TAB>file over it lines>
 +//!
 +//! Each file is merged three ways against the game's own: what only one side changed is kept, what both changed is the upper
-+//! one's. A text archive (Mals/*.sarc.zs) by its message files, those by their labels; an RSDB table (RSDB/*.rstbl.byml.zs) by
-+//! its rows' __RowId. A file that cannot be merged is left out and said on stderr: the game then serves the upper one as before.
++//! one's. A text archive (Mals/*.sarc.zs) by its message files, those by their labels; a pack (Pack/**/*.pack.zs) by its
++//! files; an RSDB table (RSDB/*.rstbl.byml.zs) by its rows' __RowId. A file that cannot be merged is left out and said on
++//! stderr: the game then serves the upper one as before.
 +
 +use std::collections::BTreeMap;
 +use std::fs;
@@ -459,12 +460,12 @@ index 0000000..dae7c58
 +            let zb: Vec<u8> = rf.read(rel)?;
 +            let (b, l, t) = (rf.zs.decompress(&zb)?, rf.zs.decompress(&zl)?, rf.zs.decompress(&zt)?);
 +            let lower: String = rel.to_ascii_lowercase();
-+            let (data, both) = if lower.ends_with(".sarc.zs") {
++            let (data, both) = if lower.ends_with(".sarc.zs") || lower.ends_with(".pack.zs") {
 +                sarc3(&b, &l, &t)?
 +            } else if lower.ends_with(".rstbl.byml.zs") {
 +                rows3(&b, &l, &t)?
 +            } else {
-+                return Err(Error::Format("seed-merge: not a text archive or an RSDB table"));
++                return Err(Error::Format("seed-merge: not a text archive, a pack or an RSDB table"));
 +            };
 +            Ok((zs::compress_raw(&data, dict_id(&zt))?, both))
 +        })();
