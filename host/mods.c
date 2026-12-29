@@ -918,18 +918,20 @@ static void merge_size_tables(void) {
     }
 }
 
-/* ((Triforce, 12-29) a seed's text archives and RSDB tables with the file over them: a layer that brings a whole one the seed
+/* ((Triforce, 12-29) a seed's text archives, packs and RSDB tables with the file over them: a layer that brings a whole one the seed
    changes too (our texts for every mode, a mod's, VR's) took away the seed's own text (its keys' and compasses' messages: their
    gets stopped before the text box) and rows. OOTRR's program merges each with the one over it against the game's own
    (randomizer-tool: seed-merge, our patch scripts/rando/ootrr_patches/02-fasterquest-layer) into <game>seed_merge, made again
    only when a file (or the program) changed; the merged file is served in the upper one's place, and FasterQuest's rows are
    made over it */
 static char seed_romfs[MAX_PATH];   /* (rando_seed_scan: the seed's RomFS folder, "" none) */
+enum { SEED_OWN = 4096 };
 static char (*seed_own)[2][MAX_PATH];   /* (rando_seed_scan: its mergeable files, key and its path) */
 static size_t seed_own_n;
 static int seed_mergeable(const char *key) {
     const size_t n = strlen(key);
     return (!strncmp(key, "mals/", 5) && n > 8 && !strcmp(key + n - 8, ".sarc.zs")) ||
+           (!strncmp(key, "pack/", 5) && n > 8 && !strcmp(key + n - 8, ".pack.zs")) ||   /* (a mod's Link over the seed's: Playable Linkle's) */
            (!strncmp(key, "rsdb/", 5) && n > 14 && !strcmp(key + n - 14, ".rstbl.byml.zs"));
 }
 static void seed_merge(void) {
@@ -941,15 +943,15 @@ static void seed_merge(void) {
     if (!slash) return;
     slash[1] = 0;
     const size_t root_n = strlen(seed_romfs);
-    size_t cap = 65536, n = 0, sn = 0, keys_n = 0;
+    size_t cap = 1 << 20, n = 0, sn = 0, keys_n = 0;
     char *text = (char *)malloc(cap), *stamp = (char *)malloc(cap);
-    char (*keys)[MAX_PATH] = (char (*)[MAX_PATH])malloc(256 * sizeof *keys), (*rels)[MAX_PATH] = (char (*)[MAX_PATH])malloc(256 * sizeof *rels);
+    char (*keys)[MAX_PATH] = (char (*)[MAX_PATH])malloc(SEED_OWN * sizeof *keys), (*rels)[MAX_PATH] = (char (*)[MAX_PATH])malloc(SEED_OWN * sizeof *rels);
     if (!text || !stamp || !keys || !rels) return free(text), free(stamp), free(keys), free(rels);
     WIN32_FIND_DATAA at;
     HANDLE look = FindFirstFileA(tool, &at);
     if (look != INVALID_HANDLE_VALUE) FindClose(look);
     sn += (size_t)snprintf(stamp + sn, cap - sn, "1 %lu %lu\n", (unsigned long)at.nFileSizeLow, (unsigned long)at.ftLastWriteTime.dwLowDateTime);
-    for (size_t i = 0; i < seed_own_n && keys_n < 256 && n + 3 * MAX_PATH < cap && sn + 3 * MAX_PATH < cap; i++) {
+    for (size_t i = 0; i < seed_own_n && keys_n < SEED_OWN && n + 3 * MAX_PATH < cap && sn + 3 * MAX_PATH < cap; i++) {
         const Entry *e = find(seed_own[i][0]);
         if (!e || e->is_dir || e->seed || strlen(seed_own[i][1]) <= root_n) continue;
         char rel[MAX_PATH], low[MAX_PATH], top[MAX_PATH];
@@ -1036,8 +1038,8 @@ static void rando_seed_scan(void) {
     const int n = index_romfs(romfs, "", 0);
     putting_seed = 0;
     snprintf(seed_romfs, sizeof seed_romfs, "%s", romfs);
-    seed_own = (char (*)[2][MAX_PATH])calloc(256, sizeof *seed_own);
-    for (size_t i = 0; seed_own && i < table_cap && seed_own_n < 256; i++)
+    seed_own = (char (*)[2][MAX_PATH])calloc(SEED_OWN, sizeof *seed_own);
+    for (size_t i = 0; seed_own && i < table_cap && seed_own_n < SEED_OWN; i++)
         if (table[i].key && table[i].seed && !table[i].is_dir && seed_mergeable(table[i].key))
             snprintf(seed_own[seed_own_n][0], MAX_PATH, "%s", table[i].key), snprintf(seed_own[seed_own_n++][1], MAX_PATH, "%s", table[i].host);
     hos_log("mods: the randomizer seed's %d RomFS files, under the mods' and ours (%s)", n, romfs);
