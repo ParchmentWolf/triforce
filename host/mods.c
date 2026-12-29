@@ -914,6 +914,105 @@ static void merge_size_tables(void) {
     }
 }
 
+/* ((Triforce, 12-29) a seed's text archives and RSDB tables with the file over them: a layer that brings a whole one the seed
+   changes too (our texts for every mode, a mod's, VR's) took away the seed's own text (its keys' and compasses' messages: their
+   gets stopped before the text box) and rows. OOTRR's program merges each with the one over it against the game's own
+   (randomizer-tool: seed-merge, our patch scripts/rando/ootrr_patches/02-fasterquest-layer) into <game>seed_merge, made again
+   only when a file (or the program) changed; the merged file is served in the upper one's place, and FasterQuest's rows are
+   made over it */
+static char seed_romfs[MAX_PATH];   /* (rando_seed_scan: the seed's RomFS folder, "" none) */
+static char (*seed_own)[2][MAX_PATH];   /* (rando_seed_scan: its mergeable files, key and its path) */
+static size_t seed_own_n;
+static int seed_mergeable(const char *key) {
+    const size_t n = strlen(key);
+    return (!strncmp(key, "mals/", 5) && n > 8 && !strcmp(key + n - 8, ".sarc.zs")) ||
+           (!strncmp(key, "rsdb/", 5) && n > 14 && !strcmp(key + n - 14, ".rstbl.byml.zs"));
+}
+static void seed_merge(void) {
+    int hos_rando_tool(char *out, size_t cap), hos_rando_run(const char *const *argv, const char *log);
+    char game[MAX_PATH], tool[MAX_PATH], dir[MAX_PATH + 32], list[MAX_PATH + 32], logp[MAX_PATH + 32], from[MAX_PATH + 48];
+    if (!seed_romfs[0] || !hos_romfs_dir || !hos_rando_tool(tool, sizeof tool)) return;
+    hos_game_path_a(game, sizeof game);
+    char *slash = (char *)last_sep(game);
+    if (!slash) return;
+    slash[1] = 0;
+    const size_t root_n = strlen(seed_romfs);
+    size_t cap = 65536, n = 0, sn = 0, keys_n = 0;
+    char *text = (char *)malloc(cap), *stamp = (char *)malloc(cap);
+    char (*keys)[MAX_PATH] = (char (*)[MAX_PATH])malloc(256 * sizeof *keys), (*rels)[MAX_PATH] = (char (*)[MAX_PATH])malloc(256 * sizeof *rels);
+    if (!text || !stamp || !keys || !rels) return free(text), free(stamp), free(keys), free(rels);
+    WIN32_FIND_DATAA at;
+    HANDLE look = FindFirstFileA(tool, &at);
+    if (look != INVALID_HANDLE_VALUE) FindClose(look);
+    sn += (size_t)snprintf(stamp + sn, cap - sn, "1 %lu %lu\n", (unsigned long)at.nFileSizeLow, (unsigned long)at.ftLastWriteTime.dwLowDateTime);
+    for (size_t i = 0; i < seed_own_n && keys_n < 256 && n + 3 * MAX_PATH < cap && sn + 3 * MAX_PATH < cap; i++) {
+        const Entry *e = find(seed_own[i][0]);
+        if (!e || e->is_dir || e->seed || strlen(seed_own[i][1]) <= root_n) continue;
+        char rel[MAX_PATH], low[MAX_PATH], top[MAX_PATH];
+        snprintf(low, sizeof low, "%s", seed_own[i][1]);
+        look = FindFirstFileA(low, &at);
+        if (look != INVALID_HANDLE_VALUE) FindClose(look);
+        snprintf(rel, sizeof rel, "%s", low + root_n + 1);
+        snprintf(top, sizeof top, "%s", e->host);
+        for (char *c = rel; *c; c++) if (*c == 92) *c = '/';
+        sn += (size_t)snprintf(stamp + sn, cap - sn, "%s %lu %lu\n", low, (unsigned long)at.nFileSizeLow, (unsigned long)at.ftLastWriteTime.dwLowDateTime);
+        look = FindFirstFileA(top, &at);
+        if (look != INVALID_HANDLE_VALUE) FindClose(look);
+        sn += (size_t)snprintf(stamp + sn, cap - sn, "%s %lu %lu\n", top, (unsigned long)at.nFileSizeLow, (unsigned long)at.ftLastWriteTime.dwLowDateTime);
+#ifndef _WIN32
+        for (char *c = low; *c; c++) if (*c == 92) *c = '/';   /* (OOTRR is a program of its own: no path shim for it) */
+        for (char *c = top; *c; c++) if (*c == 92) *c = '/';
+#endif
+        n += (size_t)snprintf(text + n, cap - n, "%s\t%s\t%s\n", rel, low, top);
+        snprintf(rels[keys_n], MAX_PATH, "%s", rel);
+        snprintf(keys[keys_n++], MAX_PATH, "%s", e->key);
+    }
+    if (!keys_n) return free(text), free(stamp), free(keys), free(rels);
+    snprintf(dir, sizeof dir, "%sseed_merge", game);
+    snprintf(from, sizeof from, "%s\\from.txt", dir);
+    size_t was_n = 0;
+    char *was = read_whole(from, 1 << 20, &was_n);
+    const int same = was && was_n == sn && !memcmp(was, stamp, sn);
+    free(was);
+    if (!same) {
+        snprintf(list, sizeof list, "%sseed_merge.list", game);
+        snprintf(logp, sizeof logp, "%sseed_merge.log", game);
+        HANDLE f = CreateFileA(list, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        DWORD wrote = 0;
+        const int listed = f != INVALID_HANDLE_VALUE && WriteFile(f, text, (DWORD)n, &wrote, NULL) && wrote == n;
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        char romfs[MAX_PATH], out_dir[MAX_PATH + 32], list_arg[MAX_PATH + 32];
+        snprintf(romfs, sizeof romfs, "%s", hos_romfs_dir), snprintf(out_dir, sizeof out_dir, "%s", dir), snprintf(list_arg, sizeof list_arg, "%s", list);
+#ifndef _WIN32
+        for (char *c = out_dir; *c; c++) if (*c == 92) *c = '/';
+        for (char *c = list_arg; *c; c++) if (*c == 92) *c = '/';
+#endif
+        const char *argv[] = {tool, "seed-merge", "--romfs", romfs, "--out", out_dir, "--list", list_arg, NULL};
+        const DWORD t0 = GetTickCount();
+        const int ok = listed && hos_rando_run(argv, logp);
+        if (ok) {
+            f = CreateFileA(from, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (f != INVALID_HANDLE_VALUE) WriteFile(f, stamp, (DWORD)sn, &wrote, NULL), CloseHandle(f);
+        }
+        hos_log("mods: the seed's texts and tables with the files over them: %s in %lu ms (%s)", ok ? "merged" : "could not be merged",
+                (unsigned long)(GetTickCount() - t0), logp);
+        if (!ok) return free(text), free(stamp), free(keys), free(rels);
+    }
+    int served = 0;
+    for (size_t k = 0; k < keys_n; k++) {
+        char merged[MAX_PATH + 64];
+        snprintf(merged, sizeof merged, "%s\\%s", dir, rels[k]);   /* (the tool writes the seed's own names) */
+        for (char *c = merged + strlen(dir) + 1; *c; c++) if (*c == '/') *c = 92;
+        look = FindFirstFileA(merged, &at);
+        if (look == INVALID_HANDLE_VALUE) continue;
+        FindClose(look);
+        put(keys[k], merged, at.nFileSizeLow, 0);
+        served++;
+    }
+    hos_log("mods: the seed's texts and tables with the files over them: %d of %zu served merged (%s)", served, keys_n, dir);
+    free(text), free(stamp), free(keys), free(rels);
+}
+
 /* ((Triforce) game modes) a randomizer seed's own files (its folder's seed\\romfs, OOTRR's: host/rando_seed.c; an Archipelago
    slot's, host/ap_seed.c), first, under everything else: the file this run plays is that seed's, and nothing of it is served to another file.
    ((Triforce, 12-27) the seed sits on the game's files alone: our layers (animations, texts) and the mods go over it; Timeless
@@ -932,6 +1031,11 @@ static void rando_seed_scan(void) {
     putting_seed = 1;
     const int n = index_romfs(romfs, "", 0);
     putting_seed = 0;
+    snprintf(seed_romfs, sizeof seed_romfs, "%s", romfs);
+    seed_own = (char (*)[2][MAX_PATH])calloc(256, sizeof *seed_own);
+    for (size_t i = 0; seed_own && i < table_cap && seed_own_n < 256; i++)
+        if (table[i].key && table[i].seed && !table[i].is_dir && seed_mergeable(table[i].key))
+            snprintf(seed_own[seed_own_n][0], MAX_PATH, "%s", table[i].key), snprintf(seed_own[seed_own_n++][1], MAX_PATH, "%s", table[i].host);
     hos_log("mods: the randomizer seed's %d RomFS files, under the mods' and ours (%s)", n, romfs);
 }
 
@@ -949,6 +1053,7 @@ void hos_mods_init(const char *image_path) {
     all_text_scan();
     mods_scan();
     vr_text_scan();   /* ((Triforce VR) after the mods: over theirs */
+    seed_merge();   /* ((Triforce) a seed's texts and tables with the files over them, before FasterQuest's rows over those */
     merge_size_tables();
     lent_packs_make();
     shield_packs_make();
