@@ -1,9 +1,9 @@
 diff --git a/randomizer/cli/src/fq_layer.rs b/randomizer/cli/src/fq_layer.rs
 new file mode 100644
-index 0000000..62fe059
+index 0000000..8c04c61
 --- /dev/null
 +++ b/randomizer/cli/src/fq_layer.rs
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,275 @@
 +//! (Triforce) `fq-layer`: FasterQuest's Skips over the files below them. Triforce's FasterQuest rows are copies of the game's own
 +//! files made at its build (Triforce's scripts/add_anims/fasterquest.py); where a mod or a randomizer seed brings its own copy of
 +//! one, the game runs this at its start to make that row's changes over the copy below instead, with OOTRR's own edits (the ones
@@ -36,6 +36,11 @@ index 0000000..62fe059
 +
 +struct Ctx {
 +    big: BTreeSet<String>,
++    own: BTreeSet<String>,
++}
++
++fn row_id(n: &ootrr_core::byml::Node) -> String {
++    n.get("__RowId").and_then(|v| v.as_str()).unwrap_or("").to_string()
 +}
 +
 +const SKIP_LOCK: &str = "Event/EventSetting/EventSettingComponent/SkipSetting/DisableSkip.engine__event__SkipSetting.bgyml";
@@ -77,9 +82,24 @@ index 0000000..62fe059
 +fn chest_big(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
 +    flow(raw, |b| chest_anim::reroute(first(b)?).map(|_| ()))
 +}
-+fn chest_settings(raw: &[u8], _: &Ctx) -> Res<Vec<u8>> {
++/// (only the rows the game's own table has: a seed's own big chest events, its keys' and compasses' and the like, keep the big
++/// chest scene's settings, as their entries are not rerouted to the small chest flow and play the big chest scene still)
++fn chest_settings(raw: &[u8], c: &Ctx) -> Res<Vec<u8>> {
++    let was: Byml = Byml::parse(raw)?;
 +    let mut y: Byml = Byml::parse(raw)?;
 +    chest_anim::settings(&mut y)?;
++    let before: BTreeMap<String, ootrr_core::byml::Node> =
++        was.root.as_arr().map(|l| l.iter().map(|r| (row_id(r), r.clone())).collect()).unwrap_or_default();
++    if let Some(list) = y.root.as_arr_mut() {
++        for r in list.iter_mut() {
++            let id: String = row_id(r);
++            if !c.own.contains(&id) {
++                if let Some(o) = before.get(&id) {
++                    *r = o.clone();
++                }
++            }
++        }
++    }
 +    y.write()
 +}
 +fn chest_analyzed(raw: &[u8], c: &Ctx) -> Res<Vec<u8>> {
@@ -161,14 +181,17 @@ index 0000000..62fe059
 +    let lower = |rel: &str| below.get(&rel.to_ascii_lowercase()).cloned();
 +    let have = |rel: &str| -> Option<Vec<u8>> { lower(rel).and_then(|p| fs::read(p).ok()) };
 +    // (the big chest events: the settings table's rows, the one below if there is one)
-+    let mut ctx = Ctx { big: BTreeSet::new() };
++    let mut ctx = Ctx { big: BTreeSet::new(), own: BTreeSet::new() };
 +    {
++        let z: Vec<u8> = rf.read(SETTING_TABLE)?;
++        let mut y: Byml = Byml::parse(&rf.zs.decompress(&z)?)?;
++        ctx.own = chest_anim::settings(&mut y)?;
 +        let z: Vec<u8> = match have(SETTING_TABLE) {
 +            Some(b) => b,
-+            None => rf.read(SETTING_TABLE)?,
++            None => z,
 +        };
 +        let mut y: Byml = Byml::parse(&rf.zs.decompress(&z)?)?;
-+        ctx.big = chest_anim::settings(&mut y)?;
++        ctx.big = chest_anim::settings(&mut y)?.intersection(&ctx.own).cloned().collect();
 +    }
 +    let mut made: usize = 0;
 +    for (rel, rows) in files() {
