@@ -3,7 +3,7 @@
    game: it no longer uses the item on ZR. The Assignable D-Pad's and the radial menus' presses of ZR come after
    (host/nn_hid.c), so theirs still use it. A press is decided at its start for its whole length; out of free play it is
    the game's.
-   With something carried (Link's state a Lift one: a pot, a bomb, a Cucco) a press of ZR is the game's: its action there.
+   With something carried (a pot, a bomb, a Cucco: from its lift while his arms hold it) a press of ZR is the game's: its action there.
    ZR is the shield instead: the ZL split on (host/oot_pad.c hos_oot_lock_button), ZR held in free play is the game's ZL
    for Link's guard and Z stance, nothing locked on. ZL is the lock-on button alone, as the N64's Z: kept from the game in
    free play (no stance, so no shield), Link strafing as with it while the stick moves him (oot_strafe), the camera
@@ -483,6 +483,24 @@ int hos_oot_big_shield_held(void) {
     return rx_option(HOS_OPT_CHILD_BIG_SHIELD, 0) > 0;
 }
 
+/* Something of the world's in Link's hands: from its lift (LiftReady, LiftUp) while his arms carry it (CommonUpper among his
+   states' names, walking or standing with it), through LiftThrow, LiftPut or LiftStand */
+static int carrying(void) {
+    static int carry, ending;
+    static int64_t arms_at;
+    const uint64_t c107 = oot_link_c107();
+    if (!c107 || !readable(c107 + 0x200, 0x300)) return carry = ending = 0;
+    const char *st = (const char *)GP(c107 + 0x244), *b = (const char *)GP(c107 + 0x200);
+    const int64_t t = hos_now_ns();
+    int arms = 0;
+    for (int o = 0; o + 12 <= 0x300 && !arms; o++) arms = !memcmp(b + o, "CommonUpper", 12);
+    if (arms) arms_at = t;
+    if (!strncmp(st, "LiftReady", 10) || !strncmp(st, "LiftUp", 7) || (carry && !strncmp(st, "Lift", 4)))
+        carry = 1, arms_at = t, ending = !strncmp(st, "LiftThrow", 10) || !strncmp(st, "LiftPut", 8) || !strncmp(st, "LiftStand", 10);
+    else if (ending || t - arms_at > 300000000) carry = ending = 0;
+    return carry && !ending;
+}
+
 void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) {
     static uint64_t last;
     static int zr_kept, zl_mine;   /* (ZR's press the shield's; ZL's the lock-on's alone) */
@@ -504,10 +522,9 @@ void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) {
     }
     oot_zl_split(1);
     oot_lock_button((now & PAD_ZL) != 0);
+    const int carry = carrying();
     if (now & ~last & PAD_ZR) {   /* (carrying something, a pot, a bomb, a Cucco: no shield, so ZR's press the game's own action) */
-        const uint64_t c107 = oot_link_c107();
-        const int lifting = c107 && readable(c107 + 0x244, 4) && !strncmp((const char *)GP(c107 + 0x244), "Lift", 4);
-        zr_kept = oot_game_free_play() && !lifting;
+        zr_kept = oot_game_free_play() && !carry;
         if (zr_kept && getenv("HOS_SHIELD_BUTTON_LOG")) hos_log("shield button: ZR kept from the items");
     }
     if (now & ~last & PAD_ZL) zl_mine = oot_game_free_play();
