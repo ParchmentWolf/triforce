@@ -511,9 +511,13 @@ static int fasterquest_romfs(const char *rel, const char *key, const Entry *e, c
     int hos_ini_option(const char *name, int otherwise);
     const int i = fasterquest_file(key);
     if (i < 0) return 0;
+    static int big_at_start = -1;   /* (Big Chests takes a restart: its tables are read once, so its flows keep the start's value too) */
+    if (big_at_start < 0) big_at_start = rx_option(HOS_OPT_BIG_CHESTS, hos_ini_option("big_chests", 0)) > 0;
     int mask = 0;
-    for (int k = 0; k < 3 && fasterquest_files[i].option[k]; k++)
-        if (rx_option(fasterquest_files[i].option[k], hos_ini_option(fasterquest_files[i].ini[k], 0)) > 0) mask |= 1 << k;
+    for (int k = 0; k < 3 && fasterquest_files[i].option[k]; k++) {
+        const int id = fasterquest_files[i].option[k];
+        if (id == HOS_OPT_BIG_CHESTS ? big_at_start : rx_option(id, hos_ini_option(fasterquest_files[i].ini[k], 0)) > 0) mask |= 1 << k;
+    }
     if (!mask) return 0;
     if (fasterquest_over[0]) {   /* ((Triforce, 12-27) its copy made over the file below, when there is one */
         snprintf(out, cap, "%s\\%d\\romfs\\%s", fasterquest_over, mask, rel);
