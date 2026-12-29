@@ -280,22 +280,196 @@ index 0000000..8c04c61
 +    Ok(())
 +}
 diff --git a/randomizer/cli/src/main.rs b/randomizer/cli/src/main.rs
-index 1de581d..d824476 100644
+index 1de581d..4568876 100644
 --- a/randomizer/cli/src/main.rs
 +++ b/randomizer/cli/src/main.rs
-@@ -41,6 +41,7 @@ mod teleport_check;
+@@ -41,6 +41,8 @@ mod teleport_check;
  mod teleport_cmd;
  mod teleport_merge_cmd;
  mod slice_cmd;
 +mod fq_layer;   // ((Triforce) FasterQuest's Skips over the files below them
++mod seed_merge;   // ((Triforce) a seed's text archives and tables with the files over them
  mod spot_cmd;
  mod start_defaults_cmd;
  mod treasure_cmd;
-@@ -415,6 +416,7 @@ fn main() -> ExitCode {
+@@ -415,6 +417,8 @@ fn main() -> ExitCode {
          Some("slice-scan") => slice_cmd::scan_cmd(&a[1..]),
          Some("pot-scan") => pot_scan_cmd::run(&a[1..]),
          Some("rock-scan") => pot_scan_cmd::run_rocks(&a[1..]),
 +        Some("fq-layer") => fq_layer::run(&a[1..]),   // (Triforce) FasterQuest's Skips over the files below them
++        Some("seed-merge") => seed_merge::run(&a[1..]),   // (Triforce) a seed's text archives and tables with the files over them
          Some("remake-pot-scan") => pot_scan_cmd::run_remake(&a[1..]),
          Some("spot-audit") => spot_cmd::audit(&a[1..]),
          Some("spot-regions") => spot_cmd::regions(&a[1..]),
+diff --git a/randomizer/cli/src/seed_merge.rs b/randomizer/cli/src/seed_merge.rs
+new file mode 100644
+index 0000000..dae7c58
+--- /dev/null
++++ b/randomizer/cli/src/seed_merge.rs
+@@ -0,0 +1,166 @@
++//! (Triforce) `seed-merge`: a randomizer seed's file and the one over it (a mod's, Triforce's own texts) made one. The seed
++//! sits on the game's files alone and every layer goes over it; where a layer brings a whole text archive or RSDB table the
++//! seed also changes, the game runs this at its start, and serves the merged file in place of the one over the seed:
++//!
++//! ootrr seed-merge --romfs <game romfs> --out <dir> --list <file of rel<TAB>seed's file<TAB>file over it lines>
++//!
++//! Each file is merged three ways against the game's own: what only one side changed is kept, what both changed is the upper
++//! one's. A text archive (Mals/*.sarc.zs) by its message files, those by their labels; an RSDB table (RSDB/*.rstbl.byml.zs) by
++//! its rows' __RowId. A file that cannot be merged is left out and said on stderr: the game then serves the upper one as before.
++
++use std::collections::BTreeMap;
++use std::fs;
++use std::path::{Path, PathBuf};
++
++use ootrr_core::byml::{Byml, Node};
++use ootrr_core::error::{Error, Res};
++use ootrr_core::flow_locations::dict_id;
++use ootrr_core::msbt;
++use ootrr_core::romfs::Romfs;
++use ootrr_core::sarc;
++use ootrr_core::zs;
++
++fn msbt3(base: Option<&[u8]>, low: &[u8], top: &[u8]) -> Res<Vec<u8>> {
++    let b: Option<msbt::Msbt> = base.map(msbt::parse).transpose()?;
++    let mut out: msbt::Msbt = msbt::parse(low)?;
++    let t: msbt::Msbt = msbt::parse(top)?;
++    for (name, _) in t.names() {
++        let tv: &[u8] = t.raw(name).unwrap_or_default();
++        let bv: Option<&[u8]> = b.as_ref().and_then(|b| b.raw(name));
++        if bv == Some(tv) {
++            continue;
++        }
++        let lv: Option<Vec<u8>> = out.raw(name).map(|v| v.to_vec());
++        match lv {
++            Some(l) if l != tv => out.set_raw(name, tv.to_vec())?,
++            Some(_) => {}
++            None => {
++                out.add_raw(name, tv.to_vec())?;
++            }
++        }
++    }
++    out.write()
++}
++
++fn sarc3(base: &[u8], low: &[u8], top: &[u8]) -> Res<(Vec<u8>, usize)> {
++    let be: bool = low.get(6..8) == Some([0xFE, 0xFF].as_slice());
++    let b: Vec<sarc::Entry> = sarc::parse(base)?;
++    let mut out: Vec<sarc::Entry> = sarc::parse(low)?;
++    let t: Vec<sarc::Entry> = sarc::parse(top)?;
++    let mut both: usize = 0;
++    for e in &t {
++        let bv: Option<&[u8]> = sarc::get(&b, &e.name).map(|x| x.data.as_slice());
++        if bv == Some(e.data.as_slice()) {
++            continue;
++        }
++        let lv: Option<Vec<u8>> = sarc::get(&out, &e.name).map(|x| x.data.clone());
++        let data: Vec<u8> = match lv {
++            Some(l) if l != e.data && bv != Some(l.as_slice()) && e.name.ends_with(".msbt") => {
++                both += 1;
++                msbt3(bv, &l, &e.data).unwrap_or_else(|_| e.data.clone())
++            }
++            _ => e.data.clone(),
++        };
++        if !sarc::set(&mut out, &e.name, data.clone()) {
++            out.push(sarc::Entry { name: e.name.clone(), data });
++        }
++    }
++    let w: Vec<u8> = if be { sarc::write_be(&out)? } else { sarc::write(&out)? };
++    Ok((w, both))
++}
++
++fn row_id(n: &Node) -> Option<String> {
++    n.get("__RowId").and_then(|v| v.as_str()).map(|s| s.to_string())
++}
++
++fn rows3(base: &[u8], low: &[u8], top: &[u8]) -> Res<(Vec<u8>, usize)> {
++    let b: Byml = Byml::parse(base)?;
++    let mut out: Byml = Byml::parse(low)?;
++    let t: Byml = Byml::parse(top)?;
++    let bad = || Error::Format("seed-merge: the table's root is not a list of rows with __RowId");
++    let bm: BTreeMap<String, Node> = b.root.as_arr().ok_or_else(bad)?.iter().filter_map(|r| row_id(r).map(|k| (k, r.clone()))).collect();
++    let list: &mut Vec<Node> = out.root.as_arr_mut().ok_or_else(bad)?;
++    let at: BTreeMap<String, usize> = list.iter().enumerate().filter_map(|(i, r)| row_id(r).map(|k| (k, i))).collect();
++    let mut both: usize = 0;
++    for r in t.root.as_arr().ok_or_else(bad)? {
++        let Some(k) = row_id(r) else { return Err(bad()) };
++        let bv: Option<&Node> = bm.get(&k);
++        if bv == Some(r) {
++            continue;
++        }
++        match at.get(&k) {
++            Some(&i) => {
++                if list[i] != *r && bv.is_some_and(|x| *x != list[i]) {
++                    both += 1;
++                }
++                list[i] = r.clone();
++            }
++            None => list.push(r.clone()),
++        }
++    }
++    Ok((out.write()?, both))
++}
++
++pub fn run(a: &[String]) -> Res<()> {
++    let mut romfs: Option<PathBuf> = None;
++    let mut out: Option<PathBuf> = None;
++    let mut list: Option<PathBuf> = None;
++    let mut i: usize = 0;
++    while i < a.len() {
++        match (a[i].as_str(), a.get(i + 1)) {
++            ("--romfs", Some(v)) => romfs = Some(PathBuf::from(v)),
++            ("--out", Some(v)) => out = Some(PathBuf::from(v)),
++            ("--list", Some(v)) => list = Some(PathBuf::from(v)),
++            _ => return Err(Error::Msg("usage: ootrr seed-merge --romfs <romfs> --out <dir> --list <file>".into())),
++        }
++        i += 2;
++    }
++    let (Some(romfs), Some(out), Some(list)) = (romfs, out, list) else {
++        return Err(Error::Msg("usage: ootrr seed-merge --romfs <romfs> --out <dir> --list <file>".into()));
++    };
++    let mut rf: Romfs = Romfs::open(&romfs)?;
++    let _ = fs::remove_dir_all(&out);
++    fs::create_dir_all(&out)?;
++    let text: String = fs::read_to_string(&list)?;
++    let mut made: usize = 0;
++    for line in text.lines().filter(|l| !l.trim().is_empty()) {
++        let f: Vec<&str> = line.split('\t').collect();
++        let [rel, low, top] = f[..] else {
++            eprintln!("seed-merge: a list line is not rel<TAB>seed's<TAB>over it: {line}");
++            continue;
++        };
++        let res = (|| -> Res<(Vec<u8>, usize)> {
++            let zl: Vec<u8> = fs::read(low)?;
++            let zt: Vec<u8> = fs::read(top)?;
++            let zb: Vec<u8> = rf.read(rel)?;
++            let (b, l, t) = (rf.zs.decompress(&zb)?, rf.zs.decompress(&zl)?, rf.zs.decompress(&zt)?);
++            let lower: String = rel.to_ascii_lowercase();
++            let (data, both) = if lower.ends_with(".sarc.zs") {
++                sarc3(&b, &l, &t)?
++            } else if lower.ends_with(".rstbl.byml.zs") {
++                rows3(&b, &l, &t)?
++            } else {
++                return Err(Error::Format("seed-merge: not a text archive or an RSDB table"));
++            };
++            Ok((zs::compress_raw(&data, dict_id(&zt))?, both))
++        })();
++        match res {
++            Ok((data, both)) => {
++                let p: PathBuf = rel.split('/').fold(out.clone(), |acc: PathBuf, s| acc.join(s));
++                if let Some(d) = p.parent() {
++                    fs::create_dir_all(d)?;
++                }
++                fs::write(&p, data)?;
++                made += 1;
++                if both > 0 {
++                    eprintln!("seed-merge: {rel}: merged ({both} changed on both sides: the upper one's kept)");
++                } else {
++                    eprintln!("seed-merge: {rel}: merged");
++                }
++            }
++            Err(e) => eprintln!("seed-merge: {rel} cannot be merged (the file over the seed's is served as it is): {e}"),
++        }
++    }
++    eprintln!("seed-merge: {made} files made in {}", Path::new(&out).display());
++    Ok(())
++}
