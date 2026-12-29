@@ -8,6 +8,9 @@ record asked for with Recv and Pending is had a tick later, the network's calls 
 - another player's check is handed over (Recv, Pending), one at a time, then its place marked here (its flags and keys set)
   and a notice says who found what (none for a quiet one: rupees); one already had is not handed over again;
 - the lobby's checks heard before the table is read are kept for it;
+- a silver rupee room counts everyone's checks: its four flags in order, the solved ones at the fifth;
+- a key used here is added to the lobby's count of that dungeon's (NP_SV_ADD), and our keys are made the keys given less the
+  lobby's used once the sum comes back (none taken while ours wait);
 - the sources: the seed built with --coop, netplay_save.c leaves the co-op's flags alone, hos_main.c ticks it.
 
 python -I -B tests/test_netplay_coop.py [--cc gcc]
@@ -70,8 +73,8 @@ static int failures;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); failures++; } } while (0)
 
 /* the game data: Bools by name (only those the list has), keys */
-static char names[64][64];
-static int vals[64], nn;
+static char names[96][64];
+static int vals[96], nn;
 static void reg(const char *n, int v) { snprintf(names[nn], 64, "%s", n), vals[nn++] = v; }
 static int find(const char *n) { for (int i = 0; i < nn; i++) if (!strcmp(names[i], n)) return i; return -1; }
 int hos_oot_flag_named(Ctx *c, const char *n) { (void)c; const int i = find(n); return i < 0 ? -1 : vals[i]; }
@@ -86,10 +89,27 @@ static int live_session = 0;
 int hos_netplay_save_live(void) { return live_session; }
 int hos_netplay_save_rando(void) { return 1; }
 static uint32_t sent[64]; static int nsent;
+static uint32_t add_hash; static int32_t add_v; static int nadd;
 int hos_netplay_save_out(int s, const uint8_t *p, size_t n) {
     (void)s;
-    for (size_t at = 0; at + 5 <= n; at += 5) if (p[at] == NP_SV_FLAG) memcpy(&sent[nsent++], p + at + 1, 4);
+    for (size_t at = 0; at < n;) {
+        if (p[at] == NP_SV_FLAG) memcpy(&sent[nsent++], p + at + 1, 4), at += 5;
+        else if (p[at] == NP_SV_ADD) memcpy(&add_hash, p + at + 1, 4), memcpy(&add_v, p + at + 5, 4), nadd++, at += 9;
+        else break;
+    }
     return 1;
+}
+static int knum = 2, ktotal = 2;
+int hos_oot_int_named(Ctx *c, const char *n, int *v) {
+    (void)c;
+    if (!strcmp(n, "DungeonInfo.ForestTemple.SmallKeyNum")) return *v = knum, 1;
+    if (!strcmp(n, "DungeonInfo.ForestTemple.SmallKeyTotalNum")) return *v = ktotal, 1;
+    return 0;
+}
+int hos_oot_int_named_set(Ctx *c, const char *n, int v) {
+    (void)c;
+    if (!strcmp(n, "DungeonInfo.ForestTemple.SmallKeyNum")) return knum = v, 1;
+    return 0;
 }
 static char notes[8][200]; static int nnotes;
 void hos_netplay_found_note(const char *icon, const char *who, const char *name) { snprintf(notes[nnotes++], 200, "%s|%s|%s", icon, who, name); }
@@ -121,6 +141,11 @@ static void heard(const char *who, const char *rec) {
     const uint32_t h = net(rec);
     memcpy(p + 1, &h, 4), hos_netplay_coop_heard(who, p, 5);
 }
+static void lobby_used(int32_t v) {   /* (the server's sum of the Forest Temple's keys used) */
+    uint8_t p[9] = {NP_SV_COUNT};
+    const uint32_t h = hos_oot_name_hash("OOTRR.Coop.k.Used.ForestTemple");
+    memcpy(p + 1, &h, 4), memcpy(p + 5, &v, 4), hos_netplay_coop_heard("", p, 9);
+}
 
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argv[argc - 1]);
@@ -133,6 +158,8 @@ int main(int argc, char **argv) {
     }
     reg("OOTRR.AP.Pending", 0), reg("OOTRR.AP.Busy", 0), reg("OOTRR.Seed.k", 0);
     reg("Chest.A", 1), reg("Mark.C", 0), reg("Chest.D", 0);   /* (A: shown before co-op) */
+    for (int i = 1; i <= 5; i++) { char n[16]; snprintf(n, sizeof n, "Chest.E%d", i), reg(n, 0); }
+    reg("S1", 0), reg("S2", 0), reg("S3", 0), reg("S4", 0), reg("SOLVED", 0);
     keys[nk] = 111, keyv[nk++] = 0;
     heard("Eden", recs[3]);   /* (before the table is read: kept for it) */
     for (int i = 0; i < 3; i++) tick();
@@ -160,6 +187,29 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 6; i++) tick(), mod_step();
     CHECK(V("OOTRR.AP.Got.cccccccccccc") == 1 && V("Mark.C") == 1 && nnotes == 1);
     CHECK(V("OOTRR.AP.Recv.aaaaaaaaaaaa") == 0);
+    /* (silver rupees: two of Eden's, one of ours: three counted, in order; the last two make five, solved) */
+    heard("Eden", "E1"), heard("Eden", "E2");
+    hos_oot_flag_named_set(NULL, "Chest.E3", 1);
+    for (int i = 0; i < 4; i++) tick();
+    CHECK(V("Chest.E1") == 1 && V("Chest.E2") == 1 && V("S1") == 1 && V("S2") == 1 && V("S3") == 1 && V("S4") == 0 && V("SOLVED") == 0);
+    CHECK(was_sent("E3"));
+    heard("", "E4"), heard("Eden", "E5");
+    for (int i = 0; i < 3; i++) tick();
+    CHECK(V("S4") == 1 && V("SOLVED") == 1);
+    /* (keys: one used here, told; none given back while it is summed; Eden's use taken from ours once the sum says so) */
+    knum = 1;
+    tick();
+    CHECK(nadd == 1 && add_v == 1 && add_hash == hos_oot_name_hash("OOTRR.Coop.k.Used.ForestTemple") && knum == 1);
+    tick();
+    CHECK(knum == 1);
+    lobby_used(1), tick();
+    CHECK(knum == 1 && nadd == 1);
+    lobby_used(2), tick();
+    CHECK(knum == 0 && nadd == 1);
+    tick();
+    CHECK(knum == 0 && nadd == 1);   /* (ours set: not a use) */
+    ktotal = 3, knum = 1, tick();    /* (a key given: one in hand, the lobby's used as it was) */
+    CHECK(knum == 1 && nadd == 1);
     printf("COOP %d\n", failures);
     return failures != 0;
 }
@@ -200,7 +250,10 @@ def main():
             loc("aaaaaaaaaaaa", "Bombs (5)", "Item_Bomb", False, ["Chest.A"], []),
             loc("bbbbbbbbbbbb", "Deku Shield", "Item_Shield_Deku", False, [], ["111"]),
             loc("cccccccccccc", "Rupees (20)", "TBox_Rupee_Red", True, ["Mark.C"], []),
-            loc("dddddddddddd", "Progressive Hookshot", "Item_Hookshot", False, ["Chest.D"], [])]}))
+            loc("dddddddddddd", "Progressive Hookshot", "Item_Hookshot", False, ["Chest.D"], [])] + [
+            {"name": "E%d" % i, "item": "Silver Rupee (Bottom of the Well Basement)", "icon": "", "rec": "", "silver": 0, "quiet": True,
+             "flags": ["Chest.E%d" % i], "keys": []} for i in range(1, 6)],
+            "silver_rooms": [{"spare": ["S1", "S2", "S3", "S4"], "solved": ["SOLVED"]}]}))
         exe = tmp / "t"
         build = subprocess.run([a.cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-Wno-unused-parameter",
                                 "-I", str(tmp), "-I", str(HOST), "-I", str(CJSON), str(tmp / "test.c"), str(tmp / "netplay_coop.c"),

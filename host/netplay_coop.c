@@ -18,7 +18,15 @@
    client's waits and tries), then its flags and keys are set, so the place shows it was checked here too. Those flags and
    keys are ours alone: host/netplay_save.c shares none of them (else another's check would show here first and look like
    ours). A save loaded that is not linked yet (no seed flag: one started before co-op) is linked as it stands, every location
-   it shows counted as had. */
+   it shows counted as had.
+
+   Silver rupees have no record (no item get hands one over from outside its chest): a room's count is how many of its
+   chests anyone has checked, set as the seed counts them (four flags in order, the fifth sets the room's solved flags), so
+   the rupees two players find add up. Small keys are handed over as any item, and the keys used are shared too: each
+   dungeon's keys we use (its SmallKeyNum down, its SmallKeyTotalNum not) are added to the lobby's count of that dungeon's
+   (NP_SV_ADD of OOTRR.Coop.<key>.Used.<dungeon>: the server sums them and tells everyone), and our keys are made the keys we
+   were given less the lobby's used (a door another opened is open here too, through the merged save). Uses not told yet
+   (made away from the lobby) are kept in the file's folder (coop_keys.txt) until they are. */
 #include "hos.h"
 #include "hos_paths.h"
 #include "netplay_proto.h"
@@ -33,6 +41,8 @@ int hos_oot_flag_named(Ctx *c, const char *name);
 int hos_oot_flag_named_set(Ctx *c, const char *name, int on);
 int hos_oot_gamedata_bool64(uint64_t id, int *at);
 int hos_oot_gamedata_bool64_set(Ctx *c, uint64_t id);
+int hos_oot_int_named(Ctx *c, const char *name, int *v);
+int hos_oot_int_named_set(Ctx *c, const char *name, int v);
 uint32_t hos_oot_name_hash(const char *name);
 int64_t hos_now_ns(void);
 int hos_netplay_save_live(void);
@@ -51,7 +61,8 @@ enum { REC = 13, POLL_NS = 500000000, NUDGE_NS = 2000000000, TRIES = 5 };
 
 typedef struct {
     char *item, *icon;
-    char rec[REC];
+    char rec[REC];           /* ("" none: a silver rupee) */
+    int silver;              /* (its room, -1 none) */
     int quiet;
     char **flags;
     int nf;
@@ -82,6 +93,20 @@ static uint32_t early[EARLY];
 static char early_who[EARLY][NP_NAME + 1];
 static int n_early;
 static int64_t busy_since, last_poll;
+#define ROOMS 8
+static char *room_flags[ROOMS][6];   /* (each silver rupee room's: four counted, then its solved ones; NULL the end) */
+static int n_rooms;
+/* (each dungeon with small keys: our keys and the lobby's count of those used) */
+static const char *const dungeons[] = {"ForestTemple", "FireTemple", "WaterTemple", "ShadowTemple", "SpiritTemple", "BottomOfTheWell",
+                                       "GerudoTrainingGround", "InsideGanonCastle", "GerudoFortress", "InsideTheDekuTree", "DodongoCavern",
+                                       "InsideJabuJabuBelly", "IceCavern"};
+#define DUNGEONS (int)(sizeof dungeons / sizeof *dungeons)
+static struct {
+    uint32_t used_net;     /* (OOTRR.Coop.<key>.Used.<dungeon>'s hash) */
+    int used, used_known;  /* (the lobby's count, as the server last said) */
+    int unsent, inflight;  /* (ours not told yet; told and not summed back yet) */
+    int base, num, total, wrote;   /* (our keys as last read, base 0 not yet; wrote: what we set them to, -1 none) */
+} dkey[DUNGEONS];
 /* (the game's changes are queued for its frame's applier, and a full queue ends the game: so many set a tick, the rest later) */
 #define BUDGET 24
 static int budget;
@@ -110,6 +135,37 @@ static void hear(int i, const char *who) {
     if (i < 0 || locs[i].heard) return;
     locs[i].heard = ++heard_n;
     snprintf(locs[i].who, sizeof locs[i].who, "%s", who ? who : "");
+}
+
+/* the keys used away from the lobby, not told yet: coop_keys.txt in the file's folder, a dungeon a line */
+static void keys_path(char *out, size_t cap) {
+    snprintf(out, cap, "%s/coop_keys.txt", file_dir);
+#ifndef _WIN32
+    for (char *p = out; *p; p++) if (*p == '\\') *p = '/';
+#else
+    for (char *p = out; *p; p++) if (*p == '/') *p = '\\';
+#endif
+}
+static void keys_load(void) {
+    char p[MAX_PATH + 32], line[96];
+    keys_path(p, sizeof p);
+    FILE *f = fopen(p, "rb");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        char name[64];
+        int n;
+        if (sscanf(line, "%63s %d", name, &n) != 2) continue;
+        for (int d = 0; d < DUNGEONS; d++) if (!strcmp(name, dungeons[d])) dkey[d].unsent = n > 0 ? n : 0;
+    }
+    fclose(f);
+}
+static void keys_save(void) {
+    char p[MAX_PATH + 32];
+    keys_path(p, sizeof p);
+    FILE *f = fopen(p, "wb");
+    if (!f) return;
+    for (int d = 0; d < DUNGEONS; d++) if (dkey[d].unsent) fprintf(f, "%s %d\n", dungeons[d], dkey[d].unsent);
+    fclose(f);
 }
 
 /* the running file's seed\coop.json, read once the game data is (a Randomizer file's only) */
@@ -163,8 +219,11 @@ static void load(void) {
         const cJSON *item = cJSON_GetObjectItemCaseSensitive(e, "item"), *icon = cJSON_GetObjectItemCaseSensitive(e, "icon"),
                     *rec = cJSON_GetObjectItemCaseSensitive(e, "rec"), *quiet = cJSON_GetObjectItemCaseSensitive(e, "quiet"),
                     *fs = cJSON_GetObjectItemCaseSensitive(e, "flags"), *ks = cJSON_GetObjectItemCaseSensitive(e, "keys"), *x;
-        if (!cJSON_IsString(item) || !cJSON_IsString(rec) || strlen(rec->valuestring) != REC - 1) continue;
+        const cJSON *sv = cJSON_GetObjectItemCaseSensitive(e, "silver");
+        const int silver = cJSON_IsNumber(sv) ? sv->valueint : -1;
+        if (!cJSON_IsString(item) || !cJSON_IsString(rec) || (strlen(rec->valuestring) != REC - 1 && silver < 0)) continue;
         Loc *L = &locs[nlocs];
+        L->silver = silver;
         L->item = dup_s(item->valuestring), L->icon = dup_s(cJSON_IsString(icon) ? icon->valuestring : "");
         snprintf(L->rec, sizeof L->rec, "%s", rec->valuestring);
         L->quiet = cJSON_IsTrue(quiet);
@@ -175,11 +234,29 @@ static void load(void) {
         cJSON_ArrayForEach(x, fs) if (cJSON_IsString(x)) L->flags[L->nf++] = dup_s(x->valuestring), own_bools[n_own_bools++] = hos_oot_name_hash(x->valuestring);
         cJSON_ArrayForEach(x, ks) if (cJSON_IsString(x)) L->key_at[L->nk] = -1, own_keys[n_own_keys++] = L->keys[L->nk++] = strtoull(x->valuestring, NULL, 10);
         char n[96];
-        snprintf(n, sizeof n, "OOTRR.Coop.%s.%s", seed_key, L->rec);
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(e, "name");   /* (a silver rupee, with no record: by its location) */
+        snprintf(n, sizeof n, "OOTRR.Coop.%s.%s", seed_key, L->rec[0] ? L->rec : cJSON_IsString(nm) ? nm->valuestring : "");
         L->net = hos_oot_name_hash(n);
         nlocs++;
     }
+    {
+        const cJSON *rooms = cJSON_GetObjectItemCaseSensitive(j, "silver_rooms"), *r, *x;
+        cJSON_ArrayForEach(r, rooms) {
+            if (n_rooms == ROOMS) break;
+            int k = 0;
+            const char *parts[] = {"spare", "solved"};
+            for (int p = 0; p < 2; p++)
+                cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(r, parts[p])) if (cJSON_IsString(x) && k < 5) room_flags[n_rooms][k++] = dup_s(x->valuestring);
+            n_rooms++;
+        }
+    }
     cJSON_Delete(j);
+    for (int d = 0; d < DUNGEONS; d++) {
+        char n[96];
+        snprintf(n, sizeof n, "OOTRR.Coop.%s.Used.%s", seed_key, dungeons[d]);
+        dkey[d].used_net = hos_oot_name_hash(n), dkey[d].wrote = -1;
+    }
+    keys_load();
     /* (by their save items' hashes, for the network's thread) */
     uint64_t *pairs = (uint64_t *)calloc((size_t)nlocs + 1, sizeof *pairs);
     if (!pairs) return;
@@ -203,9 +280,16 @@ static void load(void) {
 void hos_netplay_coop_heard(const char *who, const uint8_t *p, size_t n) {
     AcquireSRWLockExclusive(&g_lock);
     for (size_t at = 0; at < n && np_sv_size(p[at]) && at + np_sv_size(p[at]) <= n; at += np_sv_size(p[at])) {
-        if (p[at] != NP_SV_FLAG) continue;
         uint32_t h;
         memcpy(&h, p + at + 1, 4);
+        if (p[at] == NP_SV_COUNT && ok) {   /* (a dungeon's keys used, the lobby's sum) */
+            int32_t v;
+            memcpy(&v, p + at + 5, 4);
+            for (int d = 0; d < DUNGEONS; d++)
+                if (dkey[d].used_net == h) dkey[d].used = v, dkey[d].used_known = 1, dkey[d].inflight = 0;
+            continue;
+        }
+        if (p[at] != NP_SV_FLAG) continue;
         if (ok) hear(loc_of(h), who);
         else if (n_early < EARLY) early[n_early] = h, snprintf(early_who[n_early], sizeof early_who[0], "%s", who ? who : ""), n_early++;
     }
@@ -270,7 +354,7 @@ static int next_item(Ctx *c, int64_t now) {
     int best = -1;
     for (int i = 0; i < nlocs; i++) {
         Loc *L = &locs[i];
-        if (!L->heard || L->got != 0) continue;
+        if (!L->heard || L->got != 0 || !L->rec[0]) continue;
         if (rec_flag(c, "Recv", L) == 1) {
             if (L->sent_at && now - L->sent_at < NUDGE_NS) return -1;
             L->sent_at = now;
@@ -321,6 +405,54 @@ static void tell_checks(void) {
     }
 }
 
+/* each silver rupee room counted from everyone's checks: its flags as the seed sets them (four in order, then the solved ones
+   at the fifth), only ever raised */
+static void silver_tick(Ctx *c) {
+    for (int r = 0; r < n_rooms; r++) {
+        int n = 0;
+        for (int i = 0; i < nlocs; i++) n += locs[i].silver == r && locs[i].got == 1;
+        for (int k = 0; k < 6 && room_flags[r][k] && budget > 0; k++) {
+            if (k < 4 ? n <= k : n < 5) break;
+            if (hos_oot_flag_named(c, room_flags[r][k]) == 0) hos_oot_flag_named_set(c, room_flags[r][k], 1), budget--;
+        }
+    }
+}
+
+/* each dungeon's keys: ours used told to the lobby, and ours made the keys given less the lobby's used (not while an item get
+   plays, nor while ours wait to be told or summed back: the sum would give a key just used back) */
+static void keys_tick(Ctx *c, int giving) {
+    const int s = hos_netplay_save_live(), lobby = s && hos_netplay_save_rando();
+    int changed = 0;
+    for (int d = 0; d < DUNGEONS; d++) {
+        char nn[96], nt[96];
+        int num, total;
+        snprintf(nn, sizeof nn, "DungeonInfo.%s.SmallKeyNum", dungeons[d]);
+        snprintf(nt, sizeof nt, "DungeonInfo.%s.SmallKeyTotalNum", dungeons[d]);
+        if (!hos_oot_int_named(c, nn, &num) || !hos_oot_int_named(c, nt, &total)) continue;
+        if (dkey[d].wrote >= 0 && num == dkey[d].wrote) dkey[d].num = num, dkey[d].wrote = -1;   /* (ours set: no use) */
+        if (dkey[d].base && dkey[d].wrote < 0 && total == dkey[d].total && num < dkey[d].num) {
+            dkey[d].unsent += dkey[d].num - num, changed = 1;
+            hos_log("netplay co-op: %d %s key(s) used here", dkey[d].num - num, dungeons[d]);
+        }
+        dkey[d].base = 1, dkey[d].total = total;
+        if (dkey[d].wrote < 0) dkey[d].num = num;
+        if (!lobby) continue;
+        if (dkey[d].unsent && !dkey[d].inflight && budget > 0) {
+            uint8_t out[9] = {NP_SV_ADD};
+            const int32_t v = dkey[d].unsent;
+            memcpy(out + 1, &dkey[d].used_net, 4), memcpy(out + 5, &v, 4);
+            if (hos_netplay_save_out(s, out, sizeof out)) dkey[d].unsent = 0, dkey[d].inflight = 1, changed = 1;
+        }
+        if (giving || dkey[d].unsent || dkey[d].inflight || dkey[d].wrote >= 0 || budget <= 0) continue;
+        const int want = total - (dkey[d].used_known ? dkey[d].used : 0) > 0 ? total - (dkey[d].used_known ? dkey[d].used : 0) : 0;
+        if (want != num && hos_oot_int_named_set(c, nn, want)) {
+            dkey[d].wrote = want, budget--;
+            hos_log("netplay co-op: %s keys %d -> %d (given %d, the lobby used %d)", dungeons[d], num, want, total, dkey[d].used);
+        }
+    }
+    if (changed) keys_save();
+}
+
 /* host/hos_main.c, twice a second on the game's thread while the game data is loaded */
 void hos_netplay_coop_tick(Ctx *c) {
     const int64_t now = hos_now_ns();
@@ -348,6 +480,10 @@ void hos_netplay_coop_tick(Ctx *c) {
     }
     for (int i = 0; i < nlocs; i++) {   /* (each record's Got: one handed over is told, and its place marked) */
         Loc *L = &locs[i];
+        if (!L->rec[0]) {   /* (a silver rupee: another's marked here at once, nothing handed over) */
+            if (L->heard && L->got == 0 && budget >= L->nf + L->nk) mark(c, L), L->got = 1, hos_log("netplay co-op: %s counted (%s's find)", L->item, L->who[0] ? L->who : "the lobby");
+            continue;
+        }
         const int g = rec_flag(c, "Got", L);
         if (g == 1 && L->got == 0 && L->heard) {
             if (budget < L->nf + L->nk) continue;   /* (no room this tick: next) */
@@ -368,12 +504,23 @@ void hos_netplay_coop_tick(Ctx *c) {
             int left = 0;
             for (int i = 0; i < nlocs; i++)
                 if (locs[i].seen && locs[i].got == 0) {
-                    if (rec_set(c, "Got", &locs[i], 1)) locs[i].got = 1, n++;
+                    if (!locs[i].rec[0]) locs[i].got = 1, n++;
+                    else if (rec_set(c, "Got", &locs[i], 1)) locs[i].got = 1, n++;
                     else left++;
                 }
             linked_n += n;
-            if (!left && budget > 0 && hos_oot_flag_named_set(c, seed_flag, 1))
+            if (!left && budget > 0 && hos_oot_flag_named_set(c, seed_flag, 1)) {
                 hos_log("netplay co-op: this save is linked to the seed's co-op, %d locations it shows counted as had", linked_n), linked_n = 0;
+                for (int d = 0; d < DUNGEONS; d++) {   /* (the keys it used before: told to the lobby) */
+                    char nm[96];
+                    int num, total;
+                    snprintf(nm, sizeof nm, "DungeonInfo.%s.SmallKeyNum", dungeons[d]);
+                    const int has = hos_oot_int_named(c, nm, &num);
+                    snprintf(nm, sizeof nm, "DungeonInfo.%s.SmallKeyTotalNum", dungeons[d]);
+                    if (has && hos_oot_int_named(c, nm, &total) && total > num) dkey[d].unsent += total - num;
+                }
+                keys_save();
+            }
         }
         ReleaseSRWLockExclusive(&g_lock);
         return;
@@ -385,21 +532,24 @@ void hos_netplay_coop_tick(Ctx *c) {
             continue;
         }
         const int on = shows(c, L);
-        if (on && L->seen && rec_set(c, "Got", L, 1)) L->got = 1, hos_log("netplay co-op: found %s here", L->item);
+        if (on && L->seen && (!L->rec[0] || rec_set(c, "Got", L, 1))) L->got = 1, hos_log("netplay co-op: found %s here", L->item);
         L->seen = on;
     }
+    silver_tick(c);
     for (int i = 0; i < nlocs; i++)   /* (an ask left by one had already: taken back) */
-        if (locs[i].got == 1 && rec_flag(c, "Recv", &locs[i]) == 1) rec_set(c, "Recv", &locs[i], 0);
-    if (!in_give(c, now)) {
+        if (locs[i].rec[0] && locs[i].got == 1 && rec_flag(c, "Recv", &locs[i]) == 1) rec_set(c, "Recv", &locs[i], 0);
+    const int giving = in_give(c, now);
+    if (!giving) {
         const int k = next_item(c, now);
         if (k >= 0) {
             rec_set(c, "Recv", &locs[k], 1);
             if (locs[k].quiet)   /* (the mod hands every quiet item asked for at once, with no window) */
                 for (int i = 0; i < nlocs; i++)
-                    if (i != k && locs[i].quiet && locs[i].heard && locs[i].got == 0) rec_set(c, "Recv", &locs[i], 1);
+                    if (i != k && locs[i].rec[0] && locs[i].quiet && locs[i].heard && locs[i].got == 0) rec_set(c, "Recv", &locs[i], 1);
             hos_oot_flag_named_set(c, "OOTRR.AP.Pending", 1);
         }
     }
+    keys_tick(c, giving);
     tell_checks();
     ReleaseSRWLockExclusive(&g_lock);
 }

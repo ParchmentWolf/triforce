@@ -1627,6 +1627,18 @@ int hos_oot_flag_named(Ctx *c, const char *name) {
     return entry ? recomp_load8(c, entry + 22) & 1 : -1;
 }
 uint32_t hos_oot_name_hash(const char *name) { return oot_murmur3(name); }   /* ((Triforce) a GameData name's hash, as the game's */
+/* ((Triforce) host/netplay_coop.c) an Int of GameData by its name: 1 and *v, 0 none; set through the game's own SetInt */
+int hos_oot_int_named(Ctx *c, const char *name, int *v) {
+    const uint64_t mgr = oot_singleton(c, OOT_GAMEDATA_SLOT), entry = mgr ? oot_gd_int(c, mgr, oot_murmur3(name)) : 0;
+    if (!entry) return 0;
+    *v = (int)recomp_load32(c, entry + 0x1c);
+    return 1;
+}
+int hos_oot_int_named_set(Ctx *c, const char *name, int v) {
+    int now;
+    if (!hos_oot_int_named(c, name, &now)) return 0;
+    return now == v || oot_gd_set(c, oot_singleton(c, OOT_GAMEDATA_SLOT), oot_murmur3(name), (uint32_t)v, 0);
+}
 int hos_oot_flag_named_set(Ctx *c, const char *name, int on) {
     const int now = hos_oot_flag_named(c, name);
     if (now < 0) return 0;
