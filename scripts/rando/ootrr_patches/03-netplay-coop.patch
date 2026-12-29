@@ -1,13 +1,15 @@
 diff --git a/randomizer/cli/src/coop.rs b/randomizer/cli/src/coop.rs
 new file mode 100644
-index 0000000..e2a8fc9
+index 0000000..a1fb808
 --- /dev/null
 +++ b/randomizer/cli/src/coop.rs
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,118 @@
 +//! (Triforce) A co-op seed: `build --coop` gives every shuffled location a record of the mailbox an Archipelago slot's mod
 +//! has (crate::ap), so another player's find there can be handed over in this game too, and writes `coop.json` beside the
 +//! mod's files: the seed's key, then each location's record, item and the flags and keys that show it was checked (as an
-+//! Archipelago slot's detect: crate::ap::export).
++//! Archipelago slot's detect: crate::ap::export). A silver rupee has no record (no item get hands one over from outside a
++//! chest): its row names its room instead, and the table lists each room's flags (crate::slice::silver: four counted in
++//! order, the fifth sets the solved ones), which the game sets itself from everyone's checks.
 +
 +use std::collections::BTreeMap as BM;
 +use std::collections::BTreeSet as BS;
@@ -53,6 +55,24 @@ index 0000000..e2a8fc9
 +        if let Some(m) = marks.get(loc) {
 +            flags.insert(m.clone());
 +        }
++        if flags.is_empty() && keys.is_empty() {
++            left_out.push(format!("{loc} ({item}): nothing shows it was checked"));
++            continue;
++        }
++        if let Some(room) = ootrr_core::slice::silver::ROOMS.iter().position(|r| r.item == item) {
++            rows.push(
++                Json::obj()
++                    .with("name", Json::Str(loc.clone()))
++                    .with("item", Json::Str(item.clone()))
++                    .with("icon", Json::Str(String::new()))
++                    .with("rec", Json::Str(String::new()))
++                    .with("silver", Json::Int(room as i64))
++                    .with("quiet", Json::Bool(true))
++                    .with("flags", Json::strs(flags.iter().map(|x| x.as_str())))
++                    .with("keys", Json::strs(keys.iter().map(|x| x.as_str()))),
++            );
++            continue;
++        }
 +        let k: String = key("coop", loc);
 +        let r: Record = match Record::of(&d, &k, item) {
 +            Ok(r) => r,
@@ -61,10 +81,6 @@ index 0000000..e2a8fc9
 +                continue;
 +            }
 +        };
-+        if flags.is_empty() && keys.is_empty() {
-+            left_out.push(format!("{loc} ({item}): nothing shows it was checked"));
-+            continue;
-+        }
 +        // (the item's picture in a notice: UI/Tex/Icon/<actor>, a family's first tier's)
 +        let icon: String = match &r.style {
 +            Style::Get(a) | Style::Window(a) | Style::Tiers(_, a) | Style::Dungeon(a, _, _) => a.clone(),
@@ -92,7 +108,11 @@ index 0000000..e2a8fc9
 +    ootrr_core::slice::data::set_extra_dungeon_items(dungeon);
 +    ootrr_core::slice::data::set_away(Away { marks: marks.clone(), ..Default::default() });
 +    let k: String = key("coop", &seed.seed);
-+    let table: Json = Json::obj().with("seed_key", Json::Str(k.clone())).with("locations", Json::Arr(rows));
++    let rooms: Vec<Json> = ootrr_core::slice::silver::ROOMS
++        .iter()
++        .map(|r| Json::obj().with("spare", Json::strs(r.spare.iter().copied())).with("solved", Json::strs(r.solved.iter().copied())))
++        .collect();
++    let table: Json = Json::obj().with("seed_key", Json::Str(k.clone())).with("silver_rooms", Json::Arr(rooms)).with("locations", Json::Arr(rows));
 +    Ok(Coop { key: k, recs, marks: marks.into_values().collect(), given, table, left_out })
 +}
 +
