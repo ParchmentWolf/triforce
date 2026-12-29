@@ -3,6 +3,7 @@
    game: it no longer uses the item on ZR. The Assignable D-Pad's and the radial menus' presses of ZR come after
    (host/nn_hid.c), so theirs still use it. A press is decided at its start for its whole length; out of free play it is
    the game's.
+   With something carried (Link's state a Lift one: a pot, a bomb, a Cucco) a press of ZR is the game's: its action there.
    ZR is the shield instead: the ZL split on (host/oot_pad.c hos_oot_lock_button), ZR held in free play is the game's ZL
    for Link's guard and Z stance, nothing locked on. ZL is the lock-on button alone, as the N64's Z: kept from the game in
    free play (no stance, so no shield), Link strafing as with it while the stick moves him (oot_strafe), the camera
@@ -503,8 +504,10 @@ void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) {
     }
     oot_zl_split(1);
     oot_lock_button((now & PAD_ZL) != 0);
-    if (now & ~last & PAD_ZR) {
-        zr_kept = oot_game_free_play();
+    if (now & ~last & PAD_ZR) {   /* (carrying something, a pot, a bomb, a Cucco: no shield, so ZR's press the game's own action) */
+        const uint64_t c107 = oot_link_c107();
+        const int lifting = c107 && readable(c107 + 0x244, 4) && !strncmp((const char *)GP(c107 + 0x244), "Lift", 4);
+        zr_kept = oot_game_free_play() && !lifting;
         if (zr_kept && getenv("HOS_SHIELD_BUTTON_LOG")) hos_log("shield button: ZR kept from the items");
     }
     if (now & ~last & PAD_ZL) zl_mine = oot_game_free_play();
