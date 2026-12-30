@@ -21,12 +21,12 @@ FIXTURE = r'''#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <vector>
-#include "shader_recompiler/frontend/ampere/lower_to_maxwell.h"
+#include "shader_recompiler/frontend/ampere/lower_to_maxwell_regmap.h"
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); std::exit(1); } } while (0)
-using Shader::Ampere::Instruction;
+using Shader::AmpereRegmap::Instruction;
 static Instruction insn(uint32_t a, uint32_t b, uint32_t c, uint32_t d) { Instruction i{}; i.words[0] = a; i.words[1] = b; i.words[2] = c; i.words[3] = d; return i; }
 static const Instruction exit_insn = insn(0x0000794d, 0, 0x03800000, 0x000fea00);   // EXIT
-static Shader::Ampere::LoweredProgram lower(Instruction i) { return Shader::Ampere::LowerToMaxwell(std::vector<Instruction>{i, exit_insn}); }
+static Shader::AmpereRegmap::LoweredProgram lower(Instruction i) { return Shader::AmpereRegmap::LowerToMaxwell(std::vector<Instruction>{i, exit_insn}); }
 static constexpr uint64_t PT = 7ULL << 16;
 // the constant c[bank][offset] into R251 (Maxwell MOV c[][], as every constant operand)
 static uint64_t ldc(uint32_t bank, uint32_t offset) {

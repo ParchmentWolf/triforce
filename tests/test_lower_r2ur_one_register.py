@@ -32,8 +32,9 @@ int main() {
     CHECK(lower(insn(0xee0673c2, 0x00000000, 0x000e0000, 0x000e2200)));   // R2UR UR6, R238 (from the log)
     // R2UR UR6, R236: refused on main too (4-aligned, taken for the quad R236-R239), a second case the one-register span fixes
     CHECK(lower(insn(0xec0673c2, 0x00000000, 0x000e0000, 0x000e2200)));
-    // R2UR UR6, R239: R239 itself is the lowering's scratch, and still refused
-    CHECK(!lower(insn(0xef0673c2, 0x00000000, 0x000e0000, 0x000e2200)));
+    // ((Triforce) R2UR UR6, R239: the register-map lowering's own scratch, refused there; the lowering the game asks first
+    // (EvilOOT's) keeps no scratch in R239 and takes it
+    CHECK(lower(insn(0xef0673c2, 0x00000000, 0x000e0000, 0x000e2200)));
     std::printf("PASS: R2UR reads one register\n");
 }
 '''

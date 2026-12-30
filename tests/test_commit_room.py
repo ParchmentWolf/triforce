@@ -29,6 +29,7 @@ growth alone, RX_VK_TEX_COMMIT_GROWTH=1): with neither, nothing changes.
 import argparse
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -111,7 +112,7 @@ int main() {
     // ---- commit_low's line, as tex_pressure::commit_low has it ----
     CHECK(low_line(0, -1) == 0 && low_line(32 * GB, 0) == 0);
     CHECK(low_line(32 * GB, -1) == 4096 * MB && low_line(64 * GB, -1) == 64 * GB / 10 && low_line(32 * GB, 6000) == 6000 * MB);
-    for (uint64_t limit : {0ull, 8 * GB, 16 * GB, 40 * GB, 41 * GB, 64 * GB, 128 * GB})
+    for (uint64_t limit : {uint64_t{0}, 8 * GB, 16 * GB, 40 * GB, 41 * GB, 64 * GB, 128 * GB})
         for (int64_t want : {-1ll, 0ll, 1ll, 3000ll, 4096ll, 9000ll})
             for (uint64_t avail = 0; avail <= 20 * GB; avail += 256 * MB) {
                 const uint64_t low = low_line(limit, want);
@@ -467,12 +468,19 @@ def main():
             body, cut_text = fixtures[which]
             return body.replace("/* CUT */", part if part is not None else (cut_text or ""))
 
-        for which in ("rules", "now", "frame"):
+        # ((Triforce) the commit limit is Windows' own: off Windows the rules alone run (the commit read, the frame's and the
+        # page files' growth are Windows' calls), and the mutations, which need all three, with them
+        windows = os.name == "nt"
+        for which in ("rules", "now", "frame") if windows else ("rules",):
             ok, out = passes(build(which, text_of(which, None)), cases[which])
             if not ok:
                 print(out)
                 fail(which)
             print("PASS " + which + ("" if which != "now" else " (%d cases, each its own process)" % len(NOW_CASES)))
+        if not windows:
+            print("SKIP now, frame, page_file_growth on this PC and the mutations: Windows' commit limit (this is %s)" % sys.platform)
+            print("PASS")
+            return
         done = run(build("real", REAL.replace("/* GROWTH */", growth)))
         print(done.stdout.strip())
         if done.returncode or "PASS real" not in done.stdout:

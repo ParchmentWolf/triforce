@@ -7,9 +7,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include "shader_recompiler/frontend/ampere/lower_to_maxwell.h"
+#include "shader_recompiler/frontend/ampere/lower_to_maxwell_regmap.h"
 
-using Shader::Ampere::Instruction;
+using Shader::AmpereRegmap::Instruction;
 
 namespace {
 
@@ -32,7 +32,7 @@ void check(bool ok, const char* what) {
 // The barrier then an EXIT lower, and the barrier adds no instruction.
 void lowers(Instruction barrier, const char* what) {
     const std::vector<Instruction> code{barrier, kExit};
-    const auto r = Shader::Ampere::LowerToMaxwell(code);
+    const auto r = Shader::AmpereRegmap::LowerToMaxwell(code);
     char text[200];
     std::snprintf(text, sizeof text, "%s: %s", what, r ? "lowered to more than the EXIT" : std::string(r.error).c_str());
     check(r && r.instructions.size() == 1, text);
@@ -41,7 +41,7 @@ void lowers(Instruction barrier, const char* what) {
 // A word with unused bits set is still a rejected mode, not a silent pass.
 void rejected(Instruction barrier, const char* what) {
     const std::vector<Instruction> code{barrier, kExit};
-    const auto r = Shader::Ampere::LowerToMaxwell(code);
+    const auto r = Shader::AmpereRegmap::LowerToMaxwell(code);
     check(!r && r.error == std::string_view{"native dependency barrier mode"}, what);
 }
 
