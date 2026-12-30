@@ -71,6 +71,9 @@ int hos_input_last(void) { return input_last; }
 void hos_input_mouse_used(void) { input_last = 1; }
 int64_t hos_oot_player_seen_ns(void) { return link_seen; }
 void hos_hid_rstick_said(char *who, size_t cap) { snprintf(who, cap, "nothing"); }   /* (nn_hid.c: who pushed the right stick) */
+void hos_oot_ess_frame(void) {}   /* ((Triforce) host/oot_ess.c: ESS Turning's steps */
+int hos_oot_camera_follow(uint64_t cam) { (void)cam; return 0; }   /* ((Triforce) host/oot_camera_follow.c: not following */
+int oot_fp_yaw(double *yaw, double *view0, unsigned *begun) { (void)yaw, (void)view0, (void)begun; return 0; }   /* ((Triforce) no first person */
 int hos_mouse_native(void);
 void hos_mouse_native_free(int free);
 void hos_mouse_native_stick(int held);

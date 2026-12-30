@@ -203,7 +203,8 @@ def main():
     loop = block(block(menu, "void menu_init("), "for (Row& r : rows) {")
     check("ini_key(r)" in loop, "menu_init's options loop no longer reads rows by ini_key")
     cxx = CXX
-    for marker, text in (("/* OPTIONS */", re.search(r"struct Options \{.*?\n\};", header, re.S).group(0)),
+    for marker, text in (("/* OPTIONS */", '#include "%s"\n' % (ROOT / "host" / "oot_targets.h").as_posix() +   # ((Triforce) OOT_TARGET_COUNT
+                          re.search(r"struct Options \{.*?\n\};", header, re.S).group(0)),
                          ("/* TABS */", re.search(r"enum MenuTab \{.*?\};", menu, re.S).group(0)),
                          ("/* ROW */", re.search(r"struct Row \{.*?\n\};", menu, re.S).group(0)),
                          ("/* TX_SENS */", block(menu, "const char* tx_sens(")),

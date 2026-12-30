@@ -71,10 +71,6 @@ static const uint16_t switch_code[HOS_SW_N] = {0xE040, 0xE041, 0xE042, 0xE043, 0
 #define FACE_CODES 32
 #define STATIC_AT 24
 #define BIND_BASE 0xF000
-/* ((Triforce) the ocarina's N64 (host/oot_pad.c): the hint's text by its last two icons (layout_runs; its icons the game's own
-   RS and A then: oot_pad.c hos_oot_ocarina_keys) */
-int hos_ocarina_stick_on(void);
-static int live_notes_lay, live_notes_tex;
 /* the pad input whose icon an unbound Switch button shows (nx2/prompt_assets.py DEFAULT: host/nn_hid.c's default controls) */
 static const unsigned char switch_pad[HOS_SW_N] = {
     HOS_PAD_EAST, HOS_PAD_SOUTH, HOS_PAD_NORTH, HOS_PAD_WEST, HOS_PAD_LSTICK, HOS_PAD_RSTICK, HOS_PAD_LSHOULDER,
@@ -92,6 +88,10 @@ static int game_dir(char *out, size_t cap) {   /* the game folder, with its sepa
     snprintf(out, cap, "%s", path);
     return 1;
 }
+/* ((Triforce) the ocarina's N64 (host/oot_pad.c): the hint's text by its last two icons (layout_runs; its icons the game's own
+   RS and A then: oot_pad.c hos_oot_ocarina_keys) */
+int hos_ocarina_stick_on(void);
+static int live_notes_lay, live_notes_tex;
 
 static int contains(const char *text, const char *word) {   /* (any case) */
     for (; *text; text++) {
