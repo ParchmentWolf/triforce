@@ -157,7 +157,7 @@ def main():
     check_sources()
     with tempfile.TemporaryDirectory(prefix="triforce-mod-cheats-") as tmp:
         tmp = Path(tmp)
-        warnings = ["-std=c11", "-Wall", "-Wextra", "-Werror"]
+        warnings = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation"]   # (a name cut to its row is the menu's own)
         # the reader and the interpreter
         exe = tmp / "interpreter.exe"
         run([a.cc] + warnings + ["-I" + str(ROOT / "host"), str(ROOT / "tests" / "mod_cheats_test.c"), "-o", str(exe)])

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <set>
 #include <mutex>
 #include <atomic>
 #include <string>
@@ -58,6 +59,7 @@ void full_barrier(VkCommandBuffer, const char* = "") {}
 struct Host {   // (GPU addresses below 1 TB are guest addresses)
     bool gpu_ptr(uint64_t, uint64_t* avail) const { return *avail = ~0ull, true; }
     uint64_t gpu_guest(uint64_t g) const { return g; }
+    uint8_t* guest_base() const;   // (guest memory: G, below)
 } const host_object;
 const Host* host = &host_object;
 std::atomic<bool> par_active{false};
@@ -83,6 +85,51 @@ void mirror_sync(Pool& p) {   // (model: no CPU page is dirty here)
     p.synced_epoch = mirror_epoch;
     p.sync_seg = texture_segment();
 }
+// ((Triforce) what the cut asks of the rest of vk_memory.cpp: each as with its switch off, nothing captured late, no mirror
+// in pieces (every page resident), no lazy write-back, no texture dyed)
+namespace wb_lazy { enum Why : int { BY_FAULT = 0, BY_HOST, BY_GPU }; }
+namespace msync_pass { enum : uint8_t { kCopies = 1, kPass = 2 }; }
+namespace wb_excl_clip { inline bool on(const char*, int) { return false; } }
+namespace char_dye { inline std::atomic<uint32_t> version_now{0}; }
+namespace dye_live { inline bool frame() { return false; } }
+uint64_t mem_rec_value = 0;
+thread_local bool tl_event_write = false, tl_from_compute = false;
+std::mutex event_pages_mu;
+std::set<uint32_t> event_pages;
+std::atomic<int64_t> event_pages_n{0};
+bool late_events_on() { return false; }
+struct LateGpuPage { uint32_t page; VkBuffer cap; uint64_t off; uint8_t n = 0; bool whole = true; uint16_t r[8][2]; };
+std::mutex late_gpu_mu;
+std::vector<LateGpuPage> late_gpu_pages;
+bool late_gpu_from_mirror() { return false; }
+std::atomic<bool> part_rb_write{false};
+void memory_gpu_writes_note(uint64_t, uint64_t) {}
+void memory_mirror_binds_flush() {}
+void lazy_settle(uint64_t, uint64_t, int) {}
+void shadow_forget(Pool&, uint64_t, uint64_t) {}
+void clip_resident(const Pool&, std::vector<VkBufferCopy>&, bool = false) {}
+bool trace_range(uint64_t) { return false; }
+uint64_t vk_timeline_completed() { return 0; }
+bool msync_pass_on() { return false; }
+void transfer_barrier(VkCommandBuffer) {}
+bool cap_only_gpu() { return false; }
+bool cap_excl_hit(uint64_t, uint64_t) { return false; }
+uint64_t cap_excl_kept(uint64_t, uint64_t, std::vector<std::pair<uint64_t, uint64_t>>&) { return 0; }
+bool pieces_direct(const Pool*, uint64_t, uint64_t) { return false; }
+bool pieces_resident(const Pool*, uint64_t, uint64_t) { return true; }
+void pieces_touch(const Pool*, uint64_t, uint64_t) {}
+bool mirror_pieces_make(Pool&, uint64_t, uint64_t, bool) { return true; }
+struct PieceWant { uint64_t lo, off, size; };
+std::vector<PieceWant> piece_wanted;
+std::unordered_map<uint64_t, std::pair<uint64_t, int>> direct_by_pool;
+std::unordered_map<uint64_t, uint64_t> direct_bytes_by_pool;
+int64_t st_piece_direct = 0;
+uint64_t destroy_gen = 0;
+void up_chain_drop(VkCommandBuffer) {}
+VkCommandBuffer up_piece_last(VkCommandBuffer up) { return up; }
+void memory_bind_from_compute(bool) {}
+void wb_pages_note(uint64_t, uint64_t, uint64_t) {}   // (the written pages' wait: none here)
+template <class T> void gp_table_cover(uint64_t, int, uint64_t, uint64_t, const T&) {}
 #include "rb_refresh.inc"
 
 /// gpu_buffer_bind: the pool's mirror when it has one (model of its front), then its actual last lines
@@ -94,6 +141,10 @@ BufferRef gpu_buffer_bind(uint64_t gpu, uint64_t size, bool written) {
     if (gpu + size > p->hi) return {};
     const uint64_t off = gpu - p->lo;
     if (!mirror_upload || p->mstate != Pool::MIRROR_ON) return {p->buffer, off, size, 0};
+    // ((Triforce) as vk_memory.cpp's: a parallel replay's segment, and a binding given the import as it is)
+    const bool par = par_active.load(std::memory_order_relaxed);
+    auto remember = [](BufferRef ref) { return ref; };
+    auto in_guest = [](BufferRef ref) { return ref; };
 #include "rb_bindtail.inc"
     return {p->mirror, off, size, 0};
 }
@@ -122,6 +173,8 @@ BufferRef bind_storage(const Desc& d, uint64_t addr, uint64_t size, uint64_t* ba
     static const uint64_t bare_read = 64ull << 20;   // (the device's reach)
     const uint64_t salign = 16;                      // (minStorageBufferOffsetAlignment)
     bool bare = false;
+    const int ns = 0, st = 0;   // ((Triforce) the stage (not compute's) and the program, as vk_draw.cpp's loop has them
+    struct { uint64_t key = 0; } p;
 #include "rb_draw.inc"
     (void)t0;
     *base_out = base;
@@ -133,6 +186,7 @@ using namespace mkwvk;
 // ---- the world ----
 constexpr uint64_t LO = 0x10000000, SZ = 0x10000, A = LO + 0x2000;
 FakeBuf G{"G", std::vector<uint8_t>(SZ)}, M{"M", std::vector<uint8_t>(SZ)};
+uint8_t* mkwvk::Host::guest_base() const { return G.mem.data() - LO; }
 std::vector<FakeCB*> queue;
 std::string stream;   // (every copy the GPU ran, in order)
 uint32_t& word(FakeBuf& b, uint64_t guest) { return *reinterpret_cast<uint32_t*>(b.mem.data() + (guest - LO)); }
@@ -175,12 +229,8 @@ struct Rec {
 std::vector<FakeCB*> cbs;
 Rec begin_recording(const char* name) {   // (vk_replay.cpp begin_recording: then texture_begin_recording)
     Rec r{new FakeCB{std::string(name) + ".cmd", {}}, new FakeCB{std::string(name) + ".up", {}}};
-    last_pass_end_cmd = r.cmd;
+    // (a command buffer's own state starts afresh at its begin now, vk_work.h work_begun: nothing of the last kept here to check)
     texture_begin_recording(r.up, 1);
-    if (last_pass_end_cmd != VK_NULL_HANDLE) {
-        std::fputs("a new recording kept the previous pass-end command buffer\n", stderr);
-        std::exit(1);
-    }
     return r;
 }
 void submit(const Rec& r) {   // (submit_recording: the uploads, the refresh last of them, ahead of the work)
