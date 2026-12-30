@@ -160,9 +160,6 @@ static const LinkPiece ruto_pieces[] = {
     {"child", "markings", "Mt_Face_Npc_Hylia_WU_Gerud_Child_Alb", 150, 215, 0.28f},
     {"child", "fins", "Mt_Face_Npc_Hylia_WU_Gerud_Child_Alb", 320, 375, 0.14f},
     {"child", "skin", "Mt_Face_Npc_Hylia_WU_Gerud_Child_Alb", 0, 0, 0},
-    {"child", "gems", "Mt_Panie_Npc_Hylia_WU_Gerud_Child_Alb", 290, 375, 0.35f},
-    {"child", "jewelry", "Mt_Panie_Npc_Hylia_WU_Gerud_Child_Alb", 0, 0, 0},
-    {"child", "jewelry", "Mt_Metal_Npc_Hylia_WU_Zelda_Child_Alb", 0, 0, 0},
     {"adult", "markings", "Mt_Skin_Npc_Hylia_WU_Gerud_Adult_Alb", 150, 215, 0.28f},
     {"adult", "fins", "Mt_Skin_Npc_Hylia_WU_Gerud_Adult_Alb", 320, 375, 0.14f},
     {"adult", "skin", "Mt_Skin_Npc_Hylia_WU_Gerud_Adult_Alb", 0, 0, 0},
@@ -170,8 +167,6 @@ static const LinkPiece ruto_pieces[] = {
     {"adult", "fins", "Mt_Face_Npc_Hylia_WU_Gerud_Adult_Alb", 320, 375, 0.14f},
     {"adult", "skin", "Mt_Face_Npc_Hylia_WU_Gerud_Adult_Alb", 0, 0, 0},
     {"adult", "fins", "Mt_Satin_Npc_Hylia_WU_Gerud_Adult_Alb", 0, 0, 0},
-    {"adult", "gems", "Mt_Metal_Npc_Hylia_WU_Gerud_Adult_Alb", 0, 360, 0.3f},
-    {"adult", "jewelry", "Mt_Metal_Npc_Hylia_WU_Gerud_Adult_Alb", 0, 0, 0},
     {"child", "eyes", "Eye_Inner_Iris_GerTex_Chara_Eye_Alb", 0, 0, 0},
     {"adult", "eyes", "Eye_Inner_Iris_GerTex_Chara_Eye_Alb", 0, 0, 0},
     LINK_NAVI
