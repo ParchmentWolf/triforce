@@ -168,8 +168,8 @@ def main():
     host = (ROOT / "host" / "oot_shield_button.c").read_text(encoding="utf-8")
     ap = block(host, "void hos_oot_agony_place(Ctx *c) {")
     check("float side[4] = {0.0f, 0.0f, hos_wide_ui_side(), 0.0f};" in ap and "hos_wide_ui_moved(g_cross, &side[0], &side[1]);" in ap and
-          "w->hud_moves(side[0], side[1], side[2], side[3]);" in ap and "w->navi_advice(advice);" in ap and "*flags &= ~1u;" in ap,
-          "the renderer not told the HUD's sides' moves or Navi's glow, or the game's Navi not hidden where the renderer draws her")
+          "w->hud_moves(side[0], side[1], side[2], side[3]);" in ap and "w->navi_advice(advice);" in ap and "(mine ? 60000.0f : 0.0f)" in ap,
+          "the renderer not told the HUD's sides' moves or Navi's glow, or the game's Navi not moved off the screen where the renderer draws her")
     wide = (ROOT / "host" / "hos_wide_ui.c").read_text(encoding="utf-8")
     check("float hos_wide_ui_side(void) { return __atomic_load_n(&ui_ever, __ATOMIC_ACQUIRE) && ui_on ? ui_ex : 0.0f; }" in wide and
           "*dx = x, *dy = y;" in block(wide, "int hos_wide_ui_moved(uint64_t pane, float *dx, float *dy) {"),
