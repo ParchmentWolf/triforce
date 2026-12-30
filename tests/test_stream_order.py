@@ -108,7 +108,7 @@ def check_temporal(temporal):
 def check_replay(replay, fixture):
     loop = function(replay, "void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* end = nullptr) {")
     in_order(loop, ["if (dry && dry_tail_find) dry_tail_check(p, h, a, avail, s);", "switch (h.op) {",
-                    "if (++dry_work % 64 == 0) par_points.push_back(", "} else {", "stream_work++;", "if (!worker) maybe_split(cmd);"],
+                    "if (++dry_work % par_point_every() == 0) {", "} else {", "stream_work++;", "if (!worker) maybe_split(cmd);"],
              "replay()")
     tail = function(replay, "void dry_tail_check(")
     for op in ("NOP_DRAW:", "NOP_DRAW_IDX:", "NOP_DRAW_INDIRECT:", "NOP_DRAW_MESH:", "NOP_DISPATCH:", "NOP_DISPATCH_INDIRECT:"):
