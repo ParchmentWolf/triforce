@@ -188,7 +188,7 @@ def main():
     backend = (ROOT / "host/rx_backend.c").read_text(encoding="utf-8")
     sites = backend[backend.index("static float host_wide_menus("):backend.index("int hos_mouse_pointer(")]
     menu = (ROOT / "host/oot_menu.c").read_text(encoding="utf-8")
-    windows, other = menu.split("#else\n/* Not Windows:", 1)
+    windows, other = menu.split("\n#else\n", 1) if "#else\n/* Not Windows:" not in menu else menu.split("#else\n/* Not Windows:", 1)   # ((Triforce) the mouse half, Linux's too, and the other (HOS_OOT_MENU_NO_MOUSE)
     assert "oot_menu_screen_tick(peek64(screen));" in windows and "oot_menu_screen_tick(vt);" in other, \
         "host/oot_menu.c: a half does not tell the menu screens' classes"
     for name, value in (("OPTIONS_SCREEN_VTABLE", "0x84c0f108ULL"),):
