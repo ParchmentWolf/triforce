@@ -109,7 +109,8 @@ def menu_fixture():
     if "tex_detail_at_start = evil_hd::tex_detail(opts.evil_hd, opts.tex_detail);" not in definition(menu, "void menu_init"):
         raise SystemExit("menu_init does not keep the Texture detail the game started with")
     fixture = MENU_FIXTURE.replace("@ROOT@", ROOT.as_posix())
-    for mark, text in (("@OPTIONS@", re.search(r"struct Options \{.*?\n\};", header, re.S).group(0)),
+    for mark, text in (("@OPTIONS@", '#include "%s"\n' % (ROOT / "host" / "oot_targets.h").as_posix() +   # ((Triforce) OOT_TARGET_COUNT
+                          re.search(r"struct Options \{.*?\n\};", header, re.S).group(0)),
 
                        ("@ENV@", definition(menu, "int tex_detail_env")),
                        ("@TEXT@", definition(menu, "const char* tx_tex_detail")),

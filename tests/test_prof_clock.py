@@ -33,6 +33,7 @@ def main():
     fixture = f'''#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #define CHECK(x) do {{ if (!(x)) {{ std::fprintf(stderr, "FAIL:%d %s\\n", __LINE__, #x); std::exit(1); }} }} while (0)
 struct LARGE_INTEGER {{ long long QuadPart; }};
 static inline void QueryPerformanceCounter(LARGE_INTEGER* t) {{ t->QuadPart = 1; }}

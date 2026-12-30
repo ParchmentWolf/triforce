@@ -97,7 +97,7 @@ struct Texture {
     VkImageType type = VK_IMAGE_TYPE_2D;
     uint32_t aspect = VK_IMAGE_ASPECT_COLOR_BIT;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
-    bool astc = false, bc = false, sparse = false;
+    bool astc = false, bc = false, sparse = false, dec_bc = false;   // ((Triforce) dec_bc: a dyed character's BC decoded (char_dye.h)
     int bpb = 16, nvn_format = 0;
     uint32_t levels = 1, layers = 1;
     uint64_t gpu = 0, guest_size = 0;

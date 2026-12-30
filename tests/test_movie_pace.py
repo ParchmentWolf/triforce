@@ -295,7 +295,7 @@ def main():
     check("`HOS_MOVIE_PACE=0`" in dev, "docs/development.md: HOS_MOVIE_PACE=0 is not in the switches table")
 
     movie = vi[vi.index("static volatile LONG64 movie_seen_ns;"):vi.index("static int pace_handed(void) {")]
-    host = "\n".join([block(vi, "static int fps_cap_of("), block(vi, "static int fps_max(void) {"), movie, "static int movie_raise;",
+    host = "\n".join([block(vi, "static int step_most(void) {"), block(vi, "static int fps_cap_of("), block(vi, "static int fps_max(void) {"), movie, "static int movie_raise;",
                       "static int n64_rate;", block(vi, "static int pace_fps(void) {"), block(vi, "static void n64_pace_decide(void) {"),
                       block(vi, "static int steady_mode(void) {"), decide, block(vi, "static float text_scale("),
                       block(vi, "static int realtime_rate("), step])
