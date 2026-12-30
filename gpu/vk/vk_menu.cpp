@@ -1558,7 +1558,7 @@ const char* tx_wide_hud(int v) { return v ? "Screen edges" : "Middle"; }
 // ((Triforce) The HUD placement row and Custom's rows (host/hos_wide_ui.c places the three groups at each present)
 const char* tx_hud_placement(int v) { return v ? "Custom" : "Game's"; }
 MENU_HINTS(hn_hud_placement, 0, "The hearts, buttons and minimap where the game puts them.",
-           "Move and resize the hearts, the buttons, the minimap, the D-Pad, the C Buttons and the Assignable D-Pad from their usual places.")
+           "Move and resize the hearts, the buttons and the minimap from their usual places.")
 bool hud_custom_row(const int* v) {
     return v == &opts.hud_health_x || v == &opts.hud_health_y || v == &opts.hud_health_scale || v == &opts.hud_buttons_x ||
            v == &opts.hud_buttons_y || v == &opts.hud_buttons_scale || v == &opts.hud_minimap_x || v == &opts.hud_minimap_y ||
@@ -2782,7 +2782,7 @@ Row rows[] = {
     // ((Triforce, 12-06) HUD layout opens HUD placement and Custom's nine rows, the TAB_HUD page: shown where HUD
     // placement is (a 16:9 or wider picture)
     {TAB_DISPLAY, kHudRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_HUD page: kSubPages)
-     "Move and resize the hearts, the buttons, the minimap, the D-Pad, the C Buttons and the Assignable D-Pad."},
+     "Move and resize the hearts, the buttons and the minimap."},
     MENU_HEADING(TAB_HUD, "HUD layout"),
     // ((Triforce) the HUD's three groups moved and sized, on a 16:9 or wider picture: host/hos_wide_ui.c, changes at once)
     {TAB_HUD, "HUD placement", &opts.hud_placement, 0, 1, 1, tx_hud_placement,
