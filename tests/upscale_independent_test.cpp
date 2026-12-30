@@ -62,6 +62,7 @@ VkImageView menu_tv_layer(VkCommandBuffer) { return VK_NULL_HANDLE; }
 bool temporal_sharpens_3d() { return false; }
 constexpr int VK_FORMAT_R16G16B16A16_SFLOAT = 97;
 namespace dlssg { inline bool active() { return false; } }
+bool vk_xr_active() { return false; }   // ((Triforce VR) no headset here
 inline bool init_cv() { return false; }
 std::atomic<bool> present_native_pq{false};
 int framegen_row_now() { return opts.framegen; }

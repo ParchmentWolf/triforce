@@ -42,6 +42,7 @@ static int file_of(const char *pattern) {
 }
 static HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *fd) {
     memset(fd, 0, sizeof *fd);
+    if (ends_with(pattern, "\\archipelago\\user-*")) return INVALID_HANDLE_VALUE;   /* ((Triforce) no Archipelago room here */
     if (ends_with(pattern, "\\randomizer\\user-*")) {   /* (the mode's folders, beside "user") */
         CHECK(strstr(pattern, "\\user\\") == NULL);
         if (!rando_n) return INVALID_HANDLE_VALUE;
@@ -103,6 +104,7 @@ static int renderer, asked, ask_next;   /* renderer 0: none yet (rx_option answe
 static char incoming[1200], row_text[8][1200];
 static int incoming_n, row_bits[8], rows_added, rows_count = -1, answers[8], nanswers;
 int rx_option(int id, int otherwise) {
+    if (id == HOS_OPT_FILES_DELETE) return 0;   /* ((Triforce) Save Select's Delete: none chosen here */
     asked++;
     CHECK(id == HOS_OPT_FILES_ASK);
     if (!renderer) return otherwise;

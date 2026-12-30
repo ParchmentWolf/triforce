@@ -70,7 +70,7 @@ def main():
     # pads are its own, not the game's too)
     if "if (!rx_option(1, 0)) {" not in behind or "*buttons |= pb;" not in behind:
         raise SystemExit("behind another window the pads reach the game while the Insert menu is open")
-    if "const bool pads_ok = mine || (pad_bg_env ? atoi(pad_bg_env) != 0 : opts.pad_background != 0);" not in menu or \
+    if "const bool pads_ok = mine || vk_xr_head_active() || (pad_bg_env ? atoi(pad_bg_env) != 0 : opts.pad_background != 0);" not in menu or \
             "uint32_t raw = pads_ok && host && host->pad_raw ? host->pad_raw() : 0" not in menu:   # ((Triforce VR) not const: the hand controllers' menu bits are added to it
         raise SystemExit("the Insert menu takes the pads only from the window in front, while the game takes them behind it")
     option = replay[replay.index("t.option = "):]
@@ -137,7 +137,7 @@ void radial_menu_pad_read(Ctx *c, uint64_t *buttons, int32_t stick[4]) { (void)c
     toggle_state = ("typedef long LONG;\nstatic LONG InterlockedExchange(volatile LONG *p, LONG v) { const LONG o = *p; *p = v; return o; }\n" +
                     (ROOT / "host/hold_toggle.h").read_text(encoding="utf-8") + "\n" +
                     hid[toggle_at:hid.index("\n", hid.index("void hos_input_clear_toggles(void) {", toggle_at)) + 1])
-    actual = "\n".join((cheat_state, cheat_spies, host_spies, toggle_state, block(hid, "static int key("), block(hid, "static int kmap_down("),
+    actual = "\n".join((cheat_state, cheat_spies, host_spies, toggle_state, "static int typing_key(int vk) { (void)vk; return 0; }   /* ((Triforce) no text taken here */\n#ifndef HOS_OPT_TEXT_WANTED\n#define HOS_OPT_TEXT_WANTED 160\n#endif", block(hid, "static int key("), block(hid, "static int kmap_down("),
         block(hid, "static int game_in_front("), hid[start:end], block(hid, "static void stick_max("),
         block(hid, "static int pads_in_background("),
         # (the bound keys' helpers read_input calls: a mouse button counts only while the mouse is captured)

@@ -3166,7 +3166,12 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                 const uint64_t block_bytes = (uint64_t)g.tw * th * g.td * src_bpb;
                 const uint32_t px_h = std::min(g.h - y0 * (uint32_t)tex.block_h, th * (uint32_t)tex.block_h);
                 const uint64_t out_bytes = texels ? (uint64_t)g.w * px_h * g.d * 4 : (uint64_t)g.tw * th * g.td * out_bpb;
+                const auto s0 = std::chrono::steady_clock::now();
                 const Staging st = staging((out_bytes + 15) & ~15ull, 16);
+                if (tex.dye_id) {   // ((Triforce, 12-31) a dyed character's upload: what its staging took, when long (the freezes of 12-30)
+                    const double sms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
+                    if (sms >= 30) logf("vk: texture %#llx (a dyed character's): its staging took %.1f ms", (unsigned long long)tex.gpu, sms);
+                }
                 // ((Triforce) no staging: the sparse binds queued by the rows before are this image's: bound now, not left in
                 // sparse_binds for the next flush, which binds them into another texture's image)
                 if (!st.buffer) texture_resident_flush(&tex);
@@ -3278,8 +3283,23 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                                                            std::span<uint8_t>(out, (size_t)g.w * px_h * g.d * 4));
                     if (tex.dye_id && g.d == 1) char_dye::apply(tex.dye_id, out, g.w, px_h, level == 0);   // ((Triforce) a dyed character's texture: dyed, char_dye.h)
                 } else if (tex.dec_bc) {   // ((Triforce) a dyed character's BC texture: decoded and tinted, char_dye.h)
-                    char_dye::decode_bc(tex.dec_bc, blocks, g.tw, th, out, g.w, px_h);
-                    char_dye::apply(tex.dye_id, out, g.w, px_h, level == 0);
+                    // (its texels as they came out the last time these blocks were dyed so: char_dye::take, a texture made anew)
+                    const auto d0 = std::chrono::steady_clock::now();
+                    const uint64_t key = char_dye::kept_key(upload_same::content_hash(blocks, block_bytes), tex.dye_id,
+                                                            char_dye::version_of(tex.dye_id), g.w, px_h, y0, level == 0);
+                    const bool had = char_dye::take(key, out, out_bytes);
+                    if (!had) {
+                        char_dye::decode_bc(tex.dec_bc, blocks, g.tw, th, out, g.w, px_h);
+                        char_dye::apply(tex.dye_id, out, g.w, px_h, level == 0);
+                        char_dye::keep(key, out, out_bytes);
+                    }
+                    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - d0).count();
+                    static std::atomic<int> said{0};
+                    if ((ms >= 30 || had) && said.fetch_add(1, std::memory_order_relaxed) < 40)
+                        logf("vk: texture %#llx %ux%u level %u: a dyed character's texels %s in %.1f ms (%llu kept, %llu dyed)",
+                             (unsigned long long)tex.gpu, g.w, px_h, level, had ? "kept from before" : "decoded and dyed", ms,
+                             (unsigned long long)char_dye::kept_hits.load(std::memory_order_relaxed),
+                             (unsigned long long)char_dye::kept_misses.load(std::memory_order_relaxed));
                 } else if (widen_from) {
                     widen_rows(out, blocks, (size_t)g.tw * th * g.td, src_bpb, out_bpb, widen_alpha(src_vf));
                 }

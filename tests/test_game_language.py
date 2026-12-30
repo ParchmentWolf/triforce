@@ -161,6 +161,7 @@ void set_game_started(int i) { started = i; }
 }
 namespace i18n = mkwvk::i18n;
 int output_pick;   /* ((Triforce) the Output device row: saved by its device's id, not here) */
+bool vr_output_mirror(const Row&) { return false; }   // ((Triforce VR) no VR rows here
 @STATE@
 @TEXT@
 @HINT@
@@ -393,7 +394,7 @@ def main():
           rows.index('"Menu language", &opts.menu_lang') < rows.index('"Discord status", &opts.discord'),
           "the Game language row is not the System tab's Language group's first")
     save = definition(menu, "void save")
-    check("lang_store();" in save and "if (ini_row(r)) put(ini_key(r)" in save, "save() does not write the choice to language.txt, or writes the row's number to the options file")
+    check("lang_store();" in save and "if (ini_row(r) && !np_row(r) && !rando_row(r)) put(ini_key(r)" in save, "save() does not write the choice to language.txt, or writes the row's number to the options file")
     init = definition(menu, "void menu_init")
     check("if (!ini_row(r) || strcmp(line, ini_key(r))) continue;" in init, "menu_init reads the Game language from the options file")
     check(init.index("lang_load();") < init.index("restart_init();"), "the row is not read from language.txt before the start values are kept")

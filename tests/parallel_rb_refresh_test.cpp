@@ -118,7 +118,7 @@ uint64_t cap_excl_kept(uint64_t, uint64_t, std::vector<std::pair<uint64_t, uint6
 bool pieces_direct(const Pool*, uint64_t, uint64_t) { return false; }
 bool pieces_resident(const Pool*, uint64_t, uint64_t) { return true; }
 void pieces_touch(const Pool*, uint64_t, uint64_t) {}
-bool mirror_pieces_make(Pool&, uint64_t, uint64_t, bool) { return true; }
+bool mirror_pieces_make(Pool&, uint64_t, uint64_t, bool, std::vector<std::pair<uint64_t, uint64_t>>* = nullptr, bool = false) { return true; }
 struct PieceWant { uint64_t lo, off, size; };
 std::vector<PieceWant> piece_wanted;
 std::unordered_map<uint64_t, std::pair<uint64_t, int>> direct_by_pool;

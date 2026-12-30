@@ -19,6 +19,7 @@
 #include <string>
 #include <unordered_map>
 #include <chrono>
+#include <deque>
 #include <utility>
 #include <vector>
 
@@ -338,20 +339,26 @@ inline void apply(uint32_t id, uint8_t* px, uint32_t w, uint32_t h, bool level0)
         std::lock_guard lk(mu);
         auto it = entries.find(id);
         if (it == entries.end()) return;
-        if (level0 || !it->second.measured) {
-            for (Part& p : it->second.parts) {
-                std::vector<float> ys;
-                for (uint32_t y = 0; y < h; y++)
-                    for (uint32_t x = 0; x < w; x++) {
-                        const uint8_t* t = px + ((size_t)y * w + x) * 4;
-                        if (weight(p, t, x, y, w, h) > 0.5f) ys.push_back(lum(t));
-                    }
-                if (!ys.empty()) std::nth_element(ys.begin(), ys.begin() + ys.size() / 2, ys.end());
-                p.ym = ys.empty() ? 0.1f : std::max(ys[ys.size() / 2], 1e-4f);
-            }
+        e = it->second;
+    }
+    if (level0 || !e.measured) {   // (measured with the lock let go: the draws ask for their dyes meanwhile)
+        for (Part& p : e.parts) {
+            std::vector<float> ys;
+            for (uint32_t y = 0; y < h; y++)
+                for (uint32_t x = 0; x < w; x++) {
+                    const uint8_t* t = px + ((size_t)y * w + x) * 4;
+                    if (weight(p, t, x, y, w, h) > 0.5f) ys.push_back(lum(t));
+                }
+            if (!ys.empty()) std::nth_element(ys.begin(), ys.begin() + ys.size() / 2, ys.end());
+            p.ym = ys.empty() ? 0.1f : std::max(ys[ys.size() / 2], 1e-4f);
+        }
+        e.measured = true;
+        std::lock_guard lk(mu);
+        auto it = entries.find(id);
+        if (it != entries.end() && it->second.version == e.version) {   // (not named again meanwhile)
+            for (size_t i = 0; i < e.parts.size() && i < it->second.parts.size(); i++) it->second.parts[i].ym = e.parts[i].ym;
             it->second.measured = true;
         }
-        e = it->second;
     }
     std::vector<float> carry;   // (a part's colour over the band's brightness, the same for all its texels)
     for (const Part& p : e.parts) carry.push_back(carry_of(p, p.lin));
@@ -371,6 +378,41 @@ inline void apply(uint32_t id, uint8_t* px, uint32_t w, uint32_t h, bool level0)
                 break;
             }
         }
+}
+
+/// A dyed texture's texels as they came out, kept by what made them (its blocks, its dye and that dye's version, its size and
+/// level): a texture made anew (let go over the VRAM allowed, its memory moved) takes them again at once, not decoded and dyed
+/// once more, and is never drawn undyed meanwhile. The oldest go first past kKeptBytes
+struct Kept { uint64_t key; std::vector<uint8_t> px; };
+inline std::mutex kept_mu;
+inline std::deque<Kept> kept;
+inline size_t kept_bytes = 0;
+inline std::atomic<uint64_t> kept_hits{0}, kept_misses{0};
+constexpr size_t kKeptBytes = 96ull << 20;
+inline uint64_t kept_key(uint64_t blocks, uint32_t id, uint32_t version, uint32_t w, uint32_t h, uint32_t y0, bool level0) {
+    uint64_t k = blocks ^ 0x9E3779B97F4A7C15ull;
+    for (const uint64_t v : {(uint64_t)id, (uint64_t)version, (uint64_t)w << 32 | h, (uint64_t)y0 << 1 | level0})
+        k = (k ^ v) * 0xBF58476D1CE4E5B9ull, k ^= k >> 31;
+    return k;
+}
+inline bool take(uint64_t key, uint8_t* out, size_t n) {
+    std::lock_guard lk(kept_mu);
+    for (const Kept& k : kept)
+        if (k.key == key && k.px.size() == n) {
+            std::memcpy(out, k.px.data(), n);
+            kept_hits.fetch_add(1, std::memory_order_relaxed);
+            return true;
+        }
+    kept_misses.fetch_add(1, std::memory_order_relaxed);
+    return false;
+}
+inline void keep(uint64_t key, const uint8_t* px, size_t n) {
+    if (n > kKeptBytes / 4) return;
+    std::lock_guard lk(kept_mu);
+    for (const Kept& k : kept) if (k.key == key) return;
+    kept.push_back({key, std::vector<uint8_t>(px, px + n)});
+    kept_bytes += n;
+    while (kept_bytes > kKeptBytes && !kept.empty()) kept_bytes -= kept.front().px.size(), kept.pop_front();
 }
 
 }  // namespace char_dye

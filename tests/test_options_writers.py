@@ -76,6 +76,8 @@ int va = 0, vb = 0, vc = 0;
 Row rows[] = {{"alpha", &va}, {"beta", &vb}, {"gamma", &vc}};
 const char* ini_key(const Row& r) { return r.name; }
 bool ini_row(const Row& r) { return r.value != nullptr; }
+bool rando_row(const Row&) { return false; }   // ((Triforce) the Randomizer page: none here
+std::string rando_ini_path();
 const char* const bind_names[HOS_KEY_N] = {"a", "up"};
 int binds[2][HOS_KEY_N][2] = {};
 struct Host { int (*binding)(int set, int i, int k); };
@@ -86,6 +88,10 @@ struct { unsigned w, h; } remembered_custom{};
 std::string mic_want;
 std::string the_path;
 std::string ini_path() { return the_path; }
+std::string rando_ini_path() { return the_path + ".rando"; }
+bool np_row(const Row&) { return false; }   // ((Triforce) NetPlay's rows: none here
+std::string np_ini_path() { return the_path + ".np"; }
+std::map<std::string, int> vr_flat;   // ((Triforce VR) the flat values kept while VR is on: none here
 void lang_store() {}
 void logf(const char*, ...) {}
 /* MERGE */
