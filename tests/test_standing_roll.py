@@ -85,7 +85,7 @@ def main():
                    "if (zr_kept && play && !(now & PAD_ZL)) stick[0] = stick[1] = 0, guard = 1;",
                    'strncmp(st, "CrouchGuard", 11) && strncmp(st, "Rolling", 7)',
                    "if (zl_mine && !zr_kept) {",
-                   "if (fresh & PAD_A) {",
+                   "if ((fresh & PAD_A) && !jump_at) {",
                    "const int held = guard || (now & PAD_ZL) != 0;",
                    "if (play && !stab && held && still",
                    'const int standing = !strncmp(st, "LockOnWait", 11) || ((now & PAD_ZL) && !strncmp(st, "Wait", 5));',
