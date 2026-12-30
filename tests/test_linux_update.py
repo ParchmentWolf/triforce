@@ -345,7 +345,7 @@ class UpdateTests(unittest.TestCase):
         def urlopen(req, timeout=None):
             seen.append(req)
             return Answer(b"list")
-        with mock.patch("urllib.request.urlopen", urlopen):
+        with mock.patch.object(linux_update, "_open", urlopen):   # (its own opener: redirects to https only)
             self.assertEqual(linux_update._request("https://example.invalid/list.txt", 5), b"list")
         self.assertEqual(seen[0].get_method(), "GET")
         self.assertIsNone(seen[0].data)
@@ -577,7 +577,7 @@ class UpdateTests(unittest.TestCase):
                 exec(finish, make_game.__dict__, {"built": str(built), "out": str(out), "work": str(work)})
             self.assertEqual((out / make_game.BESIDE[0]).read_bytes(), (ROOT / "builder" / "linux" / "hookshot-folder").read_bytes())
             self.assertTrue((out / make_game.BESIDE[0]).stat().st_mode & stat.S_IXUSR)
-            self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(["bin", make_game.BESIDE[0], "image.bin"]))
+            self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(["bin", make_game.BESIDE[0], "image.bin", make_game.INSTALLED_NOTE]))   # (and the finish's note of what it installed)
             self.assertEqual(sorted(p.name for p in (out / "bin").iterdir()), sorted(make_game.BESIDE))
             self.assertEqual((out / "bin" / make_game.BESIDE[0]).read_bytes(), b"new " + make_game.BESIDE[0].encode())
 

@@ -47,7 +47,8 @@ class AppImageHeaders(unittest.TestCase):
         script = (ROOT / "scripts/linux/appimage.sh").read_text(encoding="utf-8")
         # Execute production commands, stopping before binaries/dependencies and all native build steps.
         start = script.index("# ---- the tools (the sources")
-        end = script.index("cp -a third_party/opus", start)
+        # ((Triforce) through RenHDrum's header, before its library is built: the copies only)
+        end = script.index("# ((Triforce, 11-29) and the library, renhdrum.so", start)
         with tempfile.TemporaryDirectory(prefix="hookshot-appimage-headers-") as folder:
             packaged = Path(folder) / "tools"
             packaged.mkdir()

@@ -155,25 +155,28 @@ def checks(t):
           "the dispatch after the bloom makes the inputs again, the camera's motion alone over the chain's")
     # FG-2: the picture without the HUD, wherever the upscale's output is written
     stand3 = function(draw, "bool fsr3_stand_in(VkCommandBuffer cmd, const NvnState& s, const Program& p) {")
-    check(stand3.index("hudless_after = {};") < stand3.index("if (p.stages.empty() || !fsr3_inputs::wanted()) return false;"),
+    check(stand3.index("hudless_after = {};") < stand3.index("if (p.stages.empty() || !fsr3_inputs::wanted()) return reshade_after(s, p), false;"),
           "fsr3_stand_in leaves a skipped dispatch's picture to the next")
-    check("if (done && out) framegen_hudless_note(cmd, out, level);" in stand3 and
+    # ((Triforce) picture_before_hud: the ReShade preset's picture, then frame generation's)
+    check("framegen_hudless_note(cmd, out, level);" in function(draw, "void picture_before_hud(VkCommandBuffer cmd, Texture* out, uint32_t level) {"),
+          "picture_before_hud does not take the picture without the HUD")
+    check("if (done && out) picture_before_hud(cmd, out, level);" in stand3 and
           "else if (out && gameplay_network(p.key)) hudless_after = {out, level, p.key};" in stand3,
           "fsr3_stand_in takes no picture without the HUD")
-    check("framegen_hudless_note(cmd, out, level);" in function(draw, "bool temporal_stand_in(VkCommandBuffer cmd, const NvnState& s, const Program& p) {"),
+    check("picture_before_hud(cmd, out, level);" in function(draw, "bool temporal_stand_in(VkCommandBuffer cmd, const NvnState& s, const Program& p) {"),
           "temporal_stand_in takes no picture without the HUD")
     rejected = function(draw, "static bool temporal_rejected_network(VkCommandBuffer cmd, uint64_t key, Texture* src, const nvn_tex* in, Texture* dst,\n                                      const nvn_tex* out) {")
-    check("framegen_hudless_note(cmd, dst, 0);" in rejected, "a network that does not translate gives no picture without the HUD")
+    check("picture_before_hud(cmd, dst, 0);" in rejected, "a network that does not translate gives no picture without the HUD")
     check("if (done) hudless_after_dispatch(cmd, p.key);" in function(draw, "bool taau_stand_in(VkCommandBuffer cmd, const NvnState& s, const Program& p) {"),
           "the TAAU pass in the 3/4 network's place gives no picture without the HUD")
     at = draw.index("cw.dispatch_at = work_at(cw);")
     check(draw.index("hudless_after_dispatch(cmd, p.key);", at) - at < 200, "the game's own network gives no picture without the HUD")
     after = function(draw, "void hudless_after_dispatch(VkCommandBuffer cmd, uint64_t key) {")
-    check("hudless_after = {};" in after and "h.key == key" in after, "a picture is taken for another dispatch than its own")
+    check("hudless_after = {};" in after and ("h.key == key" in after or "h.key != key) return;" in after), "a picture is taken for another dispatch than its own")
     # FG-5: HDR Native's 10 bits through frame generation
     ensure = function(fg, "bool ensure_size(VkCommandBuffer cmd, uint32_t w, uint32_t h) {")
-    check("fg.format == format) return true;" in ensure, "a change of HDR mode does not make the frames again")
-    check("make_img(fg.frames[i], w, h, format," in ensure and "make_img(set.frame[k], w, h, format," in ensure,
+    check("fg.format == format &&" in ensure and "return true;" in ensure, "a change of HDR mode does not make the frames again")   # (and the ring's Auto sets)
+    check(ensure.count("make_img(fg.frames[i], w, h, format,") == 2 and "make_img(set.frame[k], w, h, format," in ensure,   # (and the ring's)
           "the frames are RGBA8 whatever the picture is")
     check("std::swap(fg.copy, fg.alt_copy), std::swap(fg.synth, fg.alt_synth), std::swap(fg.fine_synth, fg.alt_fine_synth);" in ensure,
           "the passes that store the frames are not the frames' format's")
@@ -189,7 +192,8 @@ def checks(t):
           "frame generation reads the window texture's own view where the present retyped it")
     check("retyped_view = rt.view;" in replay, "the retyped copy's view is not handed on")
     # FG-6, FG-9
-    check("return opts.framegen == 2 && asked() && !dlssg::active() && capable() ? 1u : 0u;" in function(fi, "uint32_t frames_wanted() {"),
+    # ((Triforce) the row's effective value, framegen_row_now, and not while NGX or HDR Native makes the frames)
+    check("return framegen_rows::by_applies(framegen_row_now()) && !framegen_ngx_makes() && asked() && !dlssg::active() &&" in function(fi, "uint32_t frames_wanted() {"),
           "FSR 3.1's interpolation runs whatever the row says")
     check('if (const char* e = getenv("RX_VK_FRAMEGEN_MULT")) {' in menu and "const mr7::FgPick pin = mr7::fg_convert(framegen_rows::env_row(e), opts.fg_method == mr7::FGM_FSR3, 0);" in menu,
           "RX_VK_FRAMEGEN_MULT cannot pin AMD's frame generation")
@@ -201,14 +205,14 @@ MUTATIONS = [
     ("no inputs before the bloom", "temporal", "    fg_inputs_from_chain(cmd, scene, view, true, rw, rh);\n", ""),
     ("the camera's motion alone", "temporal", "    if (s.motion.image) (void)fsr3_inputs::chain_motion(cmd, s.motion.image, rw, rh);\n", ""),
     ("made twice", "fsr3", "    if (!upscaling && fsr3_inputs::made_this_frame()) return false;\n", ""),
-    ("no picture at a network that does not translate", "draw", "    framegen_hudless_note(cmd, dst, 0);\n", ""),
+    ("no picture at a network that does not translate", "draw", "    picture_before_hud(cmd, dst, 0);\n", ""),
     ("no picture at the TAAU pass", "draw", "    if (done) hudless_after_dispatch(cmd, p.key);", "    if (done) {}"),
-    ("no picture at the game's network", "draw", "    hudless_after_dispatch(cmd, p.key);   // ((Triforce, FG-2)", "    // ("),
+    ("no picture at the game's network", "draw", "    hudless_after_dispatch(cmd, p.key);   // ((Triforce, FG-2) the game's own network", "    // ("),
     ("a skipped dispatch's picture kept", "draw", "    hudless_after = {};   // ((Triforce, FG-2) a dispatch's own", "    // ("),
     ("8 bits in HDR Native", "fg", "make_img(fg.frames[i], w, h, format,", "make_img(fg.frames[i], w, h, VK_FORMAT_R8G8B8A8_UNORM,"),
-    ("the frames not made again", "fg", " && fg.format == format) return true;", ") return true;"),
+    ("the frames not made again", "fg", " && fg.format == format &&", " &&"),
     ("the window texture's view", "replay", "retyped_view ? retyped_view : texture_view(tex, t", "texture_view(tex, t"),
-    ("FSR 3.1 whatever the row", "fi", "return opts.framegen == 2 && asked()", "return asked()"),
+    ("FSR 3.1 whatever the row", "fi", "return framegen_rows::by_applies(framegen_row_now()) && !framegen_ngx_makes() && asked()", "return asked()"),
     ("the old pin", "menu", "mr7::fg_convert(framegen_rows::env_row(e), opts.fg_method == mr7::FGM_FSR3, 0);", "mr7::FgPick{mr7::FGM_TRIFORCE, std::min(std::max(atoi(e), 2), 8)};"),
 ]
 
@@ -225,7 +229,7 @@ def main():
         val = shutil.which("spirv-val")
         if val:
             for spv in sorted(Path(tmp).glob("*.spv")):
-                subprocess.run([val, "--target-env", "vulkan1.2", str(spv)], check=True, timeout=60)
+                subprocess.run([val, "--target-env", "vulkan1.3", str(spv)], check=True, timeout=60)
             print("spirv-val: the patched modules are valid")
         else:
             print("spirv-val is not installed here: the patched modules were not validated")

@@ -284,6 +284,7 @@ def undo_reuse(work):
     for rel in lines[1:]:
         if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
             continue
+        rel = rel.replace("\\", "/")   # (written on Windows with backslashes: a folder on every OS)
         src, back = os.path.join(work, rel), os.path.join(paths.versions(), was, rel)
         if not os.path.exists(src) or os.path.exists(back):
             continue
