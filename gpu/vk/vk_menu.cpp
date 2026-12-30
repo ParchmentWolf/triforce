@@ -12462,8 +12462,6 @@ constexpr CosPart cos_ruto[] = {
     {"fins", "Fins", 0, {1, 1}, 0xe8a4ac},
     {"eyes", "Eyes", 0, {1, 1}, 0x8a6a1c},
     {"navi", "Navi (Fairy)", 0, {1, 1}, 0xdff3ff},
-    {"jewelry", "Jewelry", 1, {7, 7}, 0xd8b050},
-    {"gems", "Gems", 1, {7, 7}, 0xd04878},
 };
 constexpr CosPart cos_zelda[] = {
     {"hair", "Hair", 0, {1, 1}, 0xd8b048},
@@ -12549,16 +12547,18 @@ int cos_shown(int* out) {   // (the parts of what is chosen on the tab)
         if (cos_list()[i].tab == cos_tab && (cos_list()[i].gear[cos_age - 1] >> (cos_tab == COS_TUNIC ? cos_tunic() : cos_item[cos_tab]) & 1)) out[n++] = i;
     return n;
 }
+constexpr CosPart kCosNone = {"", "", 0, {0, 0}, 0};   // (a thing with no parts of the one played: Ruto has no gloves)
 const CosPart& cos_chosen() {
     int at[kCosMost];
     const int n = cos_shown(at);
+    if (n <= 0) return cos_at = 0, kCosNone;
     cos_at = std::clamp(cos_at, 0, n - 1);
     return cos_list()[at[cos_at]];
 }
-int cos_index(const CosPart& p) {   // (one on two tabs, young Link's belts and boots, has one colour)
-    int i = 0;
-    while (strcmp(cos_list()[i].id, p.id)) i++;
-    return i;
+int cos_index(const CosPart& p) {   // (one on two tabs, young Link's belts and boots, has one colour; one not in the list: the first's place)
+    for (int i = 0; i < (int)cos_list().size(); i++)
+        if (!strcmp(cos_list()[i].id, p.id)) return i;
+    return 0;
 }
 bool cos_get(const CosPart& p, unsigned* rgb) {
     const unsigned v = cos_rgbs[cos_age][cos_index(p)];
@@ -12584,6 +12584,7 @@ unsigned cos_now(int i, int age) {
 }
 void cos_set(bool own) {   // (on the page: cos_keep gives it to the game)
     const CosPart& p = cos_chosen();
+    if (!p.id[0]) return;   // (no part here)
     const unsigned v = own ? kCosOwn : cos_rgb(cos_hsv[0], cos_hsv[1], cos_hsv[2]);
     const bool both = !strcmp(p.id, "eyes") || !strcmp(p.id, "navi");   // (one iris, one fairy: both ages')
     for (int age = 1; age <= 2; age++)
@@ -12595,6 +12596,7 @@ void cos_set(bool own) {   // (on the page: cos_keep gives it to the game)
 }
 void cos_run(int speed) {   // (Rainbow: 0 off. A gray has no hues to run through: given some colour)
     const CosPart& p = cos_chosen();
+    if (!p.id[0]) return;   // (no part here)
     const bool both = !strcmp(p.id, "eyes") || !strcmp(p.id, "navi");
     if (speed && cos_hsv[1] < 0.2f) cos_hsv[1] = 0.85f;
     if (speed && cos_hsv[2] < 0.2f) cos_hsv[2] = 0.8f;
@@ -12849,7 +12851,7 @@ void cos_tick(bool* press, CosGo go, float stick, float rise, bool clear, bool m
         if (ptr.pressed & HOS_MOUSE_LEFT) {
             const menu_hit::Hit hit = hits.at((float)mx, (float)my);
             for (int k = 0; k < 5; k++)
-                if (mx >= cos_bars[k][0] - 8 && mx <= cos_bars[k][2] + 8 && my >= cos_bars[k][1] && my <= cos_bars[k][3]) cos_drag = k, cos_edit = true, cos_bar = k;
+                if (mx >= cos_bars[k][0] - 8 && mx <= cos_bars[k][2] + 8 && my >= cos_bars[k][1] && my <= cos_bars[k][3]) cos_drag = k, cos_edit = cos_chosen().id[0] != 0, cos_bar = k;
             if (cos_drag == 3) cos_run(mx > (cos_bars[3][0] + cos_bars[3][2]) * 0.5f ? cos_speed : 0);
             if (cos_drag < 0 && hit.index < kCosChip && mx >= cos_pic[0] && mx <= cos_pic[2] && my >= cos_pic[1] && my <= cos_pic[3]) cos_drag = 9;   // (he is turned)
             if (cos_drag < 0 && hit.part == menu_hit::kListLine && hit.index >= 0 && hit.index < n) cos_at = hit.index, cos_edit = false, cos_keep();
@@ -12897,7 +12899,7 @@ void cos_tick(bool* press, CosGo go, float stick, float rise, bool clear, bool m
             cos_set(false);
         }
     } else if (press[5]) cos_keep(), page = 0;
-    else if (press[7]) cos_edit = true, cos_bar = 0;
+    else if (press[7] && cos_chosen().id[0]) cos_edit = true, cos_bar = 0;
     else if (press[3] || press[4]) {   // (the arrows and the D-pad: the left stick moves the list alone)
         if (!(menu_pad_raw & (1u << HOS_PAD_LS_LEFT | 1u << HOS_PAD_LS_RIGHT))) cos_yaw_to += press[4] ? 0.5f : -0.5f;
     }
