@@ -96,6 +96,7 @@ static void *VirtualAlloc(void *p, SIZE_T n, int a, int b) {
 }
 static DWORD GetLastError(void) { return error; }
 @WAIT_MS@
+static void hos_commit_limit_mark(void) {}   /* ((Triforce) mkw_glue.c's: the limit reached, a marker for the next start; not tested here */
 @COMMIT_WAIT@
 int main(int argc, char **argv) {
     const char *c = argc > 1 ? argv[1] : "";
@@ -208,6 +209,12 @@ static void logf(const char*, ...) { logs++; }
 static bool known = true;
 static uint64_t left = 1ull << 30;   // (1 GiB of commit left: at the limit)
 static bool new_commit_left(uint64_t* avail) { *avail = left; return known; }
+// ((Triforce, 11-26) the next start's marker: no game folder here, nothing written (vk_main.cpp game_module_path)
+#ifndef MAX_PATH
+#define MAX_PATH 260
+typedef unsigned long DWORD;
+#endif
+static DWORD game_module_path(char*, DWORD) { return 0; }
 /* REFUSED */
 } // namespace mkwvk
 using namespace mkwvk;

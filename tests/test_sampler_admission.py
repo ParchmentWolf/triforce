@@ -61,8 +61,11 @@ def main():
     fixture = fixture.replace("/* PARAMS */", params).replace("/* ENUMS */", enums).replace("/* ACTUAL */", actual)
     # ((Triforce, S8) sampler_make adds the upscaler's texture LOD bias by sharpen_rules.h's rule, in the scene's draws only:
     # the real rule, the bias 0 here (no upscaler drawing) but in the scene cases, which set it)
-    fixture = fixture.replace("namespace fixture {", '#include "sharpen_rules.h"\nnamespace fixture {\n'
+    # ((Triforce, 11-23; 12-05) and Evil HD's filtering (off here) and the depth layouts' rules, as the renderer has them
+    fixture = fixture.replace("namespace fixture {", '#include "sharpen_rules.h"\n#include "evil_hd.h"\n#include "depth_layouts.h"\nnamespace fixture {\n'
                               "namespace sharpen_rules = ::mkwvk::sharpen_rules;\n"
+                              "namespace evil_hd = ::mkwvk::evil_hd;\n"
+                              "int evil_hd_now() { return 0; }\n"
                               "std::atomic<float> upscale_lod_bias{0.0f};\n", 1)
     cases = ["healthy", "host-oom", "device-oom", "unknown", "error-output", "generation-retry", "thread-retry",
              "independent", "valid-after-failure", "owner-commit", "seen-commit", "mine-commit", "failure-commit",

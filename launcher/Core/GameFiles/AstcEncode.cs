@@ -241,7 +241,7 @@ public static class AstcEncode
                 Astc.DecodeColorValues(output, data, new[] { cem }, 1, colourBits, vec);
                 for (var i = 1; i < nValues; i++)
                     if (output[i] != output[0])
-                        throw new InvalidOperationException("ASTC colour value packing does not read back");
+                        throw new InvalidOperationException("ASTC color value packing does not read back");
                 unq[v] = (int)output[0];
             }
             q = new Quant(enc, unq, 255);

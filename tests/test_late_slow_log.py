@@ -37,7 +37,8 @@ def main():
     mem = (ROOT / "gpu" / "vk" / "vk_memory.cpp").read_text(encoding="utf-8")
     take = block(mem, "bool take_capture(std::unique_ptr<Capture> c, uint64_t value, uint64_t completed) {")
     # ((Triforce) the lab's RX_VK_LAB_AB "nolatewait" knob may stand in the condition after done0's test)
-    wait = take[re.search(r"if \(const uint64_t done0 = vk_timeline_completed\(\); v > done0( && !lab_ab::on\(\"nolatewait\"\))?\) \{",
+    # ((Triforce) and the late queue's and late gate's own ways before it (!lq && !lg): this the plain wait's
+    wait = take[re.search(r"if \(const uint64_t done0 = vk_timeline_completed\(\); (!lq && !lg && )?v > done0( && !lab_ab::on\(\"nolatewait\"\))?\) \{",
                           take).start():]
     wait = wait[:wait.index("\n        }\n") + 10]
     for needle in ("vk_timeline_wait(v);", "st_tk_late += waited;", "st_tk_late_n++;", "if (waited >= kLateSlowMs)",

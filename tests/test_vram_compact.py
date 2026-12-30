@@ -12,9 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def block(text, marker):
-    start = text.index(marker)
-    end = text.index("{", start) + 1
+def block(text, marker, last=False):
+    start = text.rindex(marker) if last else text.index(marker)   # (last: past a declaration ahead of it)
+    end = text.index(") {", start) + 3   # (the body's brace, not one of the arguments')
     depth = 1
     while depth:
         depth += (text[end] == "{") - (text[end] == "}")
@@ -81,7 +81,7 @@ def check_source():
     need("vk_texture.cpp: compact_step()", block(tex, "void compact_step(uint64_t completed)"),
          ["if (!compact_on()) return;", "vram_compact::run_from(min_free, compact.pressed)", "vram_compact::rest(compact.pressed)",
           "t != present_source", "image_compact_ignore(i);", "destroy_gen++;"])
-    need("vk_vma.cpp: create_image()", block(vma, "bool create_image(const VkImageCreateInfo& ci"),
+    need("vk_vma.cpp: create_image_inner_()", block(vma, "bool create_image_inner_(const VkImageCreateInfo& ci", last=True),
          ["textures && textures_pool() ? textures_pool()"])
     need("vk_vma.cpp: image_compact_begin()", block(vma, "bool image_compact_begin("), ["di.pool = texture_pool;"])
 

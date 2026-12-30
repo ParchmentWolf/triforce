@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HARNESS = r'''
 #include "gpu/vk/page_marks.h"
 #include <algorithm>
+#include <map>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

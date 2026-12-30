@@ -59,8 +59,10 @@ static int listed = 1, no_default, opens, opened, closed, mic_bytes, next_sample
 static int expanded_list;
 static uint32_t id_base = 7, last_id = 99;
 #define LONG_NAME "Microphone Array (Intel\xc2\xae Smart Sound Technology for Digital Microphones)"
+static int default_too;   /* ((Triforce) the system's own microphone still there when the chosen one is pulled out (nn_audio_in.c any_mic) */
 int hos_sdl_mic_list(uint32_t *ids, char (*names)[128], int max) {
     static const char *const all[4] = {"Test microphone", "Twin", "Twin", LONG_NAME};
+    if (!listed && default_too && max > 0) return ids[0] = 99, strcpy(names[0], "Another microphone"), 1;
     int n = 0;
     for (; n < listed && n < max && (expanded_list || n < 4); n++) {
         ids[n] = id_base + (uint32_t)n;
@@ -215,7 +217,7 @@ int main(void) {
     listed = 1, hos_mic_count(), hos_mic_select(2, "Test microphone", 0);
     (void)FILLED(stream);
     if (last_id != 7) FAIL(31, "the named one first (%u)", last_id);
-    listed = 0, mic_bytes = 0;   /* (pulled out: the menu's list still has it, as 7) */
+    listed = 0, default_too = 1, mic_bytes = 0;   /* (pulled out: the menu's list still has it, as 7; the system's own still there) */
     MS(2500), (void)FILLED(stream);
     if (last_id != 0) FAIL(32, "the default stands in once it stops sending (id %u)", last_id);
     listed = 1, id_base = 20;   /* (plugged in again: another id; the menu's list still says 7) */
@@ -330,6 +332,7 @@ int main(void) {
 
 
 MENU_FIXTURE = r"""#include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -456,7 +459,7 @@ def main():
             (folder / name).write_text(text, encoding='utf-8')
         exe = folder / 'fixture'
         subprocess.run([a.cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(folder), str(folder / 'fixture.c'),
-                        '-o', str(exe)], check=True)
+                        '-o', str(exe), '-lm'], check=True)   # ((Triforce) libm: sin, off Windows
         subprocess.run([str(exe)], check=True)
         # (the menu's side: the row's choice by name, gpu/vk/vk_menu.cpp)
         menu = (ROOT / 'gpu' / 'vk' / 'vk_menu.cpp').read_text(encoding='utf-8')

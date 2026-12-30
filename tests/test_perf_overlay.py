@@ -174,8 +174,8 @@ def check_source():
             'cell(v.frame[3], "%.2f ms", f.shader_ms);', 'cell(v.frame[4], "%.1f per frame", f.uploads);',
             'c.dim = perf_machine::cell_text(c.t, sizeof c.t, fmt, x);',
             'present_sizes.load(std::memory_order_relaxed)', 'set(2, perf_upscaling_text(t, sizeof t));', 'set(3, tx_aa(opts.aa));',
-            'perf_rate_text(tx_fps_cap(opts.fps_cap), t, sizeof t);', 'set(5, tx_onoff(opts.vsync));', 'set(6, shape_now(opts.ultrawide));',
-            'sscanf(tx_output_res(opts.output_res), "%ux%u", &ow, &oh) == 2 && oh) snprintf(t, sizeof t, "%up", oh);', 'set(8, tx_hdr(opts.hdr));',
+            'perf_rate_text(tx_fps_cap(opts.fps_cap), t, sizeof t);', 'set(5, tx_vsync(opts.vsync));', 'set(6, shape_now(opts.ultrawide));',
+            'oh = shown_output().h, ow = shown_output().w;', 'if (ow && oh) snprintf(t, sizeof t, "%up", oh);', 'set(8, tx_hdr(opts.hdr));',
             'set(9, perf_framegen_text(t, sizeof t));', 'perf_title(v.title, sizeof v.title);'):
         check(needle in sample, "the panel's text is not NX2navi's, or not from where it is measured: " + needle)
     # (Full turned on: the ring and the figures per frame start anew, the figures by perf_stats::per_frame (tests/test_perf_overlay.cpp))
@@ -221,7 +221,7 @@ def check_source():
     replay = (ROOT / "gpu/vk/vk_replay.cpp").read_text(encoding="utf-8")
     check("else if (!held) menu_note_frame(true, dlssg::multiplier());" in replay,
           "the present does not count DLSS frame generation's frames it shows")
-    check("if (opts.framegen >= 1 || mkwvk::dlssg::multiplier() > 1) snprintf(fps_sub, sizeof fps_sub, \"%.0f\", game);" in menu,
+    check("if (opts.framegen >= 1 || mkwvk::dlssg::multiplier() > 1 || framegen_ngx_makes()) snprintf(fps_sub, sizeof fps_sub, \"%.0f\", game);" in menu,   # ((Triforce) and NVIDIA's own frame generation
           "the counter does not write the game's own rate with DLSS frame generation")
     check("int64_t gpu_time_busy_ns() { return st_gpu_ns + st_gpu_up_ns; }" in replay, "GPU busy per frame is not the recordings' and uploads' time")
     # (Pipeline waits: every wait for a pipeline, the whole one of the default WaitAll and pipe_wait_for's from the frame's budget;
@@ -329,7 +329,8 @@ def check_source():
     check(0.5 <= dim / 255 <= 0.9, "the panel is not see-through and still dark enough to read on (%.2f)" % (dim / 255))
     box = block(ui_h, "inline void box(Ctx& c, ImVec2 a, ImVec2 b, float opacity = 1) {")
     check("nine(c, t, a - ImVec2(m, m), b + ImVec2(m, m), 133, 133, alpha(IM_COL32_WHITE, opacity));" in box and
-          "c.d->AddRectFilled(a, b, alpha(kBox, opacity));" in box, "the caption plate is not drawn at the opacity asked for")
+          "c.d->AddRectFilled(a, b, alpha(kBox, opacity), kRound * 1.5f * c.s);" in box,   # ((Triforce) its corners rounded
+          "the caption plate is not drawn at the opacity asked for")
     sep = block(ui_h, "inline void separator(Ctx& c, float x0, float x1, float y, ImU32 col = kSeparator, ImU32 line_col = 0) {")
     check("if (!line_col) line_col = col;" in sep and sep.count("line_col") >= 6, "the separator's lines do not take their tint")
     for t in ("alpha(label_col", "alpha(value_col", "alpha(ui::kInk", "alpha(ui::kAccent"):
@@ -401,6 +402,17 @@ int upscaler() { return up; }
 bool resolution_auto() { return opts.resolution == 0; }
 const char* tx_resolution(int v) { return up == ur::DLAA ? "Native (DLAA)" : v == 0 ? "Auto (dynamic)" : up == ur::DLSS ? "Quality (67%)" : "75% (1440x810)"; }
 const char* tx_upscaler(int) { return up == ur::GAME ? "Game" : up == ur::DLSS ? "NVIDIA DLSS" : "NVIDIA DLAA"; }
+// ((Triforce) what the panel reads since: the upscaler and resolution as applied (the rows' here), NVIDIA's own frame generation
+// (NGX: never here), the row's value as it runs
+int applied_dlss() { return up; }
+int applied_resolution() { return opts.resolution; }
+int upscaler_of(int u, bool) { return u; }
+const char* resolution_name(int, int v) { return tx_resolution(v); }
+const char* upscaler_name(int u) { return tx_upscaler(u); }
+bool framegen_ngx_makes() { return false; }
+bool framegen_ngx_failed() { return false; }
+int framegen_multiplier() { return 1; }
+int framegen_row_now() { return opts.framegen; }
 ''' + funcs + r'''
 int main() {
     char t[48];

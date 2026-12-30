@@ -40,6 +40,15 @@ def block(text, marker):
 def ternary(expr, names):
     """Evaluates a C chain of `cond ? a : b` over integer names (no calls, no casts)."""
     expr = re.sub(r"\b(\d+)[uU]\b", r"\1", expr.strip())
+    if expr.startswith("("):   # ((Triforce) a whole parenthesized chain, as `(as_lines ? 1 : 0)`: its inside
+        depth, end = 0, -1
+        for k, ch in enumerate(expr):
+            depth += (ch == "(") - (ch == ")")
+            if depth == 0:
+                end = k
+                break
+        if end == len(expr) - 1:
+            return ternary(expr[1:-1], names)
     depth = 0
     for i, ch in enumerate(expr):
         if ch == "?" and depth == 0:
@@ -64,7 +73,8 @@ def main():
     found = re.search(r"const uint32_t topology = ([^;]+);", registers)
     if not found:
         raise SystemExit("mesh_registers_of: no topology line")
-    to_gl = {control: ternary(found.group(1).replace("mesh.topology", "t"), {"t": control}) for control in (1, 3)}
+    # ((Triforce) as_lines: a lines mesh drawn as lines (vk_shader.cpp), not here: its points as before
+    to_gl = {control: ternary(found.group(1).replace("mesh.topology", "t"), {"t": control, "as_lines": 0}) for control in (1, 3)}
     if to_gl != {1: 0, 3: 4}:
         raise SystemExit("control topology 1 must be points (GL 0) and 3 triangles (GL 4), got %r" % to_gl)
 

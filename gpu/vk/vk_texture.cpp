@@ -5033,7 +5033,7 @@ void audit_mark(const Texture& t) {
     static thread_local std::vector<uint32_t> words;
     words.resize((size_t)(t.guest_size / 8) * 2);
     for (size_t i = 0; i + 1 < words.size(); i += 2) words[i] = kAuditMark, words[i + 1] = t.id;
-    host->gpu_write(t.gpu, words.data(), words.size() * 4);
+    guest_cpu_write(t.gpu, words.data(), words.size() * 4);   // (the write-back diff's shadows told, as every CPU write)
     audit_sources[t.id] = {t.width, t.height, t.levels, t.layers, t.nvn_format, t.gpu, frame_no};
 }
 void audit_scan(const Texture& t) {
@@ -6036,7 +6036,7 @@ void prepare_start() {
     prep_total = list->size();
     std::error_code ec;
     std::filesystem::create_directories(folder + kSep + "bc7", ec);
-    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+    const unsigned hw = std::max(1u, cpu_count());   // (HOS_SIM_CPU too: cpu_count.h)
     const unsigned n = hw > 6 ? hw - 4 : 2u;
     auto next = std::make_shared<std::atomic<size_t>>(0);
     auto left = std::make_shared<std::atomic<unsigned>>(n);

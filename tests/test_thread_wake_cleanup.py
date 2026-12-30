@@ -74,6 +74,8 @@ static void checked_free(void *memory) {
     frees++;
     free(memory);
 }
+static int thread_gens;   /* (hos_thread.c: the threads table's generation, moved by a destroy) */
+static void thread_gen_bump(void) { thread_gens++; }
 #define free checked_free
 @DESTROY@
 #undef free

@@ -74,9 +74,10 @@ static std::mutex wb_pages_mu;
 PageMarks wb_marks;
 /* WBENV */
 /* WBSPANS */
-struct WbRun { uint64_t lo, hi, value; };
+struct WbRun { uint64_t lo, hi, value, batch; };   // ((Triforce, 11-28) and its batch, as vk_memory.cpp's
 static std::vector<WbRun> wb_runs_recent;
 static uint64_t wb_runs_lost = 0;
+static std::atomic<uint64_t> wb_batch_now{0};   // ((Triforce, 11-28) vk_memory.cpp's: the write-backs' batch, one here
 static uint64_t vk_timeline_completed() { return ~0ull; }
 /* WBNOTE */
 /* WBVALUE */
@@ -323,7 +324,7 @@ def read_sources():
                   "if (!off && (v0 = memory_writeback_value(host->gpu_guest(gpu), size, &ever), ever)) {",   # (SYNC-19 keeps the value)
                   'static const bool always = getenv("RX_VK_INVALIDATE_WAIT") != nullptr;', "if (!size) return;",
                   "if (!texture_gpu_written_in(gpu, size)) {", "if (!replay_behind()) return;",
-                  "if (!always && !tex_pages_any(gpu, size)) return;"],
+                  "if (!always && !sized && !tex_pages_any(gpu, size)) return;"],
             "vk_replay.cpp invalidate() no longer returns without waiting where invalidate_quick says it does: bring the rule up to it")
     head = inv[:inv.index("if (!off && (v0 = memory_writeback_value(")]
     for call in ("wait_queue_empty()", "sync_settle()", "wait_value(", "wait_recorded("):

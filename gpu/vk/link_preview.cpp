@@ -19,6 +19,7 @@
 #include <unordered_map>
 
 #include "char_dye.h"
+#include "cpu_count.h"   // (the threads to size by: HOS_SIM_CPU)
 #include "link_parts.h"
 #include "video_core/textures/astc.h"
 
@@ -1086,7 +1087,7 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
         }
         }
     };
-    const int threads = std::clamp((int)std::thread::hardware_concurrency() / 2, 1, 6), slices = threads * 4;
+    const int threads = std::clamp((int)cpu_count() / 2, 1, 6), slices = threads * 4;
     std::atomic<int> next{0};   // (his middle is the busy part: taken slice by slice)
     const auto run = [&] { for (int i; (i = next++) < slices;) band(h * i / slices, h * (i + 1) / slices); };
     std::vector<std::thread> others;

@@ -192,6 +192,7 @@ void pcache_main_written(int64_t) {}
 #include "pcache_carry.h"
 #include "pcache_carry_part.inc"
 
+bool nv_compact_on() { return false; }   // ((Triforce) vk_draw.cpp: the NVIDIA own-cache compaction, off here
 #define fwrite save_fwrite
 #define MoveFileExA save_replace
 #include "pipeline_cache_save.inc"

@@ -377,6 +377,9 @@ MUTATIONS = [
 def cut_model(replay, draw):
     payload = replay[replay.index("template <class T>\nT payload(const uint8_t* a, uint32_t bytes) {"):]
     payload = payload[:payload.index("\n}\n") + 3]
+    # ((Triforce) a short payload's copy, out of line (payload_short): before payload, which calls it
+    short = replay[replay.index("[[gnu::noinline, gnu::cold]] void payload_short("):]
+    payload = short[:short.index("\n") + 1] + payload
     rep = payload + block(replay, "int mesh_run_kind(uint32_t op, const uint8_t* rec) {") + "\n" + block(replay, "void mesh_ahead_note(")
     start = draw.index("constexpr uint64_t kMeshRing = 4ull << 20;")
     conv = block(draw, "bool mesh_indirect_convert(VkCommandBuffer cmd, const DrawArgs& d) {")

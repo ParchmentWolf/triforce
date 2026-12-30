@@ -65,6 +65,9 @@ namespace merged_rows = mkwvk::merged_rows;
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <vector>
+#include <atomic>
+#include "@ROOT@/host/oot_targets.h"
 enum { HOS_SW_N = 1, HOS_KEY_N = 2 };
 enum { HOS_KEY_OC_NOTE_L = 2, HOS_KEY_OC_NOTE_X = 2 };   /* ((Triforce) 11-24: the ocarina's note rows: past this stand-in's two) */
 enum { HOS_BIND_PAD, HOS_BIND_KEY };
@@ -86,6 +89,17 @@ std::string ini_path() { return the_path; }
 void lang_store() {}
 void logf(const char*, ...) {}
 /* MERGE */
+std::atomic<bool> bench_rows_held{false};   // ((Triforce) no benchmark trial's settings in here
+// ((Triforce) what save() writes besides the rows, none of it set here: the fullscreen screen, the GPU, the audio output, the
+// DLSS 5 preset's custom rows, the layout preset, the Difficulty's named targets (host/oot_targets.h)
+enum { HOS_KEY_TOGGLE_HUD = 99 };
+struct { int fs_screen = 0, gpu_device = 0; struct { int v[OOT_TARGET_COUNT][6]; int on[OOT_TARGET_COUNT]; } df_tgt{}; } opts;
+std::vector<std::string> fs_screen_labels, gpu_device_names;
+std::string fs_key(const std::string& s) { return s; }
+std::string mic_key(const char* s) { return s; }
+std::string gpu_want, output_want, output_saved_name;
+std::string dlss5_custom_text() { return ""; }
+int menu_layout_base() { return 0; }
 /* SAVE */
 int* row_of(const std::string& k) { for (Row& r : rows) if (k == r.name) return r.value; return nullptr; }
 // (as menu_init: each line into the base, the rows' values taken; and the controls, as host/nn_hid.c binds_load)
@@ -123,6 +137,7 @@ HANDLE held = INVALID_HANDLE_VALUE;
 #endif
 int main(int argc, char** argv) {
     the_path = argv[1];
+    for (int i = 0; i < HOS_KEY_N; i++) binds[HOS_BIND_PAD][i][1] = -1;   // ((Triforce) no Input 2: a pad button's second, -1 none
     for (int i = 2; i < argc; i++) {
         const std::string step = argv[i];
         const size_t colon = step.find(':'), eq = step.find('=');
@@ -181,7 +196,7 @@ def main():
     cxx = (shutil.which("clang++") if os.name == "nt" else None) or a.cxx or "g++"
     with tempfile.TemporaryDirectory(prefix="triforce-options-") as tmp:
         src, exe = Path(tmp, "o.cpp"), Path(tmp, "o.exe")
-        src.write_text(FIXTURE.replace("/* MERGE */", merge).replace("/* SAVE */", save).replace("/* LOAD_LINE */", load_line),
+        src.write_text(FIXTURE.replace("@ROOT@", ROOT.as_posix()).replace("/* MERGE */", merge).replace("/* SAVE */", save).replace("/* LOAD_LINE */", load_line),
                        encoding="utf-8")
         subprocess.run([cxx, "-std=c++20", "-O1", "-Wall", "-I" + str(VK), str(src), "-o", str(exe)], check=True, timeout=300)
 

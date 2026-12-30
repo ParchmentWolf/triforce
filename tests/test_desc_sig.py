@@ -81,8 +81,8 @@ def before(text, a, b, why, fails):
 def check_source(source):
     fails = []
     draw = block(source, "void draw(VkCommandBuffer")
-    need("const bool sig_walked = sig_mode && p.push && !dump_on() && !pre_retarget_on && desc_sig_walk(s, p, sig);" in draw,
-         "the walk is not only for push programs outside a dump and the upscaler's second recording", fails)
+    need("const bool sig_walked = sig_mode && p.push && !dump_on() && !pre_retarget_on && !world_second_on && desc_sig_walk(s, p, sig);" in draw,
+         "the walk is not only for push programs outside a dump, the upscaler's second recording and the world's second picture", fails)
     need("const bool sig_hit = sig_walked && last_desc_valid && last_desc_prog == &p && pushed()[0].cmd == cmd &&\n"
          "                         pushed()[0].layout == p.layout && desc_sig::hit(sig_bound(), sig, &p);" in draw,
          "a hit does not need the last draw's program and its push at the bind point", fails)
@@ -104,7 +104,7 @@ def check_source(source):
     need("else if (!same_gens) sig_sampled(sig_bound(), gfx_sampled());" in draw, "a hit does not read its sampled textures again",
          fails)
     fn = block(source, "void build_descriptors(")
-    need("const uint32_t handle = sampled_handle(s, st, d, k);" in fn, "the build reads a texture's handle otherwise", fails)
+    need("const uint32_t handle = k < live ? sampled_handle(s, st, d, k) : 0u;" in fn, "the build reads a texture's handle otherwise", fails)
     need("built_textures().clear();" in fn and "if (view && tex) built_textures().push_back(tex);" in fn,
          "the build does not say which textures it sampled", fails)
     need("const uint64_t addr = stage_cbuf_word(s, st, d.cbuf_index, off) |\n"
@@ -115,7 +115,7 @@ def check_source(source):
          "the build keeps other storage buffers than the shape takes", fails)
     sig = source[source.index("// ---- (Triforce) The whole-draw skip by the signature"):source.index("// ---- RX_VK_CHECKPOINTS")]
     walk = block(sig, "bool desc_sig_walk(")
-    need("const uint32_t h = sampled_handle(s, st, d, k);" in walk, "the walk reads a texture's handle otherwise", fails)
+    need("const uint32_t h = k < live ? sampled_handle(s, st, d, k) : 0u;" in walk, "the walk reads a texture's handle otherwise", fails)
     ur = block(source, "VkDescriptorBufferInfo uniform_range(")
     need("const uint64_t gen = stage_gen_off || bank_stage > 4 ? s.bind_gen : index == 2 ? s.tex_gen[bank_stage] : s.ssbo_gen[bank_stage];"
          in ur and "stage_gen_off || ns > 4 ? s.bind_gen : index == 2 ? s.tex_gen[ns] : s.ssbo_gen[ns]" in walk and
@@ -134,6 +134,10 @@ def cut(source):
     handles = "template <class D>\n" + block(source, "uint32_t handle_of(const NvnState& s, const Stage& st, const D& d, uint32_t k)") + "\n" + \
               block(source, "bool handle_is_storage_pointer(") + "\n" + block(source, "uint32_t sampled_handle(")
     keep = source[source.index("// ---- (Triforce) Per-binding descriptor reuse (desc_keep.h)"):source.index("void build_descriptors(")]
+    # ((Triforce) characters' own colours, char_dye.h: no dyed character here, the two answer as with none)
+    for head in ("int dye_wearer_of(const NvnState& s, const Program& p) {", "void dye_swap(uint32_t handle, VkImageViewType vt, VkImageView* view, Texture** tex) {"):
+        body = block(keep, head)
+        keep = keep.replace(body, head + (" (void)s, (void)p; return -1; }" if head.startswith("int") else " (void)handle, (void)vt, (void)view, (void)tex; }"))
     words = block(source, "struct Pushed {") + ";\n" + block(source, "void write_words(") + "\n" + block(source, "void words_append(")
     sig = source[source.index("// ---- (Triforce) The whole-draw skip by the signature"):source.index("// ---- RX_VK_CHECKPOINTS")]
     return handles, keep, words, sig

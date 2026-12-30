@@ -2,6 +2,7 @@
 // production helpers/present block at the markers below; no game content is used.
 #include <vulkan/vulkan.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -14,7 +15,7 @@ using namespace mkwvk;
 VkDevice device;
 VkPhysicalDevice physical;
 VkPhysicalDeviceMemoryProperties memory_props;
-struct { VkExtent2D swap_extent; } dev;
+struct { VkExtent2D swap_extent; bool hdr = false; } dev;   // ((Triforce) an SDR swapchain here
 float display_aspect;
 float get_aspect() { return display_aspect; }
 struct Host { float (*aspect_ratio)(); } host_object{get_aspect};
@@ -24,6 +25,11 @@ VkImage framegen_scale(VkCommandBuffer,VkImageView,VkImage,uint32_t,uint32_t,con
 }
 void n64_screen_begin(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) {}   // ((Triforce, 11-22) N64 Classic's TV's screen: vk_n64.h)
 void n64_screen_end() {}
+// ((Triforce) the present's HDR and frame generation routes: an SDR picture, none taken here; the barrier a no-op
+VkImage framegen_hdr(VkCommandBuffer, VkImageView, uint32_t, uint32_t, const int*, uint32_t, uint32_t) { return VK_NULL_HANDLE; }
+VkImageView framegen_scaled_view() { return VK_NULL_HANDLE; }
+std::atomic<bool> present_native_pq{false};
+void full_barrier(VkCommandBuffer, const char* = "barrier (other)") {}
 // @PRODUCTION_HELPERS@
 void record_actual(VkCommandBuffer command,VkImage src,uint32_t sw,uint32_t sh,const int* crop,VkImage dst) {
     struct { VkCommandBuffer cmd; } f{command};

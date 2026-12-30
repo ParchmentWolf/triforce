@@ -26,7 +26,9 @@ enum {
     SC_SCREENSAVE = 0xf140, SCF_ISSECURE = 1, SPI_GETSCREENSAVESECURE = 0x76,
     SC_CLOSE = 0xf060, SC_MONITORPOWER = 0xf170, SC_MAXIMIZE = 0xf030,
     SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, RID_INPUT = 0x10000003,
-    RIM_TYPEMOUSE = 0, MOUSE_MOVE_ABSOLUTE = 1
+    RIM_TYPEMOUSE = 0, MOUSE_MOVE_ABSOLUTE = 1,
+    /* ((Triforce) the window procedure's later messages and keys: framed fullscreen, focus, F10's release, the bug capture's F8 */
+    WM_NCCALCSIZE = 0x83, WM_SETFOCUS = 7, WM_SYSKEYUP = 0x105, VK_F8 = 0x77, VK_F10 = 0x79, SC_KEYMENU = 0xf100
 };
 typedef struct { LONG left, top, right, bottom; } RECT;
 typedef struct { UINT dwType; } RAWINPUTHEADER;
@@ -133,6 +135,17 @@ static void game_menu_press(LPARAM lp, LONG bit) { (void)lp; (void)bit; unexpect
 static void menus_mouse(HWND w, int insert_open, int game_open) { (void)w; (void)insert_open; (void)game_open; unexpected(); }
 static void gm_cursor_off(HWND w) { (void)w; unexpected(); }
 
+/* ((Triforce) what the window procedure asks besides: no framed fullscreen, no bug capture or hold-to-toggle latch here, a lone
+   Alt's menu loop left out as display.c's keymenu_dropped does with HOS_ALT_MENU unset */
+static int esc_had_capture, framed_fullscreen;
+static void hos_bug_capture_key(void) {}
+static void hos_input_clear_toggles(void) {}
+static int hos_fullscreen_no_frame_area(int fullscreen, int framed, int minimized) { (void)fullscreen, (void)framed, (void)minimized; return 0; }
+static int hos_fullscreen_refuses_command(int fullscreen, int framed, int minimized, unsigned long command) {
+    (void)fullscreen, (void)framed, (void)minimized, (void)command;
+    return 0;
+}
+static int keymenu_dropped(WPARAM wp, LPARAM lp) { return (wp & 0xFFF0) == SC_KEYMENU && lp != ' '; }
 /* ACTUAL_WNDPROC */
 
 static void reset(void) {
