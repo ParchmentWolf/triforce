@@ -100,7 +100,8 @@ class LauncherColorTests(unittest.TestCase):
             for path in sorted((LAUNCHER / part).rglob("*.cs")):
                 if {"bin", "obj"} & set(path.relative_to(LAUNCHER).parts):
                     continue
-                found = [s for s in literal.findall(read(path)) if re.search(r"(?i)colour", s)]
+                # ((Triforce) a key of the options file (n64_rem_colour: the game reads it too) is not shown, and keeps its name
+                found = [s for s in literal.findall(read(path)) if re.search(r"(?i)colour", s) and not re.fullmatch(r'"[a-z0-9_]+"', s)]
                 self.assertEqual(found, [], path.relative_to(ROOT).as_posix())
 
 
