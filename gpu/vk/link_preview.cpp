@@ -918,7 +918,7 @@ Figure figure_of(const Ask& ask) {
     add(body, false);
     if (worn) add(armour, true);
     if (boots) add(shoes, true);
-    if (hands) add(hands == 3 ? bangle : gloves, true);
+    if (hands && (hands != 3 || by_name.count("Ph_Bangle"))) add(hands == 3 ? bangle : gloves, true);   // ((Triforce) one with no place for the bracelet (Ruto) is drawn without it
     const size_t own = out.pieces.size();   // (he himself, for his size: what he holds does not count)
     const auto hold = [&](Model& into, const char* name) {
         File hf;
