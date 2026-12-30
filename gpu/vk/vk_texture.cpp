@@ -2515,7 +2515,7 @@ void same_units(const Texture& tex, std::vector<upload_same::Unit>& u) {
             if (src_off >= total) continue;
             const uint32_t stride = linear ? (tex.d.stride ? tex.d.stride : host->tex_linear_stride(&tex.d)) : 0;
             const uint64_t span = linear ? (uint64_t)stride * g.th : std::max<uint64_t>(g.swizzled, 1);
-            const bool rows = !(linear || tex.astc || widen_from || g.td > 1 || g.tile_d);
+            const bool rows = !(linear || tex.astc || tex.dec_bc || widen_from || g.td > 1 || g.tile_d);   // ((Triforce) as upload_inner: a dyed BC decoded too
             const uint64_t gobs_x = ((uint64_t)g.tw * tex.bpb + 63) / 64;
             upload_same::add_units(u, src_off, span, rows ? gobs_x * (512ull << g.tile_h) : span, total);
         }

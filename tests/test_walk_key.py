@@ -262,7 +262,8 @@ def main():
     check(hints is not None and macro is not None, "the Walk key row's lines about its keys (hn_walk_key) were not found")
     loop = block(block(menu, "void menu_init("), "for (Row& r : rows) {")
     cxx = CXX
-    for marker, text in (("/* OPTIONS */", re.search(r"struct Options \{.*?\n\};", header, re.S).group(0)),
+    for marker, text in (("/* OPTIONS */", '#include "%s"\n' % (ROOT / "host" / "oot_targets.h").as_posix() +   # ((Triforce) OOT_TARGET_COUNT
+                          re.search(r"struct Options \{.*?\n\};", header, re.S).group(0)),
                          ("/* TABS */", re.search(r"enum MenuTab \{.*?\};", menu, re.S).group(0)),
                          ("/* ROW */", re.search(r"struct Row \{.*?\n\};", menu, re.S).group(0)),
                          ("/* HINT_IN */", block(menu, "const char* hint_in(")),

@@ -51,7 +51,9 @@ template <typename T> struct ImVector : std::vector<T> {
 struct ImTextureRef { ImTextureData* _TexData = nullptr; };
 struct ImDrawCmd { ImTextureRef TexRef; unsigned ElemCount; };
 struct ImDrawList { std::vector<ImDrawCmd> CmdBuffer; };
-struct ImDrawData { std::vector<ImTextureData*>* Textures; std::vector<ImDrawList*> CmdLists; };
+struct ImDrawData { std::vector<ImTextureData*>* Textures; std::vector<ImDrawList*> CmdLists; void AddDrawList(ImDrawList* l) { CmdLists.push_back(l); } };
+ImDrawList* extra_list = nullptr;   // ((Triforce) the radial menus' and the D-pad's own list: none drawn here
+bool extra_drawn() { return false; }
 ImTextureData font_tex{ImTextureStatus_OK};
 struct FontAtlas { ImTextureData* TexData = &font_tex; ImTextureRef TexRef{&font_tex}; } font_atlas;
 struct Io { FontAtlas* Fonts = &font_atlas; } io;

@@ -175,11 +175,11 @@ def main():
           "*dx = x, *dy = y;" in block(wide, "int hos_wide_ui_moved(uint64_t pane, float *dx, float *dy) {"),
           "host/hos_wide_ui.c does not tell the plan's side move and a pane's move")
     api = (VK / "vk_api.h").read_text(encoding="utf-8")
-    table = block(api, "typedef struct MkwVkRadialMenu {")
-    check(table.rstrip("}").rstrip().endswith("void (*hud_moves)(float dx, float dy, float rx, float ry);"),
-          "vk_api.h: MkwVkRadialMenu does not end with hud_moves")
+    table = block(api, "struct MkwVkRadialMenu {")   # ((Triforce) the table's entries after hud_moves: the game's state, the N64 pause, the save folder)
+    check("void (*hud_moves)(float dx, float dy, float rx, float ry);" in table and "void (*navi_advice)(int on);" in table,
+          "vk_api.h: MkwVkRadialMenu has no hud_moves or navi_advice")
     rm = (VK / "radial_menu.cpp").read_text(encoding="utf-8")
-    check("radial_menu_save_slot, radial_menu_hud_moves\n" in rm, "radial_menu_table does not give hud_moves last")
+    check("radial_menu_save_slot, radial_menu_hud_moves," in rm, "radial_menu_table does not give hud_moves after save_slot")
     with tempfile.TemporaryDirectory(prefix="hud-place-") as tmp:
         src, exe = Path(tmp) / "place.cpp", Path(tmp) / "place.exe"
         src.write_text(PROGRAM, encoding="utf-8")

@@ -329,7 +329,7 @@ def fixture(source):
         if gone in menu:
             raise SystemExit("an old Frame generation row is still in the menu: " + gone)
     replacements = {
-        "/* OPTIONS */": options.group(0),
+        "/* OPTIONS */": '#include "%s"\n' % (source / "host" / "oot_targets.h").as_posix() + options.group(0),   # ((Triforce) OOT_TARGET_COUNT
         "/* TABS */": tabs.group(0),
         "/* ROW */": row.group(0),
         "/* MERGED */": merged,

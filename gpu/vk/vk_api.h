@@ -490,7 +490,7 @@ enum { HOS_OPT_FOV = 200, HOS_OPT_TEXT_SIZE, HOS_OPT_CAMERA_CENTERING, HOS_OPT_D
        HOS_OPT_SKIP_TITLE, HOS_OPT_AUTOSAVE, HOS_OPT_CHEAT_SPEED, HOS_OPT_AUDIO_OUTPUT, HOS_OPT_MUTE_BACKGROUND,
        HOS_OPT_MIC_GAIN, HOS_OPT_AMIIBO_UNLIMITED };
 /* ((Triforce) HOS_OPT_OCARINA_STICK: the Controls tab's Ocarina style row, 1 N64: the right stick and A play the ocarina's notes
-   (host/oot_pad.c ocarina_notes), on the screen and in VR alike. Its own number: it followed HOS_OPT_AMIIBO_UNLIMITED as 212,
+   (host/oot_pad.c ocarina_notes), on the screen and in VR alike. Its own number: it followed the Unlimited amiibo uses row's as 212,
    which upstream's HOS_OPT_CAMERA_FOLLOW took, so the row read the camera's */
 enum { HOS_OPT_OCARINA_STICK = 470 };
 /* ((Triforce) the game's own Ocarina Controls, told by the host (host/oot_pad.c): 1 Classic ("Performance"), 0 Normal ("Game");
