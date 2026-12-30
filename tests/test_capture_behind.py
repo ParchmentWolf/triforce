@@ -373,7 +373,16 @@ def check_source(mem, replay, texture, dev):
         at = take.find("c->map + (uint64_t)", at)
         if at < 0:
             break
-        check("cap_ready(*c, " in take[max(0, at - 420):at], "take_capture: a read of the capture's bytes at %d without cap_ready" % at)
+        ready = "cap_ready(*c, " in take[max(0, at - 420):at]
+        for loop in [k for k in range(len(take)) if take.startswith("for (uint32_t i : c->late) {\n", k) and k < at]:
+            body = loop + len("for (uint32_t i : c->late) {\n")
+            end, depth = body, 1   # (a late page: made ready at its loop's top, before any look at it in the loop)
+            while depth:
+                depth += (take[end] == "{") - (take[end] == "}")
+                end += 1
+            if at < end and take[body:].lstrip().startswith("cap_ready(*c, i);"):
+                ready = True
+        check(ready, "take_capture: a read of the capture's bytes at %d without cap_ready" % at)
         at += 1
     at = 0
     while True:

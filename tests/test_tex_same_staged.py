@@ -151,7 +151,12 @@ def main():
         note = take[take.rindex("// ((Triforce, 11-22, MEM-39)", 0, at):at]
         check(mark in note and note.count("\n") <= 2, "take_capture: the read %r is not marked (%s)" % (text, mark))
     # (reads: a (const uint8_t*) view of the buffer. The writes, the late pages' second copies, cast to (uint8_t*))
-    n_reads = take.count("(const uint8_t*)c->map")
+    # (and two debug traces' word views, read only with their knobs on: RX_VK trace ranges and the lr watch)
+    traces = ["const uint32_t* cw = (const uint32_t*)((const uint8_t*)c->map + i * 4096);",
+              "const uint32_t* cw = (const uint32_t*)((const uint8_t*)c->map + (uint64_t)i * 4096);"]
+    for text in traces:
+        check(take.count(text) == 1, "take_capture: the trace read %r is not there once" % text)
+    n_reads = take.count("(const uint8_t*)c->map") - len(traces)
     check(n_reads == len(reads) + 1, "take_capture reads the capture buffer in %d places, not the %d known ones and the lab knob's"
           % (n_reads, len(reads)))
     check("c.map" not in take.replace("f.map", ""), "take_capture reads a capture's map some other way")

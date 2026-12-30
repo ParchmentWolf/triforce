@@ -30,7 +30,7 @@ class CaptureWaitLogTests(unittest.TestCase):
 
     def test_the_late_page_wait_is_timed_on_its_own(self):
         late = block(self.take, "if (c->late_value && c->map)")
-        wait = late.index("vk_timeline_wait(c->late_value);")
+        wait = late.index("vk_timeline_wait(v);")   # (v: the late pages' value, c->late_value or a queued fix's)
         self.assertRegex(late[:wait], r"const auto (\w+) = std::chrono::steady_clock::now\(\);")
         self.assertIn("st_tk_late +=", late[wait:])
         self.assertIn("st_tk_late_n++", late[wait:])
@@ -41,7 +41,7 @@ class CaptureWaitLogTests(unittest.TestCase):
         self.assertRegex(self.take, r"st_tk_stamp \+= std::chrono::duration<double, std::milli>\(tk1 - tk_locked\)")
 
     def test_the_log_line_names_the_wait_and_resets_it(self):
-        line = re.search(r'logf\("vk: a capture taken \(ms\):.*?\);', self.take, re.S).group(0)
+        line = re.search(r'logf\("vk: a capture taken \(ms\):.*?\);\n', self.take, re.S).group(0)   # (the call's end: its line's)
         self.assertIn("GPU wait for late pages", line)
         self.assertIn("pools lock", line)
         self.assertIn("st_tk_late / 600", line)
