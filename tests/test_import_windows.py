@@ -30,6 +30,7 @@ def main():
     guest_pool=block(source,'struct GuestPool {')   # (the pool table's entry and its lookups, which pool_lookup takes its pool by)
     prefetch=block(source,'void prefetch_chunks(uint64_t lo, uint64_t hi, uint64_t chunk) {')
     fixture='''#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -40,7 +41,9 @@ def main():
 #include <mutex>
 #include <vector>
 #define CHECK(x) do { if(!(x)){std::fprintf(stderr,"FAIL:%d %s\\n",__LINE__,#x);std::exit(1);} }while(0)
-struct Pool { uint64_t lo=0,hi=0,range_lo=0,range_hi=0,address=0; bool prefetched=false,gpu_only=false,gpu_written=false; };
+struct Pool { uint64_t lo=0,hi=0,range_lo=0,range_hi=0,address=0; bool prefetched=false,gpu_only=false,gpu_written=false,left_overlapping=false; uint64_t bound_value=0,imported_value=0; };
+uint64_t mem_rec_value=0;   // (vk_memory.cpp: the submission being recorded)
+std::atomic<uint64_t> pools_overlap_gen{0};   // (vk_memory.cpp pools_flag_overlapping)
 '''+guest_pool+''';
 std::vector<GuestPool> guest_pools;
 std::map<uint64_t,Pool> imported;
@@ -53,6 +56,10 @@ struct { bool external_memory_host=true; } dev;
 std::mutex bg_mu;std::condition_variable bg_done_cv,bg_cv;std::vector<uint64_t> bg_inflight;std::atomic<int> bg_waiters{0};
 std::deque<std::pair<uint64_t,uint64_t>> bg_queue;
 void bg_start() { bg_starts++; } // Recording spy: no thread or GPU import is started.
+std::vector<std::pair<uint64_t,uint64_t>> bg_ahead_ranges;   // (none imported ahead here: import_ahead.h)
+std::atomic<int64_t> st_imports_inline{0},st_import_ns{0};
+void import_ahead_note(uint64_t,uint64_t) {}
+void bg_send(uint64_t lo,uint64_t hi) { bg_inflight.push_back(lo); bg_queue.push_back({lo,hi}); }   // (vk_memory.cpp's, without its held list)
 void logf(const char*,...){} void bg_drain(){}
 void guest_pages_set(uint64_t,uint64_t,uint64_t){}
 void retire_pool(std::map<uint64_t,Pool>::iterator it) { imported.erase(it);last_pool=nullptr;std::fill(std::begin(pool_cache),std::end(pool_cache),nullptr);retires++; }
