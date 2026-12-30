@@ -20,6 +20,17 @@ void pipeline_cache_save(bool force){if(!force)std::exit(2);calls.push_back(3);}
 std::string skipped_path(){return "sentinel";}
 void fsr4_prepare_shaders(){}
 int fake_remove(const char*){calls.push_back(4);return 0;}
+// ((Triforce) what the branch asks besides: not NVIDIA, no supervisor, no stop asked, no carried cache to drop or close, the
+// predicted pipelines asked before the title, their plan and the background part here no calls of their own
+struct{struct{unsigned vendorID=0;}props;}dev;
+void prepare_supervised(){}
+struct PrepareStopWatch{};
+bool pcache_carry_rebuild(){return false;}
+void pcache_carry_done(){}
+bool prepare_stopped(){return false;}
+bool predict_before_title(bool prepared){return prepared;}
+void predict_plan_ensure(){}
+void predict_background(){}
 #define remove fake_remove
 bool run(){
 """+body+r"""

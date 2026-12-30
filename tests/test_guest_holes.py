@@ -32,6 +32,9 @@ FIXTURE = r'''#include <cerrno>
 #include <cstring>
 #include <sys/types.h>
 #include <vector>
+#if __has_include(<unistd.h>)   // ((Triforce) the system's lseek declared before ours stands in for it
+#include <unistd.h>
+#endif
 #ifndef SEEK_DATA
 #define SEEK_DATA 3
 #define SEEK_HOLE 4
