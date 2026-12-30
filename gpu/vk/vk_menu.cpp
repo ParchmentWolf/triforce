@@ -14066,16 +14066,60 @@ constexpr CosPart cos_hers[] = {
     {"mirror_face", "Mirror", 5, {4, 4}, 0xd8d8e0},
     {"mirror_back", "Leather", 5, {4, 4}, 0x5a4434},
 };
+// ((Triforce) the other playable characters' (link_parts.h HERO_*): their own parts, then Link's gear and arms as they are above
+constexpr CosPart cos_ruto[] = {
+    {"skin", "Skin", 0, {1, 1}, 0xc8d4dc},
+    {"markings", "Markings", 0, {1, 1}, 0x2a8c8c},
+    {"fins", "Fins", 0, {1, 1}, 0xe8a4ac},
+    {"eyes", "Eyes", 0, {1, 1}, 0x8a6a1c},
+    {"navi", "Navi", 0, {1, 1}, 0xdff3ff},
+    {"jewelry", "Jewelry", 1, {7, 7}, 0xd8b050},
+    {"gems", "Gems", 1, {7, 7}, 0xd04878},
+};
+constexpr CosPart cos_zelda[] = {
+    {"hair", "Hair", 0, {1, 1}, 0xd8b048},
+    {"eyes", "Eyes", 0, {1, 1}, 0x3a5a8a},
+    {"navi", "Navi", 0, {1, 1}, 0xdff3ff},
+    {"dress", "Dress", 1, {7, 7}, 0x8a3a7a},
+    {"tabard", "Tabard", 1, {7, 7}, 0x3a4a8a},
+    {"dress_light", "Light cloth", 1, {7, 7}, 0xd8d0c8},
+    {"jewelry", "Gold", 1, {7, 7}, 0xd8b050},
+};
+constexpr CosPart cos_malon[] = {
+    {"skirt", "Skirt", 1, {0, 7}, 0x8a5aa8},
+};
+constexpr CosPart cos_revali[] = {
+    {"eyes", "Eyes", 0, {1, 1}, 0x2a8a2a},
+    {"navi", "Navi", 0, {1, 1}, 0xdff3ff},
+    {"feathers", "Dark feathers", 1, {7, 7}, 0x2a2e3e},
+    {"plumage", "Light feathers", 1, {7, 7}, 0xc8ccd4},
+    {"scarf", "Scarf", 1, {7, 7}, 0x2a7a3a},
+    {"blue", "Blue", 1, {7, 7}, 0x2a7aa0},
+    {"gold", "Gold and quills", 1, {7, 7}, 0x8a7040},
+    {"red", "Red", 1, {7, 7}, 0x9a2a2a},
+};
 constexpr int kCosMost = 96;
 const std::vector<CosPart>& cos_list() {
     static const std::vector<CosPart> list = [] {
         std::vector<CosPart> out;
-        if (!host || !host->cosmetics || !host->cosmetics(HOS_COSMETICS_HERO, 0, nullptr, nullptr)) out.assign(std::begin(cos_links), std::end(cos_links));
-        else {
-            out.assign(std::begin(cos_hers), std::end(cos_hers));
-            for (const CosPart& p : cos_links)
+        const int hero = host && host->cosmetics ? host->cosmetics(HOS_COSMETICS_HERO, 0, nullptr, nullptr) : 0;
+        const auto gear_of_link = [&](bool arms) {   // (Link's gear, whoever has it; and his swords' and shields' parts, but Linkle's own)
+            for (const CosPart& p : cos_links) {
+                bool take = false;
                 for (const char* gear : {"gauntlet_", "silver_", "golden_", "goron_bracelet", "bracelet_", "iron_", "hover_", "master_", "biggoron_"})
-                    if (!strncmp(p.id, gear, strlen(gear))) out.push_back(p);
+                    take |= !strncmp(p.id, gear, strlen(gear));
+                if (arms)
+                    for (const char* arm : {"kokiri_blade", "kokiri_hilt", "kokiri_sword", "deku_", "hylian_", "mirror_"}) take |= !strncmp(p.id, arm, strlen(arm));
+                if (take) out.push_back(p);
+            }
+        };
+        if (hero == HERO_LINKLE) out.assign(std::begin(cos_hers), std::end(cos_hers)), gear_of_link(false);
+        else if (hero == HERO_RUTO) out.assign(std::begin(cos_ruto), std::end(cos_ruto)), gear_of_link(true);
+        else if (hero == HERO_ZELDA) out.assign(std::begin(cos_zelda), std::end(cos_zelda)), gear_of_link(true);
+        else if (hero == HERO_REVALI) out.assign(std::begin(cos_revali), std::end(cos_revali)), gear_of_link(true);
+        else {
+            out.assign(std::begin(cos_links), std::end(cos_links));
+            if (hero == HERO_MALON) out.insert(out.begin() + 3, std::begin(cos_malon), std::end(cos_malon));   // (her hair is Link's "hair"; her dress after Navi)
         }
         out.resize(std::min(out.size(), (size_t)kCosMost));
         return out;
@@ -14084,6 +14128,12 @@ const std::vector<CosPart>& cos_list() {
 }
 bool cos_linkle() { return host && host->cosmetics && host->cosmetics(HOS_COSMETICS_HERO, 0, nullptr, nullptr) == 1; }
 int cos_age = 1, cos_at = 0, cos_bar = 0;   // (the age shown, the part chosen (its place in the age's), the bar: 0 hue, 1 saturation, 2 brightness)
+const char* cos_age_name() {   // (the other age's, the press shows: "Adult Ruto")
+    static std::string name;
+    const int hero = host && host->cosmetics ? host->cosmetics(HOS_COSMETICS_HERO, 0, nullptr, nullptr) : 0;
+    name = std::string(cos_age == 1 ? "Adult " : "Child ") + link_heroes[hero >= 0 && hero < HEROES ? hero : 0].name;
+    return name.c_str();
+}
 bool cos_edit = false, cos_changed = false;
 float cos_yaw = 0.35f, cos_yaw_to = 0.35f;   // (how far he is turned, and where a step of it ends)
 float cos_zoom = 1, cos_zoom_to = 1;   // (how near he is, and on the way to: his face comes to the middle)
@@ -14216,6 +14266,7 @@ ImTextureData* link_image(const link_preview::Ask& ask) {
     return cos_tex && cos_tex->Width > 0 && link_preview::state(ask) != link_preview::kMissing ? cos_tex : nullptr;
 }
 void cos_colors(link_preview::Ask& ask, int age) {
+    ask.hero = host && host->cosmetics ? host->cosmetics(HOS_COSMETICS_HERO, 0, nullptr, nullptr) : 0;   // (whose parts the colours are of)
     for (int i = 0; i < (int)cos_list().size(); i++)
         if (cos_index(cos_list()[i]) == i && cos_rgbs[age][i] != kCosOwn) ask.colors.push_back({cos_list()[i].id, cos_now(i, age)});
 }
@@ -14364,7 +14415,7 @@ void draw_cosmetics(ui::Ctx& c) {
         if (on) cos_box(c, ImVec2(px0 - 10 * s, y0), ImVec2(px1 + 8 * s, y1), true);
     }
     // (Y, or R on the keys: the other age)
-    const ui::Prompt list[] = {{ui::kUpDown, "Move"}, c.pad ? ui::Prompt{ui::kKey, "Turn and zoom", "Right stick"} : ui::Prompt{ui::kLeftRight, "Turn"}, {ui::kApply, cos_linkle() ? cos_age == 1 ? "Adult Linkle" : "Child Linkle" : cos_age == 1 ? "Adult Link" : "Child Link"},
+    const ui::Prompt list[] = {{ui::kUpDown, "Move"}, c.pad ? ui::Prompt{ui::kKey, "Turn and zoom", "Right stick"} : ui::Prompt{ui::kLeftRight, "Turn"}, {ui::kApply, cos_age_name()},
                                {ui::kConfirm, "Change"}, {ui::kClear, "Default"}, {ui::kBack, "Back"}};
     const ui::Prompt bars[] = {{ui::kUpDown, "Bar"}, {ui::kLeftRight, "Change"}, {ui::kClear, "Default"}, {ui::kConfirm, "Done"}, {ui::kBack, "Done"}};
     const char *const clear = c.clear_icon, *const clear_name = c.clear_name, *const apply = c.apply_icon, *const apply_name = c.apply_name, *const apply_key_was = c.key_apply;

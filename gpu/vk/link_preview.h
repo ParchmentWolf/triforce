@@ -18,6 +18,7 @@ struct Ask {
     float yaw = 0;                                           // (radians; 0 from the front)
     float zoom = 1, focus = 0.5f;                            // (how near, and the height of him that is brought to the middle: 0 his feet, 1 his cap)
     bool plain = false;                                      // (quicker, its edges rough: while he turns)
+    int hero = 0;                                            // ((Triforce) who is played: link_parts.h HERO_*, the parts the colours are of)
     std::vector<std::pair<std::string, unsigned>> colors;    // (a part's id and its 0xrrggbb; one not in it has the game's own)
     bool operator==(const Ask&) const = default;
 };
