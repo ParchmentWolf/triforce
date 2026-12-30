@@ -12991,7 +12991,7 @@ void draw_hud_rupee(ui::Ctx& c) {
     radial_menu_hud_moves_now(moved);
     const HudMap m = hud_place(hud_map(c), menu_hud_option(HOS_OPT_HUD_RUPEE), x, y, moved[0], 0);
     const ImVec2 p = m.at(x, y, moved[0], 0);
-    const float size = 34 * m.u;
+    const float size = 37.5f * m.u;
     RadialMenuTex t{};
     snprintf(t.file, sizeof t.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs");
     snprintf(t.tex, sizeof t.tex, "Nt_RupeeIconNew_00");
@@ -13011,7 +13011,7 @@ void draw_hud_rupee(ui::Ctx& c) {
     char text[16];
     snprintf(text, sizeof text, "%d", n);
     const float fs = 23 * m.u;
-    const ImVec2 ts = ui::size_of(font, fs, text), q = m.off(p, size * 0.75f, -ts.y * 0.5f);
+    const ImVec2 ts = ui::size_of(font, fs, text), q = m.off(p, size * 0.74f, -fs * 0.56f);   // (its digits' middle level with the rupee's
     const float o = std::max(1.0f, fs * 0.07f);
     for (int dx = -1; dx <= 1; dx++)
         for (int dy = -1; dy <= 1; dy++)
