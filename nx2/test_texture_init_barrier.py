@@ -31,6 +31,8 @@ VkImage image = reinterpret_cast<VkImage>(1);
 VkCommandBuffer upload_cmd() {return reinterpret_cast<VkCommandBuffer>(1);}
 bool is_bc(VkFormat f) {return f == VK_FORMAT_BC3_UNORM_BLOCK;}
 bool is_astc(VkFormat f) {return f == VK_FORMAT_ASTC_4x4_UNORM_BLOCK;}
+bool depth_layouts_on() {return false;}   // (vk_texture.cpp: the depth layouts off, every image GENERAL as these checks expect)
+VkImageLayout depth_home_layout() {return VK_IMAGE_LAYOUT_GENERAL;}
 void vkCmdPipelineBarrier2(VkCommandBuffer, const VkDependencyInfo* di) {
     CHECK(di->imageMemoryBarrierCount == 1);
     const auto& b = *di->pImageMemoryBarriers;

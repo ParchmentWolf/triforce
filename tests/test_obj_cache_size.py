@@ -61,6 +61,8 @@ static void hos_log(const char *fmt, ...) {
     nlogged++;
 }
 static void hos_vcore_checkpoint(void) {}
+static int compact_due;   /* (nn_os_sync.c: the table's compaction line, said by obj(): none here) */
+static void compact_say(void) {}
 
 /* (the stand-in table: keys from a fixed pool, an object a key, as obj_lookup answers) */
 #define POOL 8192
