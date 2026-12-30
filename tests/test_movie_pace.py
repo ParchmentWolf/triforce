@@ -283,7 +283,7 @@ def main():
           "realtime_step does not go by the pace, asked once")
     for line in ("const int was = *limit, to = movie_pace_limit(&raised, was, pace);", "if (to != was) *limit = to;",
                  "const int was = *slot, back = movie_pace_slot(was, before, pace);", "if (back != was) *slot = back;",
-                 "if (!rx_option(0, 1) && pace == 60) {", "const int timed = pace > 60 && timed_step && hos_step_probe;",
+                 "if (!rx_option(0, 1) && pace == 60) {", "const int timed = (pace > 60 || holds) && timed_step && hos_step_probe;",   # ((Triforce VR) Stereo Balanced's held updates
                  "const int top = timed ? 60 : pace;", "if (*slot < 15 || *slot > (pace > 60 ? pace : 60)) {",
                  "if (paced && paced != pace) { count = next = 0; carry = 0; step_steady_reset(&steady); }"):
         check(line in step, "realtime_step lost: " + line)
@@ -298,7 +298,11 @@ def main():
     host = "\n".join([block(vi, "static int step_most(void) {"), block(vi, "static int fps_cap_of("), block(vi, "static int fps_max(void) {"), movie, "static int movie_raise;",
                       "static int n64_rate;", block(vi, "static int pace_fps(void) {"), block(vi, "static void n64_pace_decide(void) {"),
                       block(vi, "static int steady_mode(void) {"), decide, block(vi, "static float text_scale("),
-                      block(vi, "static int realtime_rate("), step])
+                      block(vi, "static int realtime_rate("),
+                      # ((Triforce VR) the step's bounds and hand-over and Stereo Balanced's holds, as nn_vi.c has them; no VR session here
+                      "static int vr_holds_time(void) { return 0; }\nstatic void vr_update_step(double s) { (void)s; }",
+                      vi[vi.index("static float step_bounded("):vi.index("static void realtime_step(int64_t now) {")],
+                      step])
     with tempfile.TemporaryDirectory(prefix="movie-pace-") as tmp:
         src, exe = Path(tmp) / "rules.c", Path(tmp) / "rules.exe"
         src.write_text(RULES, encoding="utf-8")

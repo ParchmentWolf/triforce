@@ -571,9 +571,10 @@ def main():
     check(init.find("B.ntrials =") < init.find("B.on = 1;"), "the trials are read before the benchmark turns on")
     api = (ROOT / "gpu" / "vk" / "vk_api.h").read_text(encoding="utf-8")
     for s in ("enum { HOS_OPT_BENCH_FRAMES = 434, HOS_OPT_BENCH_PREP_US, HOS_OPT_BENCH_GPU_US, HOS_OPT_BENCH_PIPE_US, "
-              "HOS_OPT_BENCH_SHADER_US };", "enum { HOS_OPT_BENCH_SET_TEXT = 439, HOS_OPT_BENCH_SET_APPLY, HOS_OPT_BENCH_SET_STATE };",
-              "#define MKWVK_API_VERSION 27"):
+              "HOS_OPT_BENCH_SHADER_US };", "enum { HOS_OPT_BENCH_SET_TEXT = 439, HOS_OPT_BENCH_SET_APPLY, HOS_OPT_BENCH_SET_STATE };"):
         check(s in api, "gpu/vk/vk_api.h: %s" % s)
+    version = re.search(r"#define MKWVK_API_VERSION (\d+)", api)   # ((Triforce) later versions keep the benchmark's table: 27 or after
+    check(version and int(version.group(1)) >= 27, "gpu/vk/vk_api.h: MKWVK_API_VERSION before 27")
     check(not re.search(r"= 4(3[4-9]|4[01])\b", api.replace("HOS_OPT_BENCH_FRAMES = 434", "").replace("HOS_OPT_BENCH_SET_TEXT = 439", "")),
           "434 to 441 are the benchmark's alone")
     replay = (ROOT / "gpu" / "vk" / "vk_replay.cpp").read_text(encoding="utf-8")

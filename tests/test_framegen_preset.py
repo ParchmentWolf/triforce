@@ -338,7 +338,8 @@ def fixture(source):
         "/* MERGED_FUNCTIONS */": definition(menu, "bool framegen_mult_shown") + "\n" + definition(menu, "void framegen_runtime") + "\n" + definition(menu, "void merged_sync") + "\n" + definition(menu, "void merged_store") + "\n" +
                                   definition(menu, "int merged_step"),
         "/* STOPS */": definition(menu, "bool stops_at_ends"),
-        "/* INI_KEY */": definition(menu, "const char* ini_key") + "\n" + definition(menu, "bool ini_row"),
+        "/* INI_KEY */": "bool vr_output_mirror(const Row&) { return false; }   /* ((Triforce VR) no VR rows here */\n" +
+                         definition(menu, "const char* ini_key") + "\n" + definition(menu, "bool ini_row"),
         "/* RESTART_VALUE */": definition(menu, "int restart_value_of").replace(
             "#ifdef _WIN32", "#if defined(_WIN32) || defined(TF_TEST_WINDOWS)", 1),
         "/* FPS_CAP_ROW */": block(menu, fps_cap.start()),

@@ -312,7 +312,7 @@ def main():
                          ("/* TX_OWN */", block(menu, "const char* tx_own_dead_zone(")),
                          ("/* THE_ROWS */", rows[0].group(0) + "\n" + rows[1].group(0)),
                          ("/* STOPS */", block(menu, "bool stops_at_ends(")),
-                         ("/* INI_KEY */", "bool is_merged(const int*) { return false; } bool dlss5_unsaved(const int*) { return false; }   /* ((Triforce, options_version 7) no merged row here */\nint output_pick;   /* (the Output device row) */\n" + block(menu, "bool ini_row(") + "\n" + block(menu, "const char* ini_key(")),
+                         ("/* INI_KEY */", "bool vr_output_mirror(const Row&) { return false; }   /* ((Triforce VR) no VR rows here */\n" "bool is_merged(const int*) { return false; } bool dlss5_unsaved(const int*) { return false; }   /* ((Triforce, options_version 7) no merged row here */\nint output_pick;   /* (the Output device row) */\n" + block(menu, "bool ini_row(") + "\n" + block(menu, "const char* ini_key(")),
                          ("/* LOAD_LOOP */", loop)):
         cxx = cxx.replace(marker, text)
     c = C

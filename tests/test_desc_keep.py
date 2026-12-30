@@ -90,6 +90,8 @@ def main():
     need("if (compare) guard_depth_comparison(*view, *tex, last_view_format, handle);" in kept and
          kept.index("guard_depth_comparison(") < kept.index("keep(*e, kTex, in,") and "(uint64_t)compare << 40" in kept,
          "kept_texture: a depth comparison's view is not guarded before it is kept")
+    # ((Triforce VR) the other eye's camera: off here, no headset (vk_draw.h XrEyeCam)
+    keep = "struct { bool on = false; } xr_eye;\n" + keep
     fixture = (ROOT / "tests" / "desc_keep_test.cpp").read_text(encoding="utf-8").replace("/* KEEP */", keep)
     with tempfile.TemporaryDirectory(prefix="desc-keep-") as tmp:
         cpp, exe = Path(tmp) / "fixture.cpp", Path(tmp) / "fixture.exe"

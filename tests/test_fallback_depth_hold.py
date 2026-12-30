@@ -87,6 +87,9 @@ def main():
     src = (ROOT / "gpu/vk/vk_draw.cpp").read_text(encoding="utf-8")
     draw = src.index("void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {")
     helpers = src[src.index("static bool writes_memory(const Program& p) {"):draw]   # (its definition: a declaration comes before)
+    # ((Triforce VR) VR's HUD panel helpers stand between them and draw(): left out here
+    if "/// (Triforce VR) the scene's picture of this frame" in helpers:
+        helpers = helpers[:helpers.index("/// (Triforce VR) the scene's picture of this frame")]
     at = draw
     for step in STEPS:
         at = src.index(step, at)   # (ValueError: missing, or out of order)

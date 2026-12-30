@@ -6670,8 +6670,7 @@ void mirror_captures_over(Pool* p, uint64_t a, uint64_t b) {
 /// guest memory in the recording's uploads and entered in the page table; with captures, the captures' pages over them too
 /// (not when the caller has copies of its own to put between: mirror_make's inherited parts). False when the budget or the
 /// driver has no room: nothing of that run is made, the caller binds the import. (pools_mu held)
-bool mirror_pieces_make(Pool& p, uint64_t off, uint64_t size, bool captures, std::vector<std::pair<uint64_t, uint64_t>>* made = nullptr,
-                        bool over_budget = false) {
+bool mirror_pieces_make(Pool& p, uint64_t off, uint64_t size, bool captures, std::vector<std::pair<uint64_t, uint64_t>>* made = nullptr, bool over_budget = false) {
     if (!p.mpieces || !size) return true;
     if (pieces_direct(&p, off, size)) return false;   // (a piece left in guest memory for good: the whole binding reads the import)
     const uint64_t n = p.hi - p.lo, piece = 1ull << p.piece_shift;

@@ -105,7 +105,7 @@ def check_source():
             ("const bool rec_parts_hooks = (::mkwvk::queue_lock_hook = ::mkwvk::rec::queue_lock_event, true);", replay),
             ("const bool post = rec::parts_wanted() && r.pieces.empty() && !memory_lazy_running();", replay),
             ("const bool by_default = threaded_on() || barrier_rules::part_pass_end_default((uint32_t)dev.driver_id);", replay),
-            ('v.on = e && *e ? atoi(e) != 0 : by_default && !getenv("RX_VK_CHUNK");', replay),
+            ('v.on = e && *e ? atoi(e) != 0 : by_default && !getenv("RX_VK_CHUNK") && !vk_xr_headset();', replay),
             ("const bool v = e && *e ? atoi(e) == 1 : threaded_on();", replay),
             ("static const bool v = threaded_on();", replay),
             ("QueueMutex present_mu;", internal)):

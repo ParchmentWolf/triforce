@@ -79,6 +79,12 @@ static const unsigned char switch_pad[HOS_SW_N] = {
 /* the d-pad icons that follow the face, not the controls (nx2/prompt_assets.py STATIC) */
 static const uint16_t static_code[3] = {0xE049, 0xE064, 0xE065};
 
+/* ((Triforce VR) nx2/prompt_vr.py: for each control scheme (vr_game.c vr_prompts_scheme, 1 Full Gesture, 2 Simplified) each
+   Switch button's code at VR_SW_BASE + 16 x (scheme - 1) + HOS_SW_*, the hand controllers' control that presses it. While a VR
+   session plays the Switch buttons are pointed at those (cmap4_bind, text_code) */
+#define VR_SW_BASE 0xF680
+int vr_prompts_scheme(void);   /* vr_game.c */
+static int live_vr_now;   /* (the scheme the icons show now, 0 none) */
 static int game_dir(char *out, size_t cap) {   /* the game folder, with its separator */
     char path[MAX_PATH];
     const DWORD len = hos_game_path_a(path, MAX_PATH);
@@ -88,17 +94,11 @@ static int game_dir(char *out, size_t cap) {   /* the game folder, with its sepa
     snprintf(out, cap, "%s", path);
     return 1;
 }
-/* ((Triforce VR) nx2/prompt_vr.py: for each control scheme (vr_game.c vr_prompts_scheme, 1 Full Gesture, 2 Simplified) each
-   Switch button's code at VR_SW_BASE + 16 x (scheme - 1) + HOS_SW_*, the hand controllers' control that presses it. While a VR
-   session plays the Switch buttons are pointed at those (cmap4_bind, text_code) */
-#define VR_SW_BASE 0xF680
-int vr_prompts_scheme(void);   /* vr_game.c */
-static int live_vr_now;   /* (the scheme the icons show now, 0 none) */
-static int live_vr_lay;   /* (the scheme the layouts are made for now, 0 none: Full Gesture's ocarina hint, layout_runs) */
 /* ((Triforce) the ocarina's N64 (host/vr_game.c): the hint's text by its last two icons (layout_runs; its icons the game's own
    RS and A then: vr_game.c hos_oot_ocarina_keys) */
 int hos_ocarina_stick_on(void);
 static int live_notes_lay, live_notes_tex;
+static int live_vr_lay;   /* (the scheme the layouts are made for now, 0 none: Full Gesture's ocarina hint, layout_runs) */
 
 static int contains(const char *text, const char *word) {   /* (any case) */
     for (; *text; text++) {

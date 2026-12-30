@@ -53,8 +53,8 @@
 #include "shaders/xr_desat_comp_spv.h"
 #include "shaders/xr_flat3d_conv_comp_spv.h"
 #include "shaders/xr_hud_comp_spv.h"
-#include "vk_work.h"
 #include "radial_menu.h"   // ((Triforce) radial_menu_n64_backdrop: extra_onto_hud
+#include "vk_work.h"
 
 // the picture's place in a window of dw x dh, as the present puts a cw x ch picture there (vk_replay.cpp present_rect)
 static void gfx_fit_rect(int cw, int ch, int dw, int dh, int out[4]) {
