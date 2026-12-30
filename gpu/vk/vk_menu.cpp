@@ -1400,7 +1400,8 @@ bool hud_custom_row(const int* v) {
            v == &opts.hud_buttons_y || v == &opts.hud_buttons_scale || v == &opts.hud_minimap_x || v == &opts.hud_minimap_y ||
            v == &opts.hud_minimap_scale || v == &opts.hud_dpad_x || v == &opts.hud_dpad_y || v == &opts.hud_dpad_scale ||
            v == &opts.hud_cbtn_x || v == &opts.hud_cbtn_y || v == &opts.hud_cbtn_scale || v == &opts.hud_adpad_x ||
-           v == &opts.hud_adpad_y || v == &opts.hud_adpad_scale;
+           v == &opts.hud_adpad_y || v == &opts.hud_adpad_scale || v == &opts.hud_rupee_x || v == &opts.hud_rupee_y ||
+           v == &opts.hud_rupee_scale;
 }
 int pack_placement(int x, int y, int scale) { return (x + 16) | ((y + 16) << 6) | (scale << 12); }
 const char* tx_prompts(int v) {
@@ -1651,6 +1652,8 @@ MENU_HINTS(hn_animated_link, 0, "Link stands in the N64's own poses. B flips to 
 MENU_HINTS(hn_aim_view, 0, "NX2 style over-the-shoulder aiming.", "N64 style first person aiming.")
 MENU_HINTS(hn_ess_turn, 0, "The left stick's smallest push is walking, as in the game.",
            "N64 style: the left stick's smallest push turns Link in place, in steps, toward its way.")
+MENU_HINTS(hn_hud_rupee, 0, "The rupees show where the game shows them.",
+           "N64 style: a green rupee and your rupees at the bottom left, always. Moved and sized with HUD placement's Custom.")
 MENU_HINTS(hn_faster_backwalk, 0, "Link walks back in the Z stance at the game's own pace.",
            "N64 style: Link walks back in the Z stance half again as fast, a little faster than his run. With Movement speed too.")
 MENU_HINTS(hn_right_handed, 0, "Link is left-handed, as in the game.",
@@ -2540,6 +2543,10 @@ Row rows[] = {
     {TAB_HUD, "Assignable D-Pad across", &opts.hud_adpad_x, -15, 15, 1, tx_percent, "Moves the Assignable D-Pad's items left or right.", nullptr, false, true},
     {TAB_HUD, "Assignable D-Pad up", &opts.hud_adpad_y, -15, 15, 1, tx_percent, "Moves the Assignable D-Pad's items down or up.", nullptr, false, true},
     {TAB_HUD, "Assignable D-Pad size", &opts.hud_adpad_scale, 75, 125, 1, tx_percent, "Makes the Assignable D-Pad's items smaller or larger.", nullptr, false, true},
+    MENU_HEADING(TAB_HUD, "On-Screen Rupee Indicator"),
+    {TAB_HUD, "Rupee Indicator across", &opts.hud_rupee_x, -15, 15, 1, tx_percent, "Moves the On-Screen Rupee Indicator left or right.", nullptr, false, true},
+    {TAB_HUD, "Rupee Indicator up", &opts.hud_rupee_y, -15, 15, 1, tx_percent, "Moves the On-Screen Rupee Indicator down or up.", nullptr, false, true},
+    {TAB_HUD, "Rupee Indicator size", &opts.hud_rupee_scale, 75, 125, 1, tx_percent, "Makes the On-Screen Rupee Indicator smaller or larger.", nullptr, false, true},
     // (Triforce: host/oot_wide_hud.c)
     // ((Triforce) Screen edges: host/hos_wide_ui.c plans the HUD's layouts for the picture at each present, so it changes at once)
     {TAB_DISPLAY, "HUD position", &opts.wide_hud, 0, 1, 1, tx_wide_hud,
@@ -3245,6 +3252,8 @@ Row rows[] = {
      "Replaces the in-game menu with a recreation of the N64 Start menu.", hn_menu_1998, false, true, -1, false, "menu_1998"},
     {TAB_1998, "Animated Link in Pause Menu", &opts.animated_link, 0, 1, 1, tx_onoff,   // ((Triforce) shown with the N64 Menu alone: row_shown)
      "Which Link stands on the N64 Menu's Equipment page.", hn_animated_link, false, true, -1, false, "animated_link"},
+    {TAB_1998, "HUD Rupee Indicator", &opts.hud_rupee, 0, 1, 1, tx_onoff,   // ((Triforce) draw_hud_rupee
+     "Whether your rupees always show on the HUD.", hn_hud_rupee, false, true, -1, false, "hud_rupee"},
     MENU_HEADING(TAB_1998, "Mechanics"),
     {TAB_1998, "Auto Ledge Jump", &opts.ledge_jump, 0, 1, 1, tx_onoff,   // ((Triforce) host/oot_ledge_jump.c)
      "Whether running off a ledge jumps.", hn_ledge_jump, false, true, -1, false, "ledge_jump"},
@@ -4438,6 +4447,7 @@ const char* ini_key(const Row& r) {
         {"D-Pad across", "hud_dpad_x"}, {"D-Pad up", "hud_dpad_y"}, {"D-Pad size", "hud_dpad_scale"},
         {"C Buttons across", "hud_cbtn_x"}, {"C Buttons up", "hud_cbtn_y"}, {"C Buttons size", "hud_cbtn_scale"},
         {"Assignable D-Pad across", "hud_adpad_x"}, {"Assignable D-Pad up", "hud_adpad_y"}, {"Assignable D-Pad size", "hud_adpad_scale"},
+        {"Rupee Indicator across", "hud_rupee_x"}, {"Rupee Indicator up", "hud_rupee_y"}, {"Rupee Indicator size", "hud_rupee_scale"},
         // ((Triforce, 11-22, N64 Classic) the Remembered page's rows, under n64_rules.h kSpec's keys (tests/test_n64_row.py holds
         // the two the same; its saturation is Colour saturation, RenoDX's row having Saturation)
         {"Frame rate", "n64_rem_fps"}, {"3D resolution", "n64_rem_lines"}, {"Colour", "n64_rem_colour"}, {"Dither", "n64_rem_dither"},
@@ -11163,6 +11173,45 @@ void draw_hud_navi(ui::Ctx& c, const HudMap& m, ImVec2 p, float size) {
     if (ImTextureData* b = tex("HUDNaviIcon_Body_00")) m.image(c.d, b->GetTexRef(), p, size);
 }
 
+/// ((Triforce) 1998 Features' HUD Rupee Indicator, the N64's: the game's rupee (Nt_RupeeIconNew_00) green at the HUD's bottom
+/// left, above where the game shows its autosave, and the rupees beside it, gray at none, white, green with the wallet full (its size from the
+/// wallets got: 200, 500, 1000), moved and sized by HUD placement's Custom (HOS_OPT_HUD_RUPEE)
+void draw_hud_rupee(ui::Ctx& c) {
+    int n = -1, most = 200;
+    if (!radial_menu_rupees(&n, &most)) return;
+    const float x = 82.4f, y = 670.0f;   // (in line with the hearts, low at the bottom left)
+    float moved[4] = {0, 0, 0, 0};
+    radial_menu_hud_moves_now(moved);
+    const HudMap m = hud_place(hud_map(c), menu_hud_option(HOS_OPT_HUD_RUPEE), x, y, moved[0], 0);
+    const ImVec2 p = m.at(x, y, moved[0], 0);
+    const float size = 37.5f * m.u;
+    RadialMenuTex t{};
+    snprintf(t.file, sizeof t.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs");
+    snprintf(t.tex, sizeof t.tex, "Nt_RupeeIconNew_00");
+    if (ImTextureData* r = wheel_icon(t)) {   // (turned 45 degrees to the right, its shadow under it down and right)
+        auto turned = [&](ImVec2 at, ImU32 col) {
+            const float h = size * 0.5f, cs = 0.70710678f, sn = 0.70710678f;
+            static const float ux[4] = {-1, 1, 1, -1}, uy[4] = {-1, -1, 1, 1};
+            ImVec2 q[4];
+            for (int i = 0; i < 4; i++) q[i] = m.off(at, (ux[i] * cs - uy[i] * sn) * h, (ux[i] * sn + uy[i] * cs) * h);
+            c.d->AddImageQuad(r->GetTexRef(), q[0], q[1], q[2], q[3], ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), col);
+        };
+        turned(m.off(p, 2.5f * m.u, 2.5f * m.u), ui::rgba(0, 0, 0, 170));
+        turned(p, ui::rgba(90, 230, 90));
+    }
+    ImFont* font = c.f.strong ? c.f.strong : c.f.body;
+    if (!font) return;
+    char text[16];
+    snprintf(text, sizeof text, "%d", n);
+    const float fs = 23 * m.u;
+    const ImVec2 ts = ui::size_of(font, fs, text), q = m.off(p, size * 0.74f, -fs * 0.56f);   // (its digits' middle level with the rupee's
+    const float o = std::max(1.0f, fs * 0.07f);
+    for (int dx = -1; dx <= 1; dx++)
+        for (int dy = -1; dy <= 1; dy++)
+            if (dx || dy) c.d->AddText(font, fs, ImVec2(q.x + dx * o, q.y + dy * o), ui::rgba(0, 0, 0, 230), text);
+    c.d->AddText(font, fs, q, n <= 0 ? ui::rgba(170, 170, 170) : n >= most ? ui::rgba(120, 255, 120) : ui::rgba(255, 255, 255), text);
+}
+
 /// page: 0 the HUD's place (moved with its side by the HUD position's Screen edges); the pause menu's Equipment page 1 (its
 /// top left), Items page 2 (the top left of its item's picture) or Collection page 3 (its left, under the hearts), from the
 /// middle as the pause menu is (1280x720: 117.5,173.5, the mask's slot's bottom point under it; 800,145; 62.5,198.5)
@@ -12627,6 +12676,7 @@ int menu_hud_option(int id) {
     case HOS_OPT_HUD_DPAD: return opts.hud_placement ? pack_placement(opts.hud_dpad_x, opts.hud_dpad_y, opts.hud_dpad_scale) : HOS_HUD_DEFAULT_PLACEMENT;
     case HOS_OPT_HUD_CBUTTONS: return opts.hud_placement ? pack_placement(opts.hud_cbtn_x, opts.hud_cbtn_y, opts.hud_cbtn_scale) : HOS_HUD_DEFAULT_PLACEMENT;
     case HOS_OPT_HUD_ADPAD: return opts.hud_placement ? pack_placement(opts.hud_adpad_x, opts.hud_adpad_y, opts.hud_adpad_scale) : HOS_HUD_DEFAULT_PLACEMENT;
+    case HOS_OPT_HUD_RUPEE: return opts.hud_placement ? pack_placement(opts.hud_rupee_x, opts.hud_rupee_y, opts.hud_rupee_scale) : HOS_HUD_DEFAULT_PLACEMENT;
     default: return 0;
     }
 }
@@ -15226,6 +15276,7 @@ struct Showing {
     int wheel = 0, wheel_slot = -1, pause_page = -1;   // ((Triforce) a radial menu open and its slot; the pause menu's page (radial_menu.cpp)
     bool dpad = false;   // ((Triforce) the D-pad's items around the HUD's D-pad
     bool cbtn = false;   // ((Triforce) the R Stick Mode's C buttons at the HUD's right (draw_c_buttons)
+    bool rupee = false;   // ((Triforce) 1998 Features' HUD Rupee Indicator (draw_hud_rupee)
     bool backdrop = false;   // ((Triforce) the N64 menu's backdrop over the game's pause menu (radial_menu_n64_backdrop)
 };
 MkwVkBench overlay_bench;   // ((Triforce) benchmark mode: its panel over everything else)
@@ -15244,6 +15295,7 @@ Showing showing_now() {
     if (!s.wheel && !s.open && !s.start) s.wheel = radial_menu_n64_leaving(&s.wheel_slot);
     s.dpad = !s.open && !s.start && !s.wheel && radial_menu_dpad_hud();   // ((Triforce) the D-pad's items around the HUD's D-pad)
     s.cbtn = !s.open && !s.start && !s.wheel && menu_rstick_c() && radial_menu_hud_play();   // ((Triforce) the C buttons)
+    s.rupee = !s.open && !s.start && !s.wheel && opts.hud_rupee && radial_menu_hud_play();   // ((Triforce) the HUD Rupee Indicator
     s.pause_page = s.open || s.start ? -1 : radial_menu_menu_page_now();   // ((Triforce) the pause menu's Equipment 1, Items 2 or Collection 3: the D-pad's items too)
     s.earned = !s.start && ach_notice >= 0 && prof_now() - ach_notice_at < kAchNoticeMs * 1000000;   // ((Triforce) an achievement's notice)
     s.backdrop = !s.open && !s.start && radial_menu_n64_backdrop();
@@ -15293,7 +15345,7 @@ void draw_overlays(uint32_t w, uint32_t h, const Showing& s, ImDrawList* under) 
         static ImDrawList* list = nullptr;
         ui::extra_list = nullptr;
         const bool dpad = (s.dpad || s.wheel) && radial_menu_dpad_mode(), page = !dpad && !s.cbtn && s.pause_page > 0;
-        if (s.wheel || dpad || page || s.cbtn || s.backdrop) {
+        if (s.wheel || dpad || page || s.cbtn || s.rupee || s.backdrop) {
             if (!list) list = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
             list->_ResetForNewFrame();
             list->PushTexture(ImGui::GetIO().Fonts->TexRef);
@@ -15343,6 +15395,7 @@ void draw_overlays(uint32_t w, uint32_t h, const Showing& s, ImDrawList* under) 
                     if (menu_rstick_c()) draw_c_buttons(rc, at);
                 }
                 if (s.cbtn || (s.wheel && menu_rstick_c())) draw_c_buttons(rc);   // ((Triforce) the item menus' flights to C, the radials' too)
+                if (s.rupee) draw_hud_rupee(rc);
             }
             ui::extra_list = list;
             ui::extra_set_at = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -15399,7 +15452,7 @@ void menu_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) {
     tv_asked = false;
     if (!s.start) bugshot_record(cmd, index, w, h);   // (Triforce: a bug capture's picture of this frame, before anything is drawn over it)
     if (!s.start && index < dev.swap_images.size() && !dev.offscreen) pause_back_record(cmd, dev.swap_images[index], dev.swap_format, w, h);   // ((Triforce) the N64 menu's backdrop
-    if (!s.start && !s.fps && !s.open && !s.note && !s.game_tab && !s.mods_row && !s.bench_on && !s.earned && !s.wheel && !s.dpad && !s.cbtn && s.pause_page <= 0 && !s.backdrop) {   // (nothing shows: no ImGui frame, no render pass)
+    if (!s.start && !s.fps && !s.open && !s.note && !s.game_tab && !s.mods_row && !s.bench_on && !s.earned && !s.wheel && !s.dpad && !s.cbtn && !s.rupee && s.pause_page <= 0 && !s.backdrop) {   // (nothing shows: no ImGui frame, no render pass)
         // (but a new window size or Menu size since the last bake: one frame with nothing drawn that bakes the menu's glyphs
         // and measures its page for the new size, so the next open has no hitch whatever was resized while nothing showed)
         if ((prebake_needed(w, h) || n64_warm_due()) && ui::begin(w, h)) {

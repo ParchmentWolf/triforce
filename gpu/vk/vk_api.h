@@ -464,6 +464,9 @@ enum { HOS_OPT_FASTER_BACKWALK = 480 };
    D-pad moved as a HUD group (host/hos_wide_ui.c); the renderer's C buttons and Assignable D-Pad items moved the same way
    (gpu/vk/vk_menu.cpp hud_place), Navi with them where they show her */
 enum { HOS_OPT_HUD_DPAD = 481, HOS_OPT_HUD_CBUTTONS = 482, HOS_OPT_HUD_ADPAD = 483 };
+/* ((Triforce) HUD placement's Custom On-Screen Rupee Indicator (the 1998 Features row HUD Rupee Indicator: gpu/vk/vk_menu.cpp
+   draw_hud_rupee), packed as HOS_HUD_DEFAULT_PLACEMENT is */
+enum { HOS_OPT_HUD_RUPEE = 484 };
 /* ((Triforce) Gameplay's Difficulty (host/oot_difficulty.c), in NetPlay's numbers (4096 on), so every branch has them alike: the
    Lesser Enemies' and Bosses' General HP, DMG and Speed Modifiers (hundredths, 0 the game's own, to 1000 by 5); the Mini-Bosses'
    (HOS_OPT_NP_MINI_SET + 0, 2, 4); each named one's (HOS_OPT_NP_TARGET_BASE + target * 6 + 0, 2, 4: host/oot_targets.h) and its
