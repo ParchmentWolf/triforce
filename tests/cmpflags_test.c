@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include "cmpflags_lifted.h"
 
+void hos_fpcr_follow(void) {}   /* ((Triforce) host/hos_thread.c's: the guest FPCR followed, not here */
 static uint64_t rs;
 static uint64_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return rs; }
 
