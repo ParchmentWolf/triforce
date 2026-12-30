@@ -12986,7 +12986,7 @@ void draw_hud_navi(ui::Ctx& c, const HudMap& m, ImVec2 p, float size) {
 void draw_hud_rupee(ui::Ctx& c) {
     int n = -1, most = 200;
     if (!radial_menu_rupees(&n, &most)) return;
-    const float x = 82.4f, y = 598.0f;   // (in line with the hearts)
+    const float x = 82.4f, y = 670.0f;   // (in line with the hearts, low at the bottom left)
     float moved[4] = {0, 0, 0, 0};
     radial_menu_hud_moves_now(moved);
     const HudMap m = hud_place(hud_map(c), menu_hud_option(HOS_OPT_HUD_RUPEE), x, y, moved[0], 0);
