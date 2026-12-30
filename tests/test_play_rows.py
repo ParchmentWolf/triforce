@@ -584,7 +584,7 @@ class PlayRowsTest(unittest.TestCase):
         self.assertLess(contact.index("if (!__atomic_load_n(&link_bodies[0]"), contact.index("recomp_store64("))
         self.assertIn("link_bodies_set(c, controller, on);", host)
         self.assertIn("list = on && plausible(controller, 0x60) ?", host)
-        self.assertIn("if (!held || !controller) { since = 0; return; }", host)
+        self.assertIn("if (!held || !controller) { since = 0, flying = 0; return; }", host)
         for key in ("no_clip", "moon_jump"):
             self.assertEqual(option_defaults()[key], 0)
 
