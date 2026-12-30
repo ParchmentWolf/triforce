@@ -32,11 +32,11 @@ class MissingNupTests(unittest.TestCase):
         self.out, self.work = self.root / "output", self.root / "work"
         (self.out / "romfs").mkdir(parents=True)
         (self.out / "romfs/asset").write_bytes(b"authored asset")
-        (self.out / ".hookshot_exefs").mkdir()
-        (self.out / ".hookshot_exefs/main").write_bytes(b"authored code sentinel")
+        (self.out / ".triforce_exefs").mkdir()
+        (self.out / ".triforce_exefs/main").write_bytes(b"authored code sentinel")
         (self.out / "user/save").mkdir(parents=True)
         (self.out / "user/save/sentinel").write_bytes(b"authored save sentinel")
-        (self.out / ".hookshot_romfs").write_text("previous authored package\n", encoding="utf-8")
+        (self.out / ".triforce_romfs").write_text("previous authored package\n", encoding="utf-8")
         self.before = self.files()
         self.events = []
 
@@ -61,7 +61,8 @@ class MissingNupTests(unittest.TestCase):
             self.events.append("cached modules")
             raise SystemExit(0)
 
-        argv = [str(SOURCE), "--jobs", "1", "--nup", str(self.package), "--out", str(self.out), "--work", str(self.work)]
+        argv = [str(SOURCE), "--jobs", "1", "--nup", str(self.package), "--out", str(self.out), "--work", str(self.work),
+                "--no-renodx"]   # (RenoDX's shaders are made before the package is looked at: not this test's)
         output = io.StringIO()
         with contextlib.ExitStack() as stack:
             for name in ("check_windows_sdk", "check_cpu", "stop_stray_compilers", "drop_stale_objects", "no_throttle"):
@@ -126,7 +127,7 @@ class MissingNupTests(unittest.TestCase):
         self.package = self.root / "existing cached game [1].nup"
         self.package.write_bytes(b"authored package sentinel")
         stamp = "unpacked by this builder: %s %d\n" % (self.package.name, self.package.stat().st_size)
-        (self.out / ".hookshot_romfs").write_text(stamp, encoding="utf-8")
+        (self.out / ".triforce_romfs").write_text(stamp, encoding="utf-8")
         self.before = self.files()
         code, text = self.invoke()
         self.assertEqual(code, 0, text)
