@@ -159,14 +159,17 @@ def main():
     cba = block(menu, "void draw_c_buttons_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, float my) {")
     check("draw_c_buttons_at(c, m, x, y, moved[2], moved[3]);" in cb and "m.at(x + dx[d] * 40, y + dy[d] * 40, mx, my)" in cba,
           "the C buttons do not move with the ZR item's side")
-    check("draw_radial_dpad_at(c, m, x, y, moved[0], moved[1], glyph);" in dp, "the D-pad's items do not move with the D-pad's side")
+    check("hud_place(m, menu_hud_option(HOS_OPT_HUD_ADPAD), x, y, moved[0], moved[1]), x, y, moved[0], moved[1]," in dp,
+          "the D-pad's items do not move with the D-pad's side")
+    check("hud_place(m, menu_hud_option(HOS_OPT_HUD_CBUTTONS), x, y, moved[2], moved[3])" in cb and "draw_hud_navi(c, hm," in cb,
+          "the C buttons not placed by HUD placement's Custom rows, or no Navi at C-up")
     check("m.at(x + dx[d] * 40, y + dy[d] * 40, mx, my)" in at and "m.canvas(fly_x, fly_y)" in at and "c.w * 0.5f" not in at,
           "the D-pad's items or a put's flight are not placed by hud_map")
     host = (ROOT / "host" / "oot_shield_button.c").read_text(encoding="utf-8")
     ap = block(host, "void hos_oot_agony_place(Ctx *c) {")
     check("float side[4] = {0.0f, 0.0f, hos_wide_ui_side(), 0.0f};" in ap and "hos_wide_ui_moved(g_cross, &side[0], &side[1]);" in ap and
-          "dx += side[2] - nx, dy += side[3] - ny;" in ap and "w->hud_moves(side[0], side[1], side[2], side[3]);" in ap,
-          "Navi at the C buttons' up does not take the HUD's sides' moves, or the renderer is not told them")
+          "w->hud_moves(side[0], side[1], side[2], side[3]);" in ap and "w->navi_advice(advice);" in ap and "(mine ? 60000.0f : 0.0f)" in ap,
+          "the renderer not told the HUD's sides' moves or Navi's glow, or the game's Navi not moved off the screen where the renderer draws her")
     wide = (ROOT / "host" / "hos_wide_ui.c").read_text(encoding="utf-8")
     check("float hos_wide_ui_side(void) { return __atomic_load_n(&ui_ever, __ATOMIC_ACQUIRE) && ui_on ? ui_ex : 0.0f; }" in wide and
           "*dx = x, *dy = y;" in block(wide, "int hos_wide_ui_moved(uint64_t pane, float *dx, float *dy) {"),

@@ -502,6 +502,10 @@ enum { HOS_OPT_ESS_TURN = 472 };
 /* ((Triforce) HOS_OPT_FASTER_BACKWALK: the Faster Backwalk row (1 on): Link walking back in the Z stance, nothing locked on (LockOnMove,
    the stick back) half again as fast, the N64's backwalk, over the Movement speed row's (host/hos_main.c oot_player_speed) */
 enum { HOS_OPT_FASTER_BACKWALK = 480 };
+/* ((Triforce) HUD placement's Custom D-Pad, C Buttons and Assignable D-Pad, packed as HOS_HUD_DEFAULT_PLACEMENT is: the game's own
+   D-pad moved as a HUD group (host/hos_wide_ui.c); the renderer's C buttons and Assignable D-Pad items moved the same way
+   (gpu/vk/vk_menu.cpp hud_place), Navi with them where they show her */
+enum { HOS_OPT_HUD_DPAD = 481, HOS_OPT_HUD_CBUTTONS = 482, HOS_OPT_HUD_ADPAD = 483 };
 /* ((Triforce) NetPlay's options: 4096 on, apart from the rest (every branch numbers the others alike, with no gaps for NetPlay's) */
 /* ((Triforce) NetPlay's Settings rows, the lobby we make (host/netplay.c NP_CREATE, NP_EV_LOBBY_PLAY): HOS_OPT_NP_FRIENDLY_FIRE 0 Off,
    1 On; HOS_OPT_NP_SCALING (the Enemy HP row) and the five after it (enemy damage and speed; boss HP, damage and speed): a setting in

@@ -92,7 +92,7 @@ void hos_gameplay_hud_toggle(void) {
     hos_log("hud: gameplay HUD %s", was ? "visible" : "hidden");
 }
 
-enum { HUD_HEALTH, HUD_ITEMS, HUD_ACTION, HUD_GROUPS };
+enum { HUD_HEALTH, HUD_ITEMS, HUD_ACTION, HUD_DPAD, HUD_GROUPS };   /* ((Triforce) HUD_DPAD: the game's D-pad, Pa_GuideCross_00 */
 typedef struct { float scale, x, y; } HudTransform;
 static const HudTransform identity = {1.0f, 0.0f, 0.0f};
 enum { MAP_UNSCOPED, MAP_MINIMAP, MAP_PAGE };
@@ -191,6 +191,7 @@ typedef struct {
     HudTransform placed;   /* (the custom affine transform already inherited by this pane's children) */
     uint32_t type;
     uint8_t custom_group, action_layout, minimap_group;  /* group is zero or HUD_* + 1 */
+    uint8_t off_screen;    /* ((Triforce) the HUD's Navi icon, kept off the screen (host/oot_shield_button.c): in no pane's reach */
     uint16_t lkind, rule;  /* (its layout's kind and its own rule, by name: LK_ and RULE_ below) */
     uint32_t in_hud;       /* (its root layout is the HUD's, by name: as the plan last saw it) */
     uint32_t in_menu;      /* (its root layout is a menu's and the menus are placed: Extended) */
@@ -410,6 +411,8 @@ static void classify(Node *n, uint64_t pane, uint64_t layout) {
     if (guest_is(lname, "PlayerStatus_00")) {
         if (guest_is(pname, "Pa_HeartGauge_00") || guest_is(pname, "Pa_MpGauge_00")) n->custom_group = HUD_HEALTH + 1;
         else if (guest_is(pname, "Pa_SelectItem_00")) n->custom_group = HUD_ITEMS + 1;
+        else if (guest_is(pname, "Pa_GuideCross_00")) n->custom_group = HUD_DPAD + 1;
+        n->off_screen = (uint8_t)guest_is(pname, "N_Navi_00");
     } else if (n->action_layout && guest_is(pname, "N_PosType_00")) n->custom_group = HUD_ACTION + 1;
     for (int i = 0; i < COUNT(RULES) && pname; i++)
         if (guest_is(lname, RULES[i].layout) && guest_is(pname, RULES[i].pane)) n->rule = RULES[i].rule;
@@ -501,7 +504,7 @@ static void extents(int i, int depth) {
     if (depth < 48)
         for (int c = first_child[i]; c >= 0; c = next_sibling[c]) {
             extents(c, depth + 1);
-            lo = fminf(lo, ext_lo[c]), hi = fmaxf(hi, ext_hi[c]);
+            if (!nodes[c].off_screen) lo = fminf(lo, ext_lo[c]), hi = fmaxf(hi, ext_hi[c]);
         }
     ext_lo[i] = lo, ext_hi[i] = hi, ext_done[i] = 1;
 }
@@ -613,7 +616,7 @@ static void extents_y(int i, int depth) {
     if (depth < 48)
         for (int c = first_child[i]; c >= 0; c = next_sibling[c]) {
             extents_y(c, depth + 1);
-            lo = fminf(lo, ext_ylo[c]), hi = fmaxf(hi, ext_yhi[c]);
+            if (!nodes[c].off_screen) lo = fminf(lo, ext_ylo[c]), hi = fmaxf(hi, ext_yhi[c]);
         }
     ext_ylo[i] = lo, ext_yhi[i] = hi, ext_ydone[i] = 1;
 }
@@ -1307,11 +1310,13 @@ void hos_wide_ui_tick(void) {
         viewport_y = qy > 0.0f ? CANVAS_HALF_Y / qy : CANVAS_HALF_Y;
         group_placement[HUD_HEALTH] = rx_option(HOS_OPT_HUD_HEALTH, HOS_HUD_DEFAULT_PLACEMENT);
         group_placement[HUD_ITEMS] = group_placement[HUD_ACTION] = rx_option(HOS_OPT_HUD_BUTTONS, HOS_HUD_DEFAULT_PLACEMENT);
+        group_placement[HUD_DPAD] = rx_option(HOS_OPT_HUD_DPAD, HOS_HUD_DEFAULT_PLACEMENT);
     }
     const int map_placement = custom ? rx_option(HOS_OPT_HUD_MINIMAP, HOS_HUD_DEFAULT_PLACEMENT) : HOS_HUD_DEFAULT_PLACEMENT;
     __atomic_store_n(&hud_minimap_placement, map_placement, __ATOMIC_RELAXED);
     const int place_groups = custom && (group_placement[HUD_HEALTH] != HOS_HUD_DEFAULT_PLACEMENT ||
-                                        group_placement[HUD_ITEMS] != HOS_HUD_DEFAULT_PLACEMENT);
+                                        group_placement[HUD_ITEMS] != HOS_HUD_DEFAULT_PLACEMENT ||
+                                        group_placement[HUD_DPAD] != HOS_HUD_DEFAULT_PLACEMENT);
     const int transform = place_groups || map_placement != HOS_HUD_DEFAULT_PLACEMENT;
     const int on = transform || ex != 0.0f || ey != 0.0f || fit != 1.0f || menus;
     if (on) __atomic_store_n(&ui_ever, 1, __ATOMIC_RELEASE);

@@ -153,6 +153,9 @@ struct Options {
     int hud_health_x = 0, hud_health_y = 0, hud_health_scale = 100;
     int hud_buttons_x = 0, hud_buttons_y = 0, hud_buttons_scale = 100;
     int hud_minimap_x = 0, hud_minimap_y = 0, hud_minimap_scale = 100;
+    int hud_dpad_x = 0, hud_dpad_y = 0, hud_dpad_scale = 100;   // ((Triforce) the D-Pad's and the C Buttons' Custom places
+    int hud_cbtn_x = 0, hud_cbtn_y = 0, hud_cbtn_scale = 100;
+    int hud_adpad_x = 0, hud_adpad_y = 0, hud_adpad_scale = 100;   // ((Triforce) the Assignable D-Pad's items' Custom place
     int wide_menus = 1;   // ultrawide: the pause, item and map menus 0 at full width (stretched), 1 in the middle 16:9 with the sides
                           // blurred, 2 with black bars (nx2/oot_wide.py, vk_framegen.cpp)
     int show_fps = 0;     // the FPS counter row: 0 off, 1 the counter, 2 (Triforce) Full, NX2navi's full performance overlay in the counter's place:

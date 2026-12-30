@@ -166,25 +166,14 @@ void hos_oot_agony_place(Ctx *c) {
     float side[4] = {0.0f, 0.0f, hos_wide_ui_side(), 0.0f};   /* (the D-pad's move, x and y; the C buttons') */
     hos_wide_ui_moved(g_cross, &side[0], &side[1]);
     if (g_navi_node && readable(g_navi_node + 0x6c, 8)) {
-        /* (the C buttons' up over the ZR item's place with the Shield button ZR; under the ZR item otherwise, the C buttons there
-           127.5 lower and 2.5 further left at 720p: 3 of the layout's units to a pixel) */
-        /* (the Assignable+Navi D-pad's up: from its right, about 35 left and 9 up at 720p, the renderer's D-pad 36 under the game's) */
-        const int zr = setting(), cbtn = hos_rstick_c(), up = !cbtn && hos_dpad_navi();
-        /* (at the C buttons, 1 left and 7.2 up of 720p's pixels more: their middle, 1% of the screen higher) */
-        float dx = cbtn ? (zr ? 3155.0f : 3154.5f) : up ? -106.0f : 0.0f, dy = cbtn ? (zr ? 306.0f : -6.9f) : up ? 28.0f : 0.0f;
-        if (cbtn) {   /* (her own move as the plan has it, her D-pad's when she is not noted) */
-            float nx, ny;
-            if (!hos_wide_ui_moved(g_navi_node, &nx, &ny)) nx = side[0], ny = side[1];
-            dx += side[2] - nx, dy += side[3] - ny;
-        }
-        g_navi_put[0] = g_navi_at[0] + dx, g_navi_put[1] = g_navi_at[1] + dy;
+        /* ((Triforce) Navi at the C buttons' up (the R Stick Mode's) or the Assignable+Navi D-pad's up: drawn by the renderer
+           (gpu/vk/vk_menu.cpp draw_hud_navi). The game's own icon is moved far off the screen, still drawn: hidden, the game no
+           longer updates her glow and what talking to her needs. Where its layout put it otherwise */
+        const int mine = hos_rstick_c() || hos_dpad_navi();
+        g_navi_put[0] = g_navi_at[0] + (mine ? 60000.0f : 0.0f), g_navi_put[1] = g_navi_at[1];
         {
-            static float told[4];
-            const float now[4] = {g_navi_at[0], g_navi_at[1], g_navi_put[0], g_navi_put[1]};
-            if (memcmp(now, told, sizeof now))
-                memcpy(told, now, sizeof now), hos_log("shield button: Navi's icon from %.1f %.1f to %.1f %.1f (it was at %.1f %.1f)", now[0],
-                                                       now[1], now[2], now[3], ((const float *)GP(g_navi_node + 0x6c))[0],
-                                                       ((const float *)GP(g_navi_node + 0x6c))[1]);
+            static int told = -1;
+            if (mine != told) told = mine, hos_log("shield button: the HUD's Navi icon %s", mine ? "off the screen: drawn by the renderer" : "where its layout put it");
         }
         pane_place(c, g_navi_node, g_navi_put[0], g_navi_put[1]);
     }
@@ -195,6 +184,12 @@ void hos_oot_agony_place(Ctx *c) {
     }
     const MkwVkRadialMenu *w = rx_radial_menu();
     if (w && w->hud_moves) w->hud_moves(side[0], side[1], side[2], side[3]);
+    {   /* ((Triforce) Navi's glow, for the renderer's Navi (gpu/vk/vk_menu.cpp draw_hud_navi) */
+        static int told = -1;
+        const int advice = readable(g_navi_node + 0x334, 4) && *(const float *)GP(g_navi_node + 0x334) > 0.5f;   /* (her glow, as hos_navi_has_advice) */
+        if (w && w->navi_advice) w->navi_advice(advice);
+        if (advice != told) told = advice, hos_log("shield button: Navi %s", advice ? "has something to say" : "has nothing to say");
+    }
     static int log_moves = -1;
     if (log_moves < 0) log_moves = getenv("HOS_SHIELD_BUTTON_LOG") != NULL;
     static float told[4];
@@ -509,6 +504,21 @@ static int carrying(void) {
     return carry && !ending;
 }
 
+/* ((Triforce) the N64's jump slash: something to swing out (his arms' CommonUpper: the sword, a stick, the hammer), nothing
+   carried, no ranged item aimed, A with nothing else to do */
+static int melee_out(void) {
+    void oot_link_names(char names[512]);
+    int oot_aim_mode(void);
+    char names[512];
+    oot_link_names(names);
+    const uint64_t c107 = oot_link_c107();
+    return strstr(names, " CommonUpper ") && !carrying() && !oot_aim_mode() && readable(c107 + 0x1850, 4) &&
+           !*(const uint32_t *)GP(c107 + 0x1850);
+}
+#define JUMP_HOLD_NS 50000000LL    /* (the jump slash: A kept back this long, the Z stance on first) */
+#define JUMP_PRESS_NS 150000000LL  /* (then A pressed until this, however short the player's tap) */
+#define JUMP_NS 400000000LL        /* (ZL and the stick ahead the game's until this) */
+
 void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) {
     {
         void hos_oot_death_frame(uint64_t *buttons, int32_t stick[4]);
@@ -596,10 +606,29 @@ void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) {
             stick[0] = 0, stick[1] = (int32_t)(m > 32767 ? 32767 : m);
         } else if (x * x + y * y > (int64_t)6000 * 6000) oot_strafe();
     }
+    static int64_t jump_at;   /* ((Triforce) the jump slash's start, 0 none */
+    {   /* ((Triforce) the N64's jump slash: ZL alone (the lock-on's, no shield), the stick let go or ahead, something to swing out:
+           A's press is the game's Z stance's forward A. ZL is the game's and the stick ahead for its length, A kept back at first
+           so the stance is on when it comes, then pressed for a while whatever the tap */
+        const int64_t t = hos_now_ns();
+        const int64_t x = left[0], y = left[1];
+        const int still = x * x + y * y < (int64_t)8000 * 8000, ahead = y > 0 && (x < 0 ? -x : x) * 1000 < y * 414;
+        if ((fresh & PAD_A) && zl_mine && !zr_kept && play && !stab && (still || ahead) && melee_out()) {
+            jump_at = t;
+            if (getenv("HOS_SHIELD_BUTTON_LOG")) hos_log("shield button: ZL and A: the jump slash");
+        }
+        if (jump_at && t - jump_at > JUMP_NS) jump_at = 0;
+        if (jump_at) {
+            *buttons |= PAD_ZL, lock = 0;
+            stick[0] = 0, stick[1] = 32767;
+            if (t - jump_at < JUMP_HOLD_NS) *buttons &= ~PAD_A;
+            else if (t - jump_at < JUMP_PRESS_NS) *buttons |= PAD_A;
+        }
+    }
     {   /* (the standing roll: A, Link standing in the Z stance or with the lock-on alone, the stick let go, A's action none) */
         static int a_kept;   /* (the A press now held is the roll's: kept from the game) */
         const int64_t t = hos_now_ns();
-        if (fresh & PAD_A) {
+        if ((fresh & PAD_A) && !jump_at) {
             a_kept = 0;
             const uint64_t c107 = oot_link_c107(), actor = c107 ? ld64(c107 + 0x18) : 0, yaw_at = c107 ? ld64(c107 + 0x90) : 0;
             const int held = guard || (now & PAD_ZL) != 0;   /* (the shield alone, ZL, or both: never with nothing held) */
