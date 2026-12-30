@@ -12995,17 +12995,23 @@ void draw_hud_rupee(ui::Ctx& c) {
     RadialMenuTex t{};
     snprintf(t.file, sizeof t.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs");
     snprintf(t.tex, sizeof t.tex, "Nt_RupeeIconNew_00");
-    if (ImTextureData* r = wheel_icon(t)) {
-        const ImVec2 a = m.off(p, -size * 0.5f, -size * 0.5f), b = m.off(p, size * 0.5f, size * 0.5f);
-        c.d->AddImage(r->GetTexRef(), m.off(a, 1.5f * m.u, 1.5f * m.u), m.off(b, 1.5f * m.u, 1.5f * m.u), ImVec2(0, 0), ImVec2(1, 1), ui::rgba(0, 0, 0, 150));
-        c.d->AddImage(r->GetTexRef(), a, b, ImVec2(0, 0), ImVec2(1, 1), ui::rgba(90, 230, 90));
+    if (ImTextureData* r = wheel_icon(t)) {   // (turned 45 degrees to the right, its shadow under it down and right)
+        auto turned = [&](ImVec2 at, ImU32 col) {
+            const float h = size * 0.5f, cs = 0.70710678f, sn = 0.70710678f;
+            static const float ux[4] = {-1, 1, 1, -1}, uy[4] = {-1, -1, 1, 1};
+            ImVec2 q[4];
+            for (int i = 0; i < 4; i++) q[i] = m.off(at, (ux[i] * cs - uy[i] * sn) * h, (ux[i] * sn + uy[i] * cs) * h);
+            c.d->AddImageQuad(r->GetTexRef(), q[0], q[1], q[2], q[3], ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), col);
+        };
+        turned(m.off(p, 2.5f * m.u, 2.5f * m.u), ui::rgba(0, 0, 0, 170));
+        turned(p, ui::rgba(90, 230, 90));
     }
     ImFont* font = c.f.strong ? c.f.strong : c.f.body;
     if (!font) return;
     char text[16];
     snprintf(text, sizeof text, "%d", n);
     const float fs = 23 * m.u;
-    const ImVec2 ts = ui::size_of(font, fs, text), q = m.off(p, size * 0.62f, -ts.y * 0.5f);
+    const ImVec2 ts = ui::size_of(font, fs, text), q = m.off(p, size * 0.75f, -ts.y * 0.5f);
     const float o = std::max(1.0f, fs * 0.07f);
     for (int dx = -1; dx <= 1; dx++)
         for (int dy = -1; dy <= 1; dy++)
