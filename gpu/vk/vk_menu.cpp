@@ -14489,7 +14489,7 @@ void cos_tick(bool* press, CosGo go, float stick, float rise, bool clear, bool m
         unsigned rgb;
         cos_set(true), cos_get(cos_chosen(), &rgb), cos_from(rgb), cos_keep();
     } else if (go.age || go.tab || (go.item && cos_several())) {   // (the part chosen stays, where what is shown now has it too)
-        const CosPart& was = cos_list()[at[std::clamp(cos_at, 0, n - 1)]];
+        const CosPart& was = n > 0 ? cos_list()[at[std::clamp(cos_at, 0, n - 1)]] : kCosNone;
         const bool end_on = cos_age == 1 && cos_tab == COS_SWORDS, face = cos_tab == COS_FACE;
         cos_edit = false, cos_keep();
         if (go.tab) cos_tab = (cos_tab + go.tab + COS_TABS) % COS_TABS;
@@ -14514,7 +14514,7 @@ void cos_tick(bool* press, CosGo go, float stick, float rise, bool clear, bool m
     else if (press[3] || press[4]) {   // (the arrows and the D-pad: the left stick moves the list alone)
         if (!(menu_pad_raw & (1u << HOS_PAD_LS_LEFT | 1u << HOS_PAD_LS_RIGHT))) cos_yaw_to += press[4] ? 0.5f : -0.5f;
     }
-    else if (press[1] || press[2]) cos_at = (cos_at + (press[2] ? 1 : n - 1)) % n;
+    else if ((press[1] || press[2]) && n > 0) cos_at = (cos_at + (press[2] ? 1 : n - 1)) % n;   // (none on it: nothing to move to)
     cos_yaw += (cos_yaw_to - cos_yaw) * (1 - std::exp(-10 * dt));
     if (std::fabs(cos_yaw_to - cos_yaw) < 0.002f) cos_yaw = cos_yaw_to;
     if (std::fabs(cos_yaw - yaw) > 1e-5f || cos_zoom != zoom) cos_turned = now;
