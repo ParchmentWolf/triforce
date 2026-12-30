@@ -1840,6 +1840,8 @@ MENU_HINTS(hn_animated_link, 0, "Link stands in the N64's own poses. B flips to 
 MENU_HINTS(hn_aim_view, 0, "NX2 style over-the-shoulder aiming.", "N64 style first person aiming.")
 MENU_HINTS(hn_ess_turn, 0, "The left stick's smallest push is walking, as in the game.",
            "N64 style: the left stick's smallest push turns Link in place, in steps, toward its way.")
+MENU_HINTS(hn_faster_backwalk, 0, "Link walks back in the Z stance at the game's own pace.",
+           "N64 style: Link walks back in the Z stance half again as fast, a little faster than his run. With Movement speed too.")
 MENU_HINTS(hn_right_handed, 0, "Link is left-handed, as in the game.",
            "Link holds his sword (main hand) and what he uses in his right hand, and his shield (off hand) on his left arm: his "
            "moves and stances are mirrored, his body is not.")
@@ -3588,6 +3590,8 @@ Row rows[] = {
      "Whether running off a ledge jumps.", hn_ledge_jump, false, true, -1, false, "ledge_jump"},
     {TAB_1998, "ESS Turning", &opts.ess_turn, 0, 1, 1, tx_onoff,   // ((Triforce) host/oot_ess.c
      "A light push of the left stick turns Link in place.", hn_ess_turn, false, true, -1, false, "ess_turn"},
+    {TAB_1998, "Faster Backwalk", &opts.faster_backwalk, 0, 1, 1, tx_onoff,   // ((Triforce) host/hos_main.c oot_player_speed)
+     "How fast Link walks back in the Z stance.", hn_faster_backwalk, false, true, -1, false, "faster_backwalk"},
     {TAB_1998, "Sword Button", &opts.sword_button, 0, 1, 1, tx_sword_button,   // ((Triforce) host/oot_sword_button.c
      "The button that draws and swings the sword.", hn_sword_button, false, true, -1, false, "sword_button"},
     {TAB_1998, "Target/Shield", &opts.shield_button, 0, 1, 1, tx_target_shield,   // ((Triforce) host/oot_shield_button.c)
@@ -3740,6 +3744,9 @@ Row rows[] = {
      "Whether players' attacks hurt each other. The host's choice: in another's session, theirs shows here.", hn_np_friendly_fire, false, true, -1, false, "np_friendly_fire"},
     {TAB_NETPLAY, kNpReviveRow, nullptr, 0, 0, 0, nullptr, "What happens when a player falls: how long they stay down, and their fairy."},
     {TAB_NETPLAY, kNpDiffRow, nullptr, 0, 0, 0, nullptr, "How much tougher, harder hitting and faster enemies, mini-bosses and bosses get with more players."},
+    {TAB_NETPLAY, "Silent Receives", &opts.np_silent_receives, 0, 3, 1, tx_np_silent,
+     "Which items another player finds in a Randomizer lobby come with no item get or text box: they go straight to you, with "
+     "the notice from the side. Your own choice, not the host's.", hn_np_silent, false, true, -1, false, "np_silent_receives"},
     MENU_HEADING(TAB_NP_DIFF, "Lesser Enemies"),
     {TAB_NP_DIFF, "HP Scale", &opts.np_enemy_scale_mode, 0, 2, 1, tx_np_scale_mode,
      "How HP Modifier counts the players in the map. The host's choice: in another's session, theirs shows here.", hn_np_scale_mode, false, true, -1, false, "np_enemy_scale_mode"},
@@ -3761,10 +3768,6 @@ Row rows[] = {
      "How DMG Modifier counts the players in the map. The host's choice: in another's session, theirs shows here.", hn_np_scale_mode, false, true, -1, false, "np_boss_damage_mode"},
     {TAB_NP_DIFF, "Speed Scale", &opts.np_boss_speed_mode, 0, 2, 1, tx_np_scale_mode,
      "How Speed Modifier counts the players in the map. The host's choice: in another's session, theirs shows here.", hn_np_scale_mode, false, true, -1, false, "np_boss_speed_mode"},
-    MENU_HEADING(TAB_NP_DIFF, "Randomizer"),
-    {TAB_NP_DIFF, "Silent Receives", &opts.np_silent_receives, 0, 3, 1, tx_np_silent,
-     "Which items another player finds in a Randomizer lobby come with no item get or text box: they go straight to you, with "
-     "the notice from the side. Your own choice, not the host's.", hn_np_silent, false, true, -1, false, "np_silent_receives"},
     {TAB_NP_REVIVE, "Bleedout Timer", &opts.np_bleedout, -1, 2000, 1, tx_np_bleedout,
      "How long a fallen player stays down before their game over comes anyway. No timer: as long as they like. Instant: the "
      "game's own game over at once. The host's choice: in another's session, theirs shows here.", nullptr, false, true, -1, false,

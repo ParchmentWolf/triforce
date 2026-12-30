@@ -11831,6 +11831,7 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id >= HOS_OPT_NP_TARGET_ON_BASE && id < HOS_OPT_NP_TARGET_ON_BASE + OOT_TARGET_COUNT) return opts.df_tgt.on[id - HOS_OPT_NP_TARGET_ON_BASE];
         if (id == HOS_OPT_AIM_VIEW) return opts.aim_view;
         if (id == HOS_OPT_ESS_TURN) return opts.ess_turn;
+        if (id == HOS_OPT_FASTER_BACKWALK) return opts.faster_backwalk;
         if (id == HOS_OPT_DISPLAY_CAP) return fps_cap::of_display(display_refresh_mhz());   // (Monitor's rate: host/nn_vi.c fps_max)
         // ((Triforce) the HUD position and Menu sides rows as they are now: host/hos_wide_ui.c, each present)
         if (id == HOS_OPT_HUD_POSITION) return opts.wide_hud;
