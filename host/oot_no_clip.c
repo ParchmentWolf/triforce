@@ -149,8 +149,7 @@ int hos_oot_no_clip_contact(Ctx *c, uint64_t contact, uint64_t a, uint64_t b) {
     const int64_t now = hos_now_ns();
     /* (the heights count once a level floor was where his feet should be: were his place another, floors would let go) */
     static int feet;
-    if (y > 0.95f && fabsf(depth) < 0.06f && fabsf(low) < 0.15f && !__atomic_exchange_n(&feet, 1, __ATOMIC_RELAXED))
-        hos_log("cheats: No Clip: his feet found, the floor %.2f m from them", low);
+    if (y > 0.95f && fabsf(depth) < 0.06f && fabsf(low) < 0.15f) __atomic_store_n(&feet, 1, __ATOMIC_RELAXED);
     const int placed = __atomic_load_n(&feet, __ATOMIC_RELAXED);
     /* (a step for his main body alone: the slim one touches a wall at his shins. And not the foot of a wall he is passing) */
     const Way last = {.u = __atomic_load_n(&wall_way, __ATOMIC_RELAXED)};
@@ -216,7 +215,6 @@ static void areas_find(Ctx *c) {
             n++;
         }
     }
-    if (n != n_areas) hos_log("cheats: No Clip: %d attack areas of the barrier and the falling ice here", n);
     memcpy(areas, now, sizeof now[0] * (size_t)n);
     n_areas = n;
 }
@@ -251,7 +249,7 @@ static void set_speed(Ctx *c, uint64_t controller, const float v[3]) {
 #define ALONE_NS 2500000000LL
 static void walk_through(Ctx *c, uint64_t controller, float x, float z, int64_t now) {
     static float tx, ty, tz;
-    static int64_t last, told_at;
+    static int64_t last;
     static int carried;
     const Way wall = {.u = __atomic_load_n(&wall_way, __ATOMIC_RELAXED)};
     const float push = hypotf(x, z), into = -(wall.f[0] * x + wall.f[1] * z);
@@ -261,24 +259,16 @@ static void walk_through(Ctx *c, uint64_t controller, float x, float z, int64_t 
     const int can = push >= 0.3f && plausible(body, 0xf0) && recomp_load64(c, CONTROLLER_VTABLE + 0xe8) == CHANGE_POSITION;
     const float dt = last && now > last ? fminf((float)(now - last) * 1e-9f, 0.05f) : 0.0f;
     last = now;
-    if (carried && (!can || alone > ALONE_NS || (floor && alone > INSIDE_NS))) {
-        hos_log("cheats: No Clip: let go: %s", !can ? "the stick" : floor ? "through" : "no wall and no floor");
-        carried = 0;
-    }
+    if (carried && (!can || alone > ALONE_NS || (floor && alone > INSIDE_NS))) carried = 0;
     if (!can) return;
     const float bx = ld_f(c, body + 0x8c), by = ld_f(c, body + 0x9c), bz = ld_f(c, body + 0xac);
     if (!carried) {
         if (alone > 50000000LL || into < 0.5f * push) return;   /* (pushed into it, within 60 degrees of straight) */
-        carried = 1, tx = bx, ty = by, tz = bz, told_at = 0;
+        carried = 1, tx = bx, ty = by, tz = bz;
     }
     const float off = hypotf(bx - tx, bz - tz);
     if (off > 3.0f) { carried = 0; return; }   /* (a warp, a door's event) */
     if (floor || by > ty || (hos_jump_input() >> 32 & 1)) ty = by;
-    if (now - told_at > 1000000000LL) {
-        hos_log("cheats: No Clip: carried: put back %.2f m, %.2f m lower, the last wall %.2f s ago, %s", off, ty - by, (float)alone * 1e-9f,
-                floor ? "on a floor" : "no floor");
-        told_at = now;
-    }
     const float step = THROUGH * fminf(push, 1.0f) * dt;
     tx += x / push * step, tz += z / push * step;
     const float place[4] = {tx, ty, tz, 0};
@@ -352,7 +342,6 @@ void hos_oot_no_clip_update(Ctx *c, uint64_t components, int event) {
     Way way = {0};
     if (on && !event) stick_way(c, hos_jump_input(), &way.f[0], &way.f[1]);
     __atomic_store_n(&walk_way, way.u, __ATOMIC_RELAXED);
-    if (on != was) hos_log("cheats: No Clip %s", on ? "on" : "off");
     if (on) {
         if (!was || now - found_at > 250000000LL) areas_find(c), found_at = now;
         areas_off(c);
