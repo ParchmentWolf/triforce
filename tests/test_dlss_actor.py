@@ -82,6 +82,10 @@ def main():
                 subprocess.run([glslang, "-V", "--target-env", "vulkan1.3"] + define + ["--vn", var, "-o", str(out),
                                 str(SHADERS / src)], check=True, capture_output=True)
                 words = lambda t: re.findall(r"0x[0-9a-f]{8}", t)
+                # (another glslang than the header's, as its first line names it: it compiles, the bytes are not compared,
+                # as tests/test_aa_shaders.py)
+                if out.read_text().splitlines()[0] != (SHADERS / out.name).read_text().splitlines()[0]:
+                    continue
                 if words(out.read_text()) != words((SHADERS / out.name).read_text()):
                     raise SystemExit("shaders/%s is not made from %s as it is now (glslangValidator -V --target-env vulkan1.3 "
                                      "%s--vn %s -o %s %s)" % (out.name, src, "-DHDR " if hdr else "", var, out.name, src))
