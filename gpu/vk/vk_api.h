@@ -499,6 +499,9 @@ enum { HOS_OPT_OCARINA_CLASSIC = 471 };
 /* ((Triforce) HOS_OPT_ESS_TURN: the ESS Turning row, with R Stick Mode C Buttons (1 on): a push of the left stick too small to walk
    turns Link in place, the N64's ESS steps (host/oot_ess.c) */
 enum { HOS_OPT_ESS_TURN = 472 };
+/* ((Triforce) HOS_OPT_FASTER_BACKWALK: the Faster Backwalk row (1 on): Link walking back in the Z stance, nothing locked on (LockOnMove,
+   the stick back) half again as fast, the N64's backwalk, over the Movement speed row's (host/hos_main.c oot_player_speed) */
+enum { HOS_OPT_FASTER_BACKWALK = 480 };
 /* ((Triforce) NetPlay's options: 4096 on, apart from the rest (every branch numbers the others alike, with no gaps for NetPlay's) */
 /* ((Triforce) NetPlay's Settings rows, the lobby we make (host/netplay.c NP_CREATE, NP_EV_LOBBY_PLAY): HOS_OPT_NP_FRIENDLY_FIRE 0 Off,
    1 On; HOS_OPT_NP_SCALING (the Enemy HP row) and the five after it (enemy damage and speed; boss HP, damage and speed): a setting in
