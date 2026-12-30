@@ -185,7 +185,7 @@ def check_source():
     out = block(replay, "static void present_out(const PresentOut& o, std::unique_lock<QueueMutex>& qk, bool on_thread) {")
     order = [out.index(s) for s in ("smooth_present(qk);", "pi.pNext = reflex_present_id(nullptr);", "antilag_present();")]
     check(order == sorted(order), "the wait is not before the present's markers")
-    check("if (qk.owns_lock()) qk.unlock();" in out and "if (!qk.owns_lock()) qk.lock();\n        res = vkQueuePresentKHR(dev.queue, &pi);" in out,
+    check("if (qk.owns_lock()) qk.unlock();" in out and "if (!qk.owns_lock()) qk.lock();\n        res = gpu_timed(\"vkQueuePresentKHR\", [&] { return vkQueuePresentKHR(dev.queue, &pi); });" in out,
           "the present does not take the queue's lock as it may have been let go")
     present = block(replay, "void do_present(const nvn_tex* t, const int crop[4]) {")
     check(present.count("smooth_mine = true;") == 2 and present.count("smooth_mine = false;") == 2,

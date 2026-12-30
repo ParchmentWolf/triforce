@@ -59,14 +59,19 @@ class TargetImagePoolTests(unittest.TestCase):
                       "&need)", make)
         vma = (ROOT / "gpu" / "vk" / "vk_vma.cpp").read_text(encoding="utf-8")
         image = block(vma, "bool create_image(const VkImageCreateInfo& ci")
-        self.assertIn("target && target_images_pool() ? target_images_pool() : images_pool()", image)
-        pool = block(vma, "VmaPool target_images_pool()")
+        # (the pool chosen in create_image_inner_, which create_image times: its definition, after its declaration)
+        inner = vma[vma.rindex("bool create_image_inner_(const VkImageCreateInfo& ci"):]
+        inner = inner[:inner.index("\n}\n")]
+        self.assertIn("target && target_images_pool() ? target_images_pool() : images_pool()", inner)
+        pool = block(vma[vma.rindex("VmaPool target_images_pool() {"):], "VmaPool target_images_pool() {")   # (the definition, after its declaration)
         self.assertIn('getenv("RX_VK_TARGET_BLOCKS")', pool)
-        self.assertIn("pi.blockSize = kImageBlock;", pool)
+        self.assertIn("pi.blockSize = target_block();", pool)   # (the targets' own block size: kImageBlock, or RX_VK_TARGET_BLOCK_MB)
         self.assertIn("void vma_log_image_blocks()", vma)
 
     def test_the_dead_targets_are_swept_every_ten_presents(self):
-        frame = block(self.tex, "void texture_frame(uint64_t completed)")
+        # (the sweep of texture_frame's looks, a function of its own now: its definition, after its declaration)
+        marker = "void texture_sweep(uint64_t completed, bool sweep,"
+        frame = block(self.tex[self.tex.rindex(marker):], marker)
         self.assertIn('getenv("RX_VK_DEAD_EVERY")', frame)
         self.assertIn(": 10;", frame[frame.index('getenv("RX_VK_DEAD_EVERY")'):])
         self.assertIn("frame_no % (dead_targets ? dead_every : 600)", frame)
@@ -92,7 +97,7 @@ class TargetImagePoolTests(unittest.TestCase):
         self.assertLess(loop.index("if (it->pool_key) {"), loop.index("destroy_image(it->image, it->allocation);"))
         self.assertIn("pool_put(*it);", loop[:loop.index("destroy_image(")])
         trim = frame.index("pool_trim();")
-        self.assertLess(trim, frame.index("if (frame_no % 10) return;"))   # (every present, not every tenth)
+        self.assertLess(trim, frame.index("if (frame_no % 10 && "))   # (every present, not every tenth: the looks between)
         self.assertIn("pool_pressed = known && pressure > allowed / 10 * 9;", frame)
 
     def test_the_trim_is_bounded_a_present_and_gives_back_idle_and_excess_images(self):

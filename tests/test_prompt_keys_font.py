@@ -155,6 +155,8 @@ def host_program(folder, cc, bound=BOUND):
     harness = "\n".join([
         "#include <stdint.h>", "#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>", '#include "gpu/vk/vk_api.h"',
         "#define PAD_BASE 0xF700",
+        # ((Triforce) the live part's codes, which cmap4_bind writes too)
+        *re.findall(r"^#define (?:LIVE_FACES|FACE_BASE|FACE_CODES|STATIC_AT|BIND_BASE) .*$", src, re.M),
         "static int hos_binding(int set, int button, int slot) {",
         "    static const unsigned char out_of_the_box[HOS_KEY_N] = {%s};" % ", ".join(map(str, K.DEFAULT)),
         "    if (set != HOS_BIND_KEY || button < 0 || button >= HOS_KEY_N || slot < 0 || slot > 1) return set == HOS_BIND_KEY ? 0 : -1;",
@@ -166,7 +168,10 @@ def host_program(folder, cc, bound=BOUND):
         re.search(r"static unsigned rd16\(.*", src).group(0),
         re.search(r"static uint32_t rd32\(.*", src).group(0),
         re.search(r"static void wr16\(.*", src).group(0),
+        re.search(r"static const unsigned char switch_pad\[HOS_SW_N\] = \{[^}]*\};", src).group(0),
+        re.search(r"static const uint16_t static_code\[3\] = \{[^}]*\};", src).group(0),
         block(src, "static unsigned cmap4_glyph("),
+        block(src, "static int cmap4_point("),
         block(src, "static int bound_input("),
         block(src, "static int cmap4_bind("),
         block(src, "static int bind_keys("),
@@ -299,7 +304,8 @@ def main():
         extra = struct.unpack_from("<256f", b, 8)
         check(extra[ord("W")] == 0 and extra[0] == 0 and extra[0x20] > 0 and extra[0xFF] == 0,
               "hint.bin: W %s, Space %s" % (extra[ord("W")], extra[0x20]))
-        prompt_assets.write_hint(path, prompt_assets.face_font(game, "switch"), [(64, 0, 1.5)])
+        plain, names = prompt_assets.face_font(game, "switch")   # (the font, and its pad icons' glyphs)
+        prompt_assets.write_hint(path, plain, [(64, 0, 1.5)], names)
         check(struct.unpack_from("<I", path.read_bytes(), 4)[0] == len(prompt_assets.PADS), "a controller's hint.bin changed")
     print("ok: %d keys' icons, %d icons of several keys through %d calls, and the host's keys are a built font's"
           % (len(K.KEYS), len(K.CLUSTERS), len(binds["patches"])))
