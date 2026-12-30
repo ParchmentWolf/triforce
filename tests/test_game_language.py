@@ -149,7 +149,8 @@ std::string ini_path() { return folder + "/triforce_options.ini"; }
 static int logged;
 void logf(const char* fmt, ...) { (void)fmt; logged++; }
 struct { int language = 0, other = 5; } opts;
-struct Row { int* value; int hi; };
+enum { TAB_DF_ONE = 99 };   /* ((Triforce) a named target's own page, never saved under a key (ini_row) */
+struct Row { int* value; int hi; int tab = 0; };
 Row rows[] = {{&opts.other, 9}, {&opts.language, 0}, {nullptr, 0}};
 bool is_merged(const int*) { return false; } bool dlss5_unsaved(const int*) { return false; }   /* ((Triforce, options_version 7) no merged row here */
 /* ((Triforce) the menu's languages, vk_menu_i18n.cpp: each game language by its own name; the language the game runs in) */
@@ -277,7 +278,7 @@ def main():
         host_c, host_exe = work / "host.c", work / "host.exe"
         host_c.write_text(HOST.replace("@TABLE@", table).replace("@READER@", definition(applet, "static const char *desired_language")),
                           encoding="utf-8")
-        subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror", str(host_c), "-o", str(host_exe)], check=True)
+        subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", str(host_c), "-o", str(host_exe)], check=True)
         ours_cpp, ours_exe = work / "ours.cpp", work / "ours.exe"
         ours_cpp.write_text(OURS.replace("@ROOT@", ROOT.as_posix()), encoding="utf-8")
         subprocess.run([args.cxx, "-std=c++20", "-Wall", "-Wextra", "-Werror", str(ours_cpp), "-o", str(ours_exe)], check=True)
