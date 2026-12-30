@@ -57,7 +57,7 @@ def main():
 
     # (the layout the fixture models: the part before, the segments and the part after share one submission)
     par = cut(replay, "memory_sync_mirrors_before_segments();   // (in r's uploads", "Recording& nr = begin_recording(rec_cur_value);")
-    for step in ("submit_recording(r, false);", "texture_begin_recording(j->r->upload, j->r->value);", "j->uploads = texture_uploads_recorded();"):
+    for step in ("submit_recording(r, false, 0, true);", "texture_begin_recording(j->r->upload, j->r->value);", "j->uploads = texture_uploads_recorded();"):
         if step not in par:
             raise SystemExit("the parallel block no longer has: " + step)
     if "memory_begin_submission" in par or "memory_end_submission" in par:

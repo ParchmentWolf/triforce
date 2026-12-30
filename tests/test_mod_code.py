@@ -77,13 +77,15 @@ def check_sources():
     check(init.index("code_record_load();") < init.index("mods_scan();") < init.index("code_patches_gone();"),
           "the record is not read before the mods are walked, or what is gone not said after")
     scan = block(mods, "static void mods_scan(")
-    check("code_patches(&mods[i]);" in scan and "code_patches_gone" not in scan, "what is gone is only said when there is a mods folder")
+    check("code_patches(&mods[i], &refused);" in scan and "code_patches_gone" not in scan, "what is gone is only said when there is a mods folder")
     # ((Triforce, 11-18) a mod whose code waits for a build keeps its RomFS files waiting too: its new files over the old
     # code crashed the game at its start; HOS_MODS_SPLIT=1 loads them anyway)
-    check("const int waits = code_patches(&mods[i]);" in scan and "const int hold = waits > 0 && !split;" in scan
-          and 'const int files = hold ? 0 : index_romfs(dir, "", 0);' in scan and "HOS_MODS_SPLIT" in scan,
+    # (and one with a patch that cannot be built in is off whole, its files and cheats too; the launcher's dyed colours are not
+    # served, the renderer dyes from them)
+    check("const int waits = code_patches(&mods[i], &refused);" in scan and "const int hold = waits > 0 && !split, off = refused > 0 && !split;" in scan
+          and 'const int files = hold || off || dyed ? 0 : index_romfs(dir, "", 0);' in scan and "HOS_MODS_SPLIT" in scan,
           "a mod whose code waits for a build still has its RomFS files read")
-    check(scan.index("code_patches(&mods[i]);") < scan.index("index_romfs(dir"), "the RomFS files are read before the mod's code is known")
+    check(scan.index("code_patches(&mods[i], &refused);") < scan.index("index_romfs(dir"), "the RomFS files are read before the mod's code is known")
     check("waits += state == MOD_CODE_CHANGED || state == MOD_CODE_WAITS;" in patches and "return waits;" in patches,
           "code_patches does not say how many of a mod's patches wait")
     check("exefs patches are left out" not in mods, "host/mods.c still says exefs patches are left out")

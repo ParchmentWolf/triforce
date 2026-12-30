@@ -164,9 +164,24 @@ static Obj *find_dead_locked(uint64_t key) {
    and find_unlocked checks its key and kind, so it either finds its object or misses, and the locked lookup answers a
    miss. (Under table_lock) */
 static uint64_t table_grown, table_compacted;
+/* ((Triforce) the compaction's line, said by the next obj() (no lock held there): compact_locked is reached from WaitAny's
+   scan under mw_lock, where nothing may log (tests/test_multiwait_wake.py) */
+static int compact_due;
+static uint64_t compact_said_cap, compact_said_live, compact_said_times, compact_said_grown;
+static void compact_say(void) {
+    if (!__atomic_exchange_n(&compact_due, 0, __ATOMIC_ACQ_REL)) return;
+    hos_log("sync: the objects' table compacted at %llu slots, %llu objects live (%llu compactions, %llu growths so far)",
+            (unsigned long long)__atomic_load_n(&compact_said_cap, __ATOMIC_RELAXED),
+            (unsigned long long)__atomic_load_n(&compact_said_live, __ATOMIC_RELAXED),
+            (unsigned long long)__atomic_load_n(&compact_said_times, __ATOMIC_RELAXED),
+            (unsigned long long)__atomic_load_n(&compact_said_grown, __ATOMIC_RELAXED));
+}
 static int compact_on(void) {
     static int on = -1;
-    if (on < 0) on = !getenv("HOS_SYNC_TABLE_COMPACT") || atoi(getenv("HOS_SYNC_TABLE_COMPACT")) != 0;
+    if (on < 0) {   /* (exactly 0, or empty: off; no call but getenv, as HOS_OBJ_PACK's below) */
+        const char *e = getenv("HOS_SYNC_TABLE_COMPACT");
+        on = !e || (e[0] && !(e[0] == '0' && !e[1]));
+    }
     return on;
 }
 static int compact_locked(void) {   /* 1: the tombstones buried and the live objects put back, the size kept */
@@ -192,9 +207,11 @@ static int compact_locked(void) {   /* 1: the tombstones buried and the live obj
     free(keep);
     used = n;
     const uint64_t times = ++table_compacted;
-    if (times <= 4 || times % 64 == 0)   /* (a long session's log shows whether the path is taken, and how often) */
-        hos_log("sync: the objects' table compacted at %llu slots, %llu objects live (%llu compactions, %llu growths so far)",
-                (unsigned long long)cap, (unsigned long long)n, (unsigned long long)times, (unsigned long long)table_grown);
+    if (times <= 4 || times % 64 == 0) {   /* (a long session's log shows whether the path is taken, and how often: compact_say) */
+        __atomic_store_n(&compact_said_cap, cap, __ATOMIC_RELAXED), __atomic_store_n(&compact_said_live, n, __ATOMIC_RELAXED);
+        __atomic_store_n(&compact_said_times, times, __ATOMIC_RELAXED), __atomic_store_n(&compact_said_grown, table_grown, __ATOMIC_RELAXED);
+        __atomic_store_n(&compact_due, 1, __ATOMIC_RELEASE);
+    }
     return 1;
 }
 
@@ -361,6 +378,7 @@ static Obj *obj_nockpt(uint64_t key, int kind);
 static Obj *obj(uint64_t key, int kind) {
     hos_vcore_checkpoint();   /* (virtual cores: every nn::os call, where a better waiter takes the core) */
     if (obj_cache_due) obj_cache_flush();
+    if (__atomic_load_n(&compact_due, __ATOMIC_RELAXED)) compact_say();   /* ((Triforce) the table's compaction line, above) */
     return obj_nockpt(key, kind);
 }
 /* obj without the checkpoint, for lookups under a host lock: a checkpoint there can give the core up and wait for one
