@@ -158,7 +158,8 @@ def check_sources():
     # ((Triforce, 11-23) N64 Classic split menu_record: what shows (showing_now) and the drawing (draw_overlays), the notice in both)
     check("s.earned = !s.start && ach_notice >= 0 && prof_now() - ach_notice_at < kAchNoticeMs * 1000000" in block(menu, "Showing showing_now(")
           and "if (s.earned) draw_ach_notice(c);" in block(menu, "void draw_overlays(")
-          and "&& !s.earned)" in block(menu, "void menu_record("), "menu_record: an achievement's notice is not drawn, or not while nothing else shows")
+          and re.search(r"&& !s\.earned( &&|\))", block(menu, "void menu_record(")),   # ((Triforce) the radial menus' and the HUD's after it
+          "menu_record: an achievement's notice is not drawn, or not while nothing else shows")
     check(number(own, "SHOWN_MS") > int(re.search(r"kAchNoticeMs = (\d+);", menu).group(1)), "the host shows the next notice before this one is gone")
     return api, own
 
@@ -186,7 +187,7 @@ def main():
     api, own = check_sources()
     with tempfile.TemporaryDirectory(prefix="triforce-achievements-") as tmp:
         tmp = Path(tmp)
-        warnings = ["-std=c11", "-Wall", "-Wextra", "-Werror"]
+        warnings = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation"]   # ((Triforce) GCC: the test's long lines cut short on purpose
         # the list, the conditions and the file
         exe = tmp / "list.exe"
         run([a.cc] + warnings + ["-I" + str(ROOT / "host"), str(ROOT / "tests" / "achievements_test.c"), "-o", str(exe)])

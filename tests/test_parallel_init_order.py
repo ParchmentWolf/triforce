@@ -71,6 +71,23 @@ def cut(source, start, end, after=""):
     return source[a:source.index(end, a)]
 
 
+# ((Triforce) what the copied pieces ask besides, none of it at work here: no character's dyes (vk_texture.cpp's dye_live), the
+# depth layouts' switch off, no early write-back, occlusion copy or Reflex marker, the draws' recording end a no-op
+HOOK_STUBS = r'''extern std::atomic<bool> par_active;   // (vk_replay.cpp's, defined further on)
+namespace dye_live { inline bool frame() { return false; } }
+uint64_t destroy_gen = 1;
+namespace char_dye { inline std::atomic<uint64_t> version_now{0}; }
+bool depth_layouts_on() { return false; }
+VkImageLayout depth_home_layout() { return VK_IMAGE_LAYOUT_GENERAL; }
+'''
+JOB_STUBS = r'''void occ_copy_slot(Recording&) {}
+void memory_segment_early_wb(VkCommandBuffer, uint64_t, bool) {}
+void memory_segment_early_submitted(uint64_t, uint64_t) {}
+void draw_end_recording(VkCommandBuffer) {}
+const void* reflex_submit_id(const void* next) { return next; }
+'''
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cxx", default="clang++")
@@ -121,9 +138,9 @@ def main():
         "init_upload.inc": cut(texture, "// ---- the recording's upload command buffer ----", "// ---- staging:"),
         "init_create.inc": create,
         "init_scratch.inc": block(texture, "bool bc_scratch_layout("),
-        "init_hooks.inc": "\n".join(hooks),
+        "init_hooks.inc": HOOK_STUBS + "\n".join(hooks),
         "init_recording.inc": block(replay, "struct Recording {") + ";",
-        "init_parstats.inc": cut(replay, "struct ParStats {", "\nstruct Segment {"),   # (what the jobs time their parts in)
+        "init_parstats.inc": JOB_STUBS + cut(replay, "struct ParStats {", "\nstruct Segment {"),   # (the jobs' stand-ins: after Recording, at file scope)   # (what the jobs time their parts in)
         "init_jobs.inc": jobs,
         "init_pools.inc": "\n".join(block(replay, m) for m in ("void init_pools_destroy() {", "bool init_pools_make(")) if have_pools else "",
         "init_fatal.inc": block(replay, "[[noreturn]] void replay_fatal(") if have_seg_init else "",
