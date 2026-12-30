@@ -29,22 +29,50 @@ void rx_option_set(int id, int value);
 #define SLOT_ADULT 31
 
 #define MOST 128
-typedef char most_holds[LINK_PIECES <= MOST && LINKLE_PIECES <= MOST ? 1 : -1];
 static const LinkPiece *pieces = link_pieces;   /* (who is played: hero) */
-static int npieces = LINK_PIECES, linkle;
-static void hero(void) {   /* (her mod is on or off from the start on) */
+static int npieces = LINK_PIECES, linkle, hero_now;   /* (hero_now: link_parts.h HERO_*) */
+/* the mod folder a mod file is in (host/mods.c's host path, ...\mods\<folder>\romfs\...), into out */
+static void mod_folder(const char *host, char *out, size_t cap) {
+    const char *r = strstr(host, "\\romfs\\"), *r2 = strstr(host, "/romfs/");
+    if (!r || (r2 && r2 < r)) r = r2;
+    const char *e = r ? r : host + strlen(host), *b = e;
+    while (b > host && b[-1] != '\\' && b[-1] != '/') b--;
+    snprintf(out, cap, "%.*s", (int)(e - b), b);
+}
+static void hero(void) {   /* (who is played, from the start on: the mod of the model whose folder sorts last, as host/mods.c serves a file) */
     static volatile LONG known;
     if (InterlockedCompareExchange(&known, 0, 0) == 2) return;
     if (InterlockedCompareExchange(&known, 1, 0) == 0) {
         int hos_mods_file(const char *rel, char *out, size_t cap);
-        char path[MAX_PATH];
-        linkle = hos_mods_file(LINKLE_MODEL, path, sizeof path);
-        if (linkle) pieces = linkle_pieces, npieces = LINKLE_PIECES;
+        static const struct { const char *model; int hero; } models[] = {{LINKLE_MODEL, HERO_LINKLE}, {RUTO_MODEL, HERO_RUTO}, {ZELDA_MODEL, HERO_ZELDA}, {MALON_MODEL, HERO_MALON}};
+        char path[MAX_PATH], folder[MAX_PATH], best[MAX_PATH] = "", seen[512] = "";
+        for (size_t i = 0; i < sizeof models / sizeof models[0]; i++) {
+            if (!hos_mods_file(models[i].model, path, sizeof path)) continue;
+            int h = models[i].hero;
+            if (h == HERO_RUTO) {   /* (Revali's mod gives his as the Gerudo's too: Ruto's has a file of hers beside it) */
+                char own[MAX_PATH + 96];
+                const char *r = strstr(path, "romfs");
+                snprintf(own, sizeof own, "%.*s%s", r ? (int)(r + 6 - path) : 0, path, RUTO_OWN);
+                if (!r || GetFileAttributesA(own) == INVALID_FILE_ATTRIBUTES) h = HERO_REVALI;
+            }
+            mod_folder(path, folder, sizeof folder);
+            snprintf(seen + strlen(seen), sizeof seen - strlen(seen), "%s%s (%s)", seen[0] ? ", " : "", link_heroes[h].name, folder);
+            if (!best[0] || _stricmp(folder, best) > 0) snprintf(best, sizeof best, "%s", folder), hero_now = h;
+        }
+        pieces = link_heroes[hero_now].pieces, npieces = link_heroes[hero_now].npieces, linkle = hero_now == HERO_LINKLE;
+        if (npieces > MOST) hos_log("cosmetics: %s has %d parts, past %d: the first %d alone", link_heroes[hero_now].name, npieces, MOST, MOST), npieces = MOST;
+        if (strchr(seen, ',')) hos_log("cosmetics: several characters' mods are on: %s; %s is played, the others' files mix with hers: turn the others off", seen, link_heroes[hero_now].name);
+        else if (seen[0]) hos_log("cosmetics: %s is played (%s)", link_heroes[hero_now].name, best);
         InterlockedExchange(&known, 2);
     }
     while (InterlockedCompareExchange(&known, 0, 0) != 2) Sleep(0);
 }
-static const char *age_key(int adult) { return linkle ? adult ? "\"linkle:adult\"" : "\"linkle:child\"" : adult ? "\"adult\"" : "\"child\""; }
+static const char *age_key(int adult) {
+    static char keys[HEROES][2][24];
+    char *k = keys[hero_now][adult];
+    if (!k[0]) snprintf(k, sizeof keys[0][0], hero_now ? "\"%s:%s\"" : "\"%.0s%s\"", link_heroes[hero_now].key, adult ? "adult" : "child");
+    return k;
+}
 
 int hos_oot_cosmetics_linkle(void) { hero(); return linkle; }   /* (host/oot_timeless.c) */
 
@@ -53,7 +81,10 @@ static int first_of(int i) {   /* (a texture's place: the first piece that names
     return i;
 }
 
-static int shared(int i) { return !strncmp(pieces[i].tex, "Angin_Tile_", 11) || !strncmp(pieces[i].tex, "Eye_", 4) || !strncmp(pieces[i].tex, "CmnTex_", 7); }
+static int shared(int i) {   /* (another's too: dyed on him alone. Ruto's, Zelda's, Malon's and Revali's are NPCs' textures) */
+    return !strncmp(pieces[i].tex, "Angin_Tile_", 11) || !strncmp(pieces[i].tex, "Eye_", 4) || !strncmp(pieces[i].tex, "CmnTex_", 7) ||
+           (hero_now > HERO_LINKLE && strstr(pieces[i].tex, "Npc_"));
+}
 static unsigned mark_of(int i) {   /* (by whose it is: char_dye.h kChildPart and kAdultPart) */
     i = first_of(i);
     return (shared(i) ? 3000u : !strcmp(pieces[i].age, "child") ? 4000u : 5000u) + (unsigned)i;
@@ -165,27 +196,28 @@ static void load(void) {   /* (lock held) */
     char dir[MAX_PATH], path[MAX_PATH + 64];
     if (!game_folder(dir, sizeof dir)) return;
     size_t n = 0;
-    snprintf(path, sizeof path, "%smods/~Link%s colors/link_colors.json", dir, linkle ? "le" : "");
+    snprintf(path, sizeof path, "%smods/~%s colors/link_colors.json", dir, link_heroes[hero_now].name);
     char *text = (char *)file_read(path, &n);
     if (!text) return;
     colors_of(text, age_key(0), 0), colors_of(text, age_key(1), 1);
     const char *runs = strstr(text, "\"rainbow\"");
     if (runs) colors_of(runs, age_key(0), 0), colors_of(runs, age_key(1), 1);
-    static const char *const both[2][2] = {{"\"linkle:child\"", "\"linkle:adult\""}, {"\"child\"", "\"adult\""}};
-    const char *const *const hers = both[linkle != 0];
-    for (int i = 0; i < 2; i++) {
-        const char *at = strstr(text, hers[i]), *end = at ? strchr(at, '}') : NULL;
+    for (int i = 0; i < 2 * HEROES; i++) {   /* (the others' colours in it kept as they are: the launcher's file has Link's and Linkle's both) */
+        if (i / 2 == hero_now) continue;
+        char key[32];
+        snprintf(key, sizeof key, i / 2 ? "\"%s:%s\"" : "\"%.0s%s\"", link_heroes[i / 2].key, i % 2 ? "adult" : "child");
+        const char *at = strstr(text, key), *end = at ? strchr(at, '}') : NULL;
         const size_t have = strlen(others);
         if (end && have + (size_t)(end - at) + 16 < sizeof others) snprintf(others + have, sizeof others - have, "    %.*s,\n", (int)(end + 1 - at), at);
     }
     free(text);
-    hos_log("cosmetics: %s's colours: %d as a child, %d as an adult (%s)", linkle ? "Linkle" : "Link", ncolors[0], ncolors[1], path);
+    hos_log("cosmetics: %s's colours: %d as a child, %d as an adult (%s)", link_heroes[hero_now].name, ncolors[0], ncolors[1], path);
 }
 static void save(void) {   /* (lock held) */
     char dir[MAX_PATH], path[MAX_PATH + 64], off[MAX_PATH + 64], text[16384];
     if (!game_folder(dir, sizeof dir)) return;
     snprintf(path, sizeof path, "%smods", dir), CreateDirectoryA(path, NULL);
-    snprintf(path, sizeof path, "%smods/~Link%s colors", dir, linkle ? "le" : ""), snprintf(off, sizeof off, "%smods/%s~Link%s colors", dir, linkle ? "_" : "-", linkle ? "le" : "");
+    snprintf(path, sizeof path, "%smods/~%s colors", dir, link_heroes[hero_now].name), snprintf(off, sizeof off, "%smods/%s~%s colors", dir, hero_now ? "_" : "-", link_heroes[hero_now].name);
     if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES && !MoveFileExA(off, path, 0)) CreateDirectoryA(path, NULL);
     size_t k = (size_t)snprintf(text, sizeof text, "{\n  \"colors\": {\n");
     for (int a = 0; a < 2; a++) {
@@ -202,7 +234,7 @@ static void save(void) {   /* (lock held) */
     const time_t now = time(NULL);
     const struct tm *u = gmtime(&now);
     if (u) strftime(made, sizeof made, "%Y-%m-%dT%H:%M:%SZ", u);
-    k += (size_t)snprintf(text + k, sizeof text - k, "%s    \"hero\": \"%s\"\n  },\n  \"rainbow\": {\n", others, linkle ? "linkle" : "link");
+    k += (size_t)snprintf(text + k, sizeof text - k, "%s    \"hero\": \"%s\"\n  },\n  \"rainbow\": {\n", others, hero_now ? link_heroes[hero_now].key : "link");
     for (int a = 0; a < 2; a++) {   /* (the launcher's file has no such part and passes it by) */
         int n = 0;
         k += (size_t)snprintf(text + k, sizeof text - k, "    %s: {", age_key(a));
@@ -213,10 +245,11 @@ static void save(void) {   /* (lock held) */
     k += (size_t)snprintf(text + k, sizeof text - k, "  },\n  \"ootrr\": null,\n  \"made\": \"%s\"\n}", made);
     snprintf(off, sizeof off, "%s/link_colors.json", path);
     const int ok = k < sizeof text && file_write(off, text, k);
-    const char *const mod = linkle ? "{\n  \"name\": \"Linkle's colors\",\n  \"author\": \"Triforce\"\n}" : "{\n  \"name\": \"Link's colors\",\n  \"author\": \"Triforce\"\n}";
+    char mod[96];
+    snprintf(mod, sizeof mod, "{\n  \"name\": \"%s's colors\",\n  \"author\": \"Triforce\"\n}", link_heroes[hero_now].name);
     snprintf(path + strlen(path), sizeof path - strlen(path), "/triforce_mod.json");
     if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) file_write(path, mod, strlen(mod));
-    hos_log("cosmetics: %s's colours %s: %d as a child, %d as an adult (%s)", linkle ? "Linkle" : "Link", ok ? "kept" : "NOT kept", ncolors[0], ncolors[1], off);
+    hos_log("cosmetics: %s's colours %s: %d as a child, %d as an adult (%s)", link_heroes[hero_now].name, ok ? "kept" : "NOT kept", ncolors[0], ncolors[1], off);
 }
 
 /* ---- the marked textures */
@@ -431,7 +464,7 @@ int hos_oot_cosmetics(int op, int which, const char *part, unsigned *rgb) {
     const int adult = which == 2;
     if (op == HOS_COSMETICS_STICK) return hos_pad_right(which);
     hero();
-    if (op == HOS_COSMETICS_HERO) return linkle;
+    if (op == HOS_COSMETICS_HERO) return hero_now;
     if (op == HOS_COSMETICS_LINK) return __atomic_load_n(&age_now, __ATOMIC_RELAXED);
     AcquireSRWLockExclusive(&lock);
     load();
