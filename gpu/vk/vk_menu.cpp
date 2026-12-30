@@ -14112,7 +14112,13 @@ const std::vector<CosPart>& cos_list() {
             }
         };
         if (hero == HERO_LINKLE) out.assign(std::begin(cos_hers), std::end(cos_hers)), gear_of_link(false);
-        else if (hero == HERO_RUTO) out.assign(std::begin(cos_ruto), std::end(cos_ruto)), gear_of_link(true);
+        else if (hero == HERO_RUTO) {   // (her gauntlets: the silver ones whole; the golden ones only a wire of the silver's metal; no bracelet)
+            out.assign(std::begin(cos_ruto), std::end(cos_ruto)), gear_of_link(true);
+            std::erase_if(out, [](const CosPart& p) { return !strcmp(p.id, "golden_gauntlets") || !strcmp(p.id, "goron_bracelet") || !strcmp(p.id, "bracelet_gem"); });
+            for (CosPart& p : out)
+                if (!strcmp(p.id, "gauntlet_straps") || !strcmp(p.id, "gauntlet_metal") || !strcmp(p.id, "silver_gauntlets")) p.gear[0] = p.gear[1] = 2;
+            out.push_back({"silver_gauntlets", "Metal", COS_HANDS, {4, 4}, 0xb8b6b0});
+        }
         else if (hero == HERO_ZELDA) out.assign(std::begin(cos_zelda), std::end(cos_zelda)), gear_of_link(true);
         else if (hero == HERO_REVALI) out.assign(std::begin(cos_revali), std::end(cos_revali)), gear_of_link(true);
         else {
