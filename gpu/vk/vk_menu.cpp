@@ -13034,13 +13034,14 @@ void draw_hud_rupee(ui::Ctx& c) {
             for (int i = 0; i < 4; i++) q[i] = m.off(at, (ux[i] * cs - uy[i] * sn) * h, (ux[i] * sn + uy[i] * cs) * h);
             c.d->AddImageQuad(r->GetTexRef(), q[0], q[1], q[2], q[3], ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), col);
         };
-        turned(m.off(p, 2.5f * m.u, 2.5f * m.u), ui::rgba(0, 0, 0, 170));
-        turned(p, ui::rgba(90, 230, 90));
+        const ImVec2 up = m.off(p, 0, -size * 0.05f);   // (the rupee a twentieth of itself above the digits' middle)
+        turned(m.off(up, 2.5f * m.u, 2.5f * m.u), ui::rgba(0, 0, 0, 170));
+        turned(up, ui::rgba(90, 230, 90));
     }
     ImFont* font = c.f.strong ? c.f.strong : c.f.body;
     if (!font) return;
     char text[16];
-    snprintf(text, sizeof text, "%d", n);
+    snprintf(text, sizeof text, "%03d", std::max(n, 0));   // (three digits always, as the N64's: 007)
     const float fs = 23 * m.u;
     const ImVec2 ts = ui::size_of(font, fs, text), q = m.off(p, size * 0.74f, -fs * 0.56f);   // (its digits' middle level with the rupee's
     const float o = std::max(1.0f, fs * 0.07f);
