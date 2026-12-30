@@ -220,6 +220,9 @@ MUTATIONS = [
 def cut(replay):
     payload = replay[replay.index("template <class T>\nT payload(const uint8_t* a, uint32_t bytes) {"):]
     payload = payload[:payload.index("\n}\n") + 3]
+    # ((Triforce) a short payload's copy, out of line (payload_short): before payload, which calls it
+    short = replay[replay.index("[[gnu::noinline, gnu::cold]] void payload_short("):]
+    payload = short[:short.index("\n") + 1] + payload
     atomics = replay[replay.index("std::atomic<int64_t> gate_n{0}"):]
     atomics = atomics[:atomics.index("\n/// The submitting thread, before the order lock")]
     parts = [payload, block(replay, "bool event_wait_met(uint32_t have, uint32_t mode, uint32_t want) {"),
@@ -232,7 +235,7 @@ def check_source(replay, dev):
     sub = block(replay, "void submit_q(const uint64_t* handles, int n, uint64_t queue) {")
     sync = sub[:sub.index("std::lock_guard lk(submit_order_mu);")]
     at = sync.find("gate_wait_signal(handles, n);")
-    if at < 0 or at > sync.index("std::lock_guard order(sync_order_mu);") or at > sync.index("memory_capture_submit(true);"):
+    if at < 0 or at > sync.index("std::lock_guard order(sync_order_mu);") or at > sync.index("memory_capture_submit("):   # ((Triforce) its argument the held submission's since
         raise SystemExit("vk_replay.cpp submit_q: the gate is not called before the order lock and the capture on the submitting thread")
     if "gate_wait_signal(" in sub[len(sync):]:
         raise SystemExit("vk_replay.cpp submit_q: the gate is called with the replay on its own thread")

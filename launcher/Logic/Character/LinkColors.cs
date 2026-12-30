@@ -166,7 +166,7 @@ public sealed class LinkColors
             File.WriteAllText(tmp, new JsonObject { ["colors"] = c.ToJson() }["colors"]!.ToJsonString());
             File.Move(tmp, ChoicesFile, true);
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { ctx.Log.Write("character: colours not kept: " + e.Message); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { ctx.Log.Write("character: colors not kept: " + e.Message); }
     }
 
     // ---------------- what the game has now ----------------
@@ -210,10 +210,10 @@ public sealed class LinkColors
             if (!Directory.Exists(mods) || !ctx.Allowed(mods) || Mods.GameRuns(game)) return;
             string on = Path.Combine(mods, LinkleFolder), auto = Path.Combine(mods, "_" + LinkleFolder);
             var her = Linkle.Find(Mods, game) is { On: true };
-            if (!her && Directory.Exists(on) && !Directory.Exists(auto)) { Directory.Move(on, auto); ctx.Log.Write("character: Linkle's colours off with her (" + auto + ")"); }
-            else if (her && Directory.Exists(auto) && !Directory.Exists(on)) { Directory.Move(auto, on); ctx.Log.Write("character: Linkle's colours on with her (" + on + ")"); }
+            if (!her && Directory.Exists(on) && !Directory.Exists(auto)) { Directory.Move(on, auto); ctx.Log.Write("character: Linkle's colors off with her (" + auto + ")"); }
+            else if (her && Directory.Exists(auto) && !Directory.Exists(on)) { Directory.Move(auto, on); ctx.Log.Write("character: Linkle's colors on with her (" + on + ")"); }
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException) { ctx.Log.Write("character: Linkle's colours not switched: " + e.Message); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException) { ctx.Log.Write("character: Linkle's colors not switched: " + e.Message); }
     }
 
     /// <summary>Other mods that are on and carry Link's model or one of the colour maps: the page says which wins.</summary>
@@ -314,7 +314,7 @@ public sealed class LinkColors
                 });
             }
             await File.WriteAllTextAsync(index, j.ToJsonString(), token).ConfigureAwait(false);
-            ctx.Log.Write("character: calibration made, " + maps.Count + " colour maps");
+            ctx.Log.Write("character: calibration made, " + maps.Count + " color maps");
             return maps;
         }
         finally { try { Directory.Delete(work, true); } catch (Exception) { } }
@@ -516,7 +516,7 @@ public sealed class LinkColors
         var settings = Path.Combine(Home, "colors-settings.json");
         await File.WriteAllTextAsync(settings, "{}", token).ConfigureAwait(false);
         await Tool.RunAsync(new[] { "generate", settings, "TRIFORCECOLORS", seed }, null, token).ConfigureAwait(false);
-        if (!File.Exists(seed)) throw new OotrrException("The randomizer made no seed for the colours.");
+        if (!File.Exists(seed)) throw new OotrrException("The randomizer made no seed for the colors.");
         return seed;
     }
 
@@ -537,7 +537,7 @@ public sealed class LinkColors
         var ootrr = new[] { "child", "adult" }.ToDictionary(a => a, a => linkle
             ? (a == "adult" && choice.Of(a).TryGetValue("hair", out var hh) ? new Dictionary<string, string> { ["hair"] = hh } : new Dictionary<string, string>())
             : new Dictionary<string, string>(choice.Of(a)));
-        if (ootrr.Values.Any(d => d.Count > 0) && !Tool.Have) throw new OotrrException("The colour tool is not installed yet.");
+        if (ootrr.Values.Any(d => d.Count > 0) && !Tool.Have) throw new OotrrException("The color tool is not installed yet.");
         var romfs = Romfs(game);
         Directory.CreateDirectory(Home);
         var seed = ootrr.Values.Any(d => d.Count > 0) ? await SeedAsync(token).ConfigureAwait(false) : "";
@@ -559,7 +559,7 @@ public sealed class LinkColors
             })).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
 
-            progress?.Invoke("Putting the colours in place");
+            progress?.Invoke("Putting the colors in place");
             var into = Path.Combine(staging, "romfs");
             Directory.CreateDirectory(Path.Combine(into, "Model"));
             Directory.CreateDirectory(Path.Combine(into, "Tex"));
@@ -658,8 +658,8 @@ public sealed class LinkColors
                 foreach (var (from, aside) in asides) try { Directory.Move(aside, from); } catch (Exception) { }
                 throw;
             }
-            foreach (var (_, aside) in asides) try { Directory.Delete(aside, true); } catch (Exception e) { ctx.Log.Write("character: an old colours' folder stays: " + e.Message); }
-            ctx.Log.Write("character: colours applied in " + dest);
+            foreach (var (_, aside) in asides) try { Directory.Delete(aside, true); } catch (Exception e) { ctx.Log.Write("character: an old colors' folder stays: " + e.Message); }
+            ctx.Log.Write("character: colors applied in " + dest);
             SetLinkle(game, linkleMod, linkle);
             Follow(game);
             return dest;
@@ -687,7 +687,7 @@ public sealed class LinkColors
         {
             ctx.Require(path);
             Directory.Delete(path, true);
-            ctx.Log.Write("character: colours taken away (" + path + ")");
+            ctx.Log.Write("character: colors taken away (" + path + ")");
         }
     }
 
