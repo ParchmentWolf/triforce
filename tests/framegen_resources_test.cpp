@@ -53,6 +53,7 @@ int framegen_row_now() { return row_now ? row_now : opts.framegen; }
 bool zero_copy = false;
 bool zero_copy_wanted() { return zero_copy; }
 int display_refresh_mhz() { return 60000; }
+int vk_xr_active() { return 0; }   // ((Triforce VR) no headset session
 void logf(const char*, ...) {}
 struct Object { char kind; uint64_t parent; };
 std::map<uint64_t, Object> live;

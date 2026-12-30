@@ -68,7 +68,8 @@ CUT = ["bool tail_on() {", "bool tail_last(uint64_t gpu, uint32_t* v) {", "bool 
 def cut(replay):
     start = replay.index("struct TailState {")
     end = replay.index("\n", replay.index("thread_local bool tail_here = false;", start)) + 1
-    return replay[start:end] + "".join(function(replay, name) for name in CUT)
+    # ((Triforce VR) the second eye's replay of a frame: none here
+    return "static bool second_eye = false;\n" + replay[start:end] + "".join(function(replay, name) for name in CUT)
 
 
 # (each rule taken away, and the scenario that must then fail: where, the text, what replaces it, the scenario, the check it fails)

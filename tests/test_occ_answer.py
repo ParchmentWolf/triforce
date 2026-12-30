@@ -188,6 +188,7 @@ def check_source(src):
               "if (++n % 60) return;", "occ_writers.prune(presents_now, occ::kKeepAge);", "if (n % 600) return;", "occ_st.line("])
     replay_fn = block(replay, "void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* end = nullptr) {")
     report = replay_fn[replay_fn.index("case NOP_REPORT_COUNTER: {"):replay_fn.index("case NOP_RESET_COUNTER: {")]
+    report = report.replace("if (second_eye) break;", "", 1)   # ((Triforce VR) the other eye's walk leaves counters alone
     in_order("vk_replay.cpp NOP_REPORT_COUNTER (the worker measures; the replay writes the fixed count in stream order, placed "
              "under occ_mu with its write; the dry pass measures nothing)", report,
              ["if (worker) {", "if (occ_live) {",

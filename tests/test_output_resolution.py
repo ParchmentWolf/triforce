@@ -123,6 +123,10 @@ def main():
     backend = (ROOT / "host/rx_backend.c").read_text(encoding="utf-8")
     check("host_romfs_dir, host_wide_menus, hos_bench_state, hos_prompts_pad_face, host_screens, " in backend,
           "rx_backend.c does not give the menu the host's screens")
+    # ((Triforce VR) VR Settings' Output per eye, among these functions: left out here (no VR rows)
+    vr_eye = ""
+    if "/// ((Triforce VR) VR Settings' Output per eye" in menu:
+        vr_eye = menu[menu.index("/// ((Triforce VR) VR Settings' Output per eye"):menu.index("/// (Triforce) The Output width and Output height rows")]
 
     fixture = r'''
 #include <algorithm>
@@ -209,7 +213,7 @@ static std::string wxh(unsigned w, unsigned h) { return std::to_string(w) + "x" 
 #endif
 ''' + host[host.index("int hos_ini_option(const char *key, int otherwise);"):host.index("HLE(_ZN2nn2oe16GetOperationModeEv)")] + menu[
         menu.index("struct Out {"):menu.index("/// The Render resolution: the value chosen")] + menu[
-        menu.index("const char* tx_output_res("):menu.index("const char* tx_speed(")] + menu[
+        menu.index("const char* tx_output_res("):menu.index("const char* tx_speed(")].replace(vr_eye, "") + menu[
         menu.index("const char* tx_ultrawide(int v) {"):menu.index("const char* tx_wide_hud(")] + r'''
 struct Row { int* value; };
 Row rows[] = {{&opts.output_width}, {&opts.output_height}};

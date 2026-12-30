@@ -234,6 +234,11 @@ bool fsr3_upscale(VkCommandBuffer, uint64_t, bool known, Texture *in, VkImageVie
 }
 /* ((Triforce, 11-26) the RGBA16F scene's squared upscale (vk_draw.cpp wide_upscale): no picture here is RGBA16F */
 static bool wide_upscale(VkCommandBuffer, VkImageView, Texture *, uint32_t, uint64_t, const char *, bool) { return false; }
+/* ((Triforce VR) no headset and no Flatscreen 3D here: the upscale's output kept for neither (vk_draw.cpp XrAfterUpscale) */
+struct XrAfterUpscale { VkCommandBuffer cmd; Texture *out; };
+static int vk_xr_active() { return 0; }
+static int vk_xr_flat_wanted() { return 0; }
+static Texture *xr_keep_scene_depth(VkCommandBuffer, Texture *, int) { return nullptr; }
 static bool typed_upscale(VkCommandBuffer, VkImageView input, VkImageView output, Texture *t,
                           uint32_t level, uint64_t, const char *, bool temporal) {
     assert(input == (VkImageView)101 && output == (VkImageView)102 && t == &dst && level == 0 &&

@@ -177,7 +177,7 @@ def check_source():
     # ((Triforce) and once by Threaded rendering's parts, only to step aside when it is set: pass_end_parts)
     ends = function(replay, "PassEndParts& pass_end_parts() {")
     check(replay.count('getenv("RX_VK_CHUNK")') == 2 and ends.count('getenv("RX_VK_CHUNK")') == 1, "RX_VK_CHUNK is read somewhere else")
-    check('v.on = e && *e ? atoi(e) != 0 : by_default && !getenv("RX_VK_CHUNK");' in ends,
+    check('v.on = e && *e ? atoi(e) != 0 : by_default && !getenv("RX_VK_CHUNK") && !vk_xr_headset();' in ends,   # ((Triforce VR) none with a headset
           "pass_end_parts' switch changed: the docs say any RX_VK_CHUNK turns Threaded rendering's parts off")
     # ((Triforce, 11-29) and NVIDIA's driver has them by default, Threaded rendering or not: the rule asked with the driver id)
     check("const bool by_default = threaded_on() || barrier_rules::part_pass_end_default((uint32_t)dev.driver_id);" in ends,

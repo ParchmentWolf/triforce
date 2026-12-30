@@ -39,6 +39,7 @@ void logf(const char* format, ...) {
 }
 void vkCmdClearColorImage(int, VkImage, int, const VkClearColorValue*, int, const VkImageSubresourceRange*) { ++clears; }
 void image_barrier(int, VkImage, int, int) {}
+template <class C, class I> void vk_xr_flat3d(C, I, int, const int*, const int*) {}   // ((Triforce) Flatscreen 3D: off here
 void full_barrier(int) {}
 int framegen_row_now() { return opts.framegen; }
 VkImageView framegen_scaled_view() { return 19; }
