@@ -30,24 +30,56 @@ def block(text, marker):
     return text[start:end]
 
 
+# ((Triforce) what showing_now, draw_overlays and menu_record ask besides, none of it showing here: no benchmark, no N64 menu
+# or TV, no C buttons, no rupees, no backdrop, the window's images not drawn on by pause_back_record
+STUBS = r'''
+struct MkwVkBench {};
+MkwVkBench overlay_bench;
+bool bench_now(MkwVkBench*) { return false; }
+void draw_bench(ui::Ctx&, const MkwVkBench&) { calls += "x"; }
+int radial_menu_n64_leaving(int*) { return 0; }
+int menu_rstick_c() { return 0; }
+int radial_menu_hud_play() { return 0; }
+int radial_menu_n64_backdrop() { return 0; }
+bool menu_n64_menu() { return false; }
+constexpr int kN64Arts = 1;
+void n64_art(int) {}
+bool n64_warm_due() { return false; }
+void n64_warm(ui::Ctx&) {}
+bool mods_title_fading() { return false; }
+bool tv_layer = false, tv_asked = false;
+Showing tv_showing;
+struct { std::vector<int> swap_images; bool offscreen = true; int swap_format = 0; } dev;
+void pause_back_record(VkCommandBuffer, int, int, uint32_t, uint32_t) {}
+namespace ui { void record_rest(VkCommandBuffer, uint32_t, uint32_t, uint32_t) { calls += "T"; } }
+'''
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cxx", default="g++")
     p.add_argument("--source", type=Path, default=ROOT / "gpu/vk/vk_menu.cpp")
     a = p.parse_args()
     src = a.source.read_text(encoding="utf-8")
-    fn = block(src, "void menu_record(") + "\n" + block(src, "void menu_record_image(")
+    # ((Triforce) menu_record decides what shows (showing_now) and draws it in draw_overlays; the radial menus' own list (never
+    # open here: radial_menu_open answers none) left out of it
+    overlays = block(src, "void draw_overlays(")
+    cut = overlays.index("    {   // ((Triforce) the radial menus and the D-pad's items in a list of their own")
+    overlays = overlays[:cut] + overlays[overlays.index("    if (s.bench_on) {", cut):]
+    fn = (block(src, "struct Showing {") + ";\n" + STUBS + block(src, "Showing showing_now() {") + "\n" + overlays + "\n" +
+          block(src, "void menu_record(") + "\n" + block(src, "void menu_record_image("))
     fixture = r'''#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); std::exit(1); } } while (0)
 using VkCommandBuffer = int;
 using VkImage = int;
 using VkImageView = int;
-struct { int show_fps = 0; } opts;
+struct { int show_fps = 0, hud_rupee = 0; } opts;
 std::atomic<bool> open_now{false}, startup_on{false};
 std::string calls;
 // (what menu_record looks at besides: a notice at the foot of the screen and the game's own Options screen, neither here)
@@ -58,6 +90,7 @@ bool embed_allowed() { return true; }
 bool game_options_shown() { return game_options_ns.load() != 0; }   // (menu_record_image's look at the game's Options screen)
 void bugshot_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) { CHECK(cmd == 1 && index == 2 && w == 640 && h == 360); calls += "B"; }
 bool can_draw = true;
+bool tv_drawn = false, options_under_tv = false;   // ((Triforce) N64 Classic's TV: not drawn here
 float ease_step = 0;
 bool ease_live = false;   // (menu_record's frames step the easing; a still, menu_record_image, is drawn settled)
 int64_t prof_now() { return 1000; }
@@ -65,8 +98,9 @@ int64_t prof_now() { return 1000; }
 int radial_menu_open(int* slot) { *slot = -1; return 0; }
 int radial_menu_dpad_hud() { return 0; }   // ((Triforce) the D-pad's items: never shown here
 int radial_menu_menu_page_now() { return -1; }
+struct ImDrawList;   // ((Triforce) draw_overlays' list under the options, none here
 namespace ui {
-struct Ctx {};
+struct Ctx { ImDrawList* d = nullptr; };
 bool begin(uint32_t, uint32_t) { calls += "b"; return can_draw; }
 void idle() { calls += "i"; }
 void record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) { CHECK(cmd == 1 && index == 2 && w == 640 && h == 360); calls += "r"; }
