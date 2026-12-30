@@ -85,13 +85,14 @@ def check_source():
     take = mem[mem.index("if (c->late_value && c->map) {   // (the pages a submission still on the GPU writes back: see capture_make)"):]
     take = take[:take.index("c->late.assign(need.begin(), need.end());")]
     in_order(take, ['static const char* late_inline_env = getenv("RX_VK_LATE_INLINE");',
-                    'const late_inline::Rules rules = late_inline::rules(late_new_env || lab_ab::on("latenew"),',
+                    'late_inline::Rules rules = late_inline::rules(late_new_env || lab_ab::on("latenew"),',
                     'late_inline::on(late_inline_env, lab_ab::on("lateinline")), late_same_on(),', "late_part_on(), late_defer_on());",
                     "const bool late_all = !rules.any;", "if (!late_all) {",
                     "if (p && p->mstate != Pool::MIRROR_ON && p->mstate != Pool::MIRROR_WANTED) {",
                     "if (rules.skip) late_skipped_now.push_back(i);", "else need.push_back(i);", "continue;",
                     "if (rules.same && std::binary_search(c->slots.begin(), c->slots.end(), i)) {",
-                    "if (rules.part && std::binary_search(c->slots.begin(), c->slots.end(), i)) late_part_cand.push_back(i);",
+                    # ((Triforce) the event pages alone with events_only)
+                    "if (rules.part && (!events_only || is_event_page(c->pages[i])) &&", "late_part_cand.push_back(i);",
                     "else need.push_back(i);", "if (!late_part_cand.empty()) {", "const uint64_t done = c->late_done;",
                     "wb_inflight_in(c->pages[i], done, g, LatePartial::kRanges, &n);", "&& rules.defer &&"],
              "vk_memory.cpp take_capture's late pages")
