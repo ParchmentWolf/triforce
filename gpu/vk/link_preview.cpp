@@ -423,11 +423,11 @@ struct Piece {
     bool brow = false;       // (his brows and lashes: gray cards, the game's shader gives them their brown)
     std::vector<Tint> tints;
 };
-struct Figure { std::vector<Piece> pieces; float high = 1, wide = 1, room = 2.5f; };
+struct Figure { std::vector<Piece> pieces; float high = 1, wide = 1, room = 2.5f, face = 0; };   // (face: the height of the face, of high; 0 not known)
 
 bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
 bool ends(const std::string& s, const char* with) { const size_t n = strlen(with); return s.size() >= n && !s.compare(s.size() - n, n, with); }
-bool skipped(const std::string& mat) { return has(mat, "TransParent_Backside") || has(mat, "Eye_Outer") || has(mat, "EyeShadow") || has(mat, "Eyeshadow"); }
+bool skipped(const std::string& mat) { return has(mat, "TransParent_Backside") || has(mat, "Eye_Outer") || has(mat, "EyeShadow") || has(mat, "Eyeshadow") || has(mat, "Eye_Shadow"); }
 
 /// The adult's tunics on young Link, as the game fits them with Timeless Equipment (host/oot_timeless.c fit_parts, own_bones_find): each
 /// of his bones the tunic has too, sized for its part of the body; the skirt's from his own; the others from their parent's
@@ -940,6 +940,8 @@ Figure figure_of(const Ask& ask) {
     for (Piece& p : out.pieces)
         for (Vertex& v : p.v) v.p = v.p + shift;
     out.high = hi.y - lo.y;
+    if (const auto f = by_name.find("Face_Root"); f != by_name.end())   // ((Triforce) the face, where the page's nearest view is: another's head is not Link's)
+        out.face = std::clamp((posed[f->second].m[3][1] - lo.y) / out.high, 0.3f, 1.0f);
     out.room = child ? 1.62f : 2.28f;   // (the N64 menu's: room over him for the longest sword, young Link nearly as tall there as the grown one)
     for (size_t i = 0; i < own; i++)
         for (const Vertex& v : out.pieces[i].v) out.wide = std::max(out.wide == 1 ? 0.0f : out.wide, 2 * std::hypot(v.p.x, v.p.z));
@@ -958,8 +960,9 @@ void draw(const Figure& fig, const Ask& a, std::vector<uint8_t>& out) {
     bool glassy = false;
     constexpr float kTall = 1.70f;   // (the adult's height, his cap and the Iron Boots with it: young Link is as much smaller as he is)
     const float far_k = a.n64 ? h * 0.95f / fig.room : std::min(h * 0.95f / std::max(kTall, fig.high), w * 0.97f / fig.wide), zoom = std::clamp(a.zoom, 1.0f, 6.0f), k = far_k * zoom;
-    const float there = h * 0.975f - far_k * a.focus * fig.high, to_middle = std::min(1.0f, (zoom - 1) / 0.8f);   // (nearer, what is looked at goes to the middle)
-    const float cx = w * 0.5f, floor = there + (h * 0.5f - there) * to_middle + k * a.focus * fig.high, co = std::cos(a.yaw), si = std::sin(a.yaw);
+    const float focus = a.hero > HERO_LINKLE && fig.face > 0 ? fig.face : a.focus;   // (Ruto's, Zelda's, Malon's and Revali's own face)
+    const float there = h * 0.975f - far_k * focus * fig.high, to_middle = std::min(1.0f, (zoom - 1) / 0.8f);   // (nearer, what is looked at goes to the middle)
+    const float cx = w * 0.5f, floor = there + (h * 0.5f - there) * to_middle + k * focus * fig.high, co = std::cos(a.yaw), si = std::sin(a.yaw);
     const V3 light = unit({-0.35f, 0.55f, 0.76f}, {0, 0, 1});
     const V3 half = unit(light + V3{0, 0, 1}, {0, 0, 1});   // (between the light and the eye: where a shine is)
     struct Ready { const Piece* p; std::vector<V3> at, n, along; std::vector<Dye> dyes; };
