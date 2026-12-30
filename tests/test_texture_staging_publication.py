@@ -37,9 +37,9 @@ def main():
     start = tex.index(marker)
     actual += "\n" + tex[start:tex.index(";", start) + 1] + "\n"
     # The actual gather, publication and command-buffer request. Decoder shaders are outside this cache fixture.
-    stop = astc.index("    const uint64_t align =", astc.index("    const uint64_t staged ="))
+    stop = astc.index("    AstcChunk chunk(cmd);", astc.index("    const uint64_t staged ="))   # (the decode's dispatches after it)
     astc = astc[:stop].replace("    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, astc_pipe);", "    consume(cmd);")
-    actual += "\n" + astc + "    (void)all; return true;\n}\n"
+    actual += "\n" + astc + "    consume(cmd);   // (the decoder's dispatches read the staging from here)\n    (void)every; return true;\n}\n"
     cpu = block(tex, "bool upload_inner(Texture& tex, const Ranges* dirty) {")
     start = cpu.index("                    if (!some) continue;")
     start = cpu.index("\n", start) + 1
@@ -47,7 +47,9 @@ def main():
     start = cpu.index("\n", start) + 1
     end = cpu.index("                copies.push_back(c);", start) + len("                copies.push_back(c);")
     # The publication site must remain after conversion workers joined and before a copy is queued.
-    assert cpu.index("for (std::thread& t : pool) t.join();") < start < cpu.index("vkCmdCopyBufferToImage(upload_cmd(), buffer, tex.image", start)
+    # (the workers: cxx_escape's fork_join, which returns once they are all done; the copy: in upload_cmd(), named c there)
+    assert cpu.index('::mkwvk::cxx_escape::fork_join("texture unswizzle", nthreads, part);') < start < \
+        cpu.index("vkCmdCopyBufferToImage(c, buffer, tex.image", start)
     actual += "\nvoid cpu_slice(Staging st, uint64_t out_bytes) {\n" + cpu[start:end] + "\n}\n"
     fixture = (ROOT / "tests/texture_staging_publication_test.cpp").read_text(encoding="utf-8").replace("/* ACTUAL */", actual)
     with tempfile.TemporaryDirectory(prefix="texture-staging-") as temp:
