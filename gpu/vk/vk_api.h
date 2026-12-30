@@ -526,7 +526,7 @@ enum { HOS_OPT_NP_TARGET_ON_BASE = 9216 };
 /* ((Triforce) the Mini-Boss Settings page: its Modifier Logic, and its one set (HP hundredths, its mode, DMG, its mode, Speed, its
    mode) */
 enum { HOS_OPT_NP_MINI_LOGIC = 4114, HOS_OPT_NP_MINI_SET = 4115 /* to 4120 */ };
-/* ((Triforce) NetPlay's Difficulty page, Silent Receives: in a Randomizer lobby, which of another's finds are given with no item get
+/* ((Triforce) NetPlay's Silent Receives row (below Difficulty): in a Randomizer lobby, which of another's finds are given with no item get
    (host/netplay_coop.c): 0 None, 1 Garbage Items (ammo), 2 Lesser Items (and hearts, keys, maps, compasses, tokens), 3 All Items.
    Each player's own, not the lobby's */
 enum { HOS_OPT_NP_SILENT_RECEIVES = 4123 };

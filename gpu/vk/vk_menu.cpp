@@ -3739,6 +3739,9 @@ Row rows[] = {
      "Whether players' attacks hurt each other. The host's choice: in another's session, theirs shows here.", hn_np_friendly_fire, false, true, -1, false, "np_friendly_fire"},
     {TAB_NETPLAY, kNpReviveRow, nullptr, 0, 0, 0, nullptr, "What happens when a player falls: how long they stay down, and their fairy."},
     {TAB_NETPLAY, kNpDiffRow, nullptr, 0, 0, 0, nullptr, "How much tougher, harder hitting and faster enemies, mini-bosses and bosses get with more players."},
+    {TAB_NETPLAY, "Silent Receives", &opts.np_silent_receives, 0, 3, 1, tx_np_silent,
+     "Which items another player finds in a Randomizer lobby come with no item get or text box: they go straight to you, with "
+     "the notice from the side. Your own choice, not the host's.", hn_np_silent, false, true, -1, false, "np_silent_receives"},
     MENU_HEADING(TAB_NP_DIFF, "Lesser Enemies"),
     {TAB_NP_DIFF, "HP Scale", &opts.np_enemy_scale_mode, 0, 2, 1, tx_np_scale_mode,
      "How HP Modifier counts the players in the map. The host's choice: in another's session, theirs shows here.", hn_np_scale_mode, false, true, -1, false, "np_enemy_scale_mode"},
@@ -3760,10 +3763,6 @@ Row rows[] = {
      "How DMG Modifier counts the players in the map. The host's choice: in another's session, theirs shows here.", hn_np_scale_mode, false, true, -1, false, "np_boss_damage_mode"},
     {TAB_NP_DIFF, "Speed Scale", &opts.np_boss_speed_mode, 0, 2, 1, tx_np_scale_mode,
      "How Speed Modifier counts the players in the map. The host's choice: in another's session, theirs shows here.", hn_np_scale_mode, false, true, -1, false, "np_boss_speed_mode"},
-    MENU_HEADING(TAB_NP_DIFF, "Randomizer"),
-    {TAB_NP_DIFF, "Silent Receives", &opts.np_silent_receives, 0, 3, 1, tx_np_silent,
-     "Which items another player finds in a Randomizer lobby come with no item get or text box: they go straight to you, with "
-     "the notice from the side. Your own choice, not the host's.", hn_np_silent, false, true, -1, false, "np_silent_receives"},
     {TAB_NP_REVIVE, "Bleedout Timer", &opts.np_bleedout, -1, 2000, 1, tx_np_bleedout,
      "How long a fallen player stays down before their game over comes anyway. No timer: as long as they like. Instant: the "
      "game's own game over at once. The host's choice: in another's session, theirs shows here.", nullptr, false, true, -1, false,
