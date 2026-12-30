@@ -165,20 +165,17 @@ void hos_oot_agony_place(Ctx *c) {
     if (!screen || ld64(screen + 0x28) != g_layout || ld64(screen + 0x330) != g_dpad) return;
     float side[4] = {0.0f, 0.0f, hos_wide_ui_side(), 0.0f};   /* (the D-pad's move, x and y; the C buttons') */
     hos_wide_ui_moved(g_cross, &side[0], &side[1]);
-    if (g_navi_node && readable(g_navi_node + 0x6c, 8) && readable(g_navi_node + 168, 4)) {
+    if (g_navi_node && readable(g_navi_node + 0x6c, 8)) {
         /* ((Triforce) Navi at the C buttons' up (the R Stick Mode's) or the Assignable+Navi D-pad's up: drawn by the renderer
-           (gpu/vk/vk_menu.cpp draw_hud_navi), the game's own icon hidden where the layout put it, her glow still read from it
-           (hos_navi_has_advice); shown again otherwise */
-        static int navi_hid;
+           (gpu/vk/vk_menu.cpp draw_hud_navi). The game's own icon is moved far off the screen, still drawn: hidden, the game no
+           longer updates her glow and what talking to her needs. Where its layout put it otherwise */
         const int mine = hos_rstick_c() || hos_dpad_navi();
-        uint32_t *flags = (uint32_t *)GP(g_navi_node + 168);
-        g_navi_put[0] = g_navi_at[0], g_navi_put[1] = g_navi_at[1];
+        g_navi_put[0] = g_navi_at[0] + (mine ? 60000.0f : 0.0f), g_navi_put[1] = g_navi_at[1];
+        {
+            static int told = -1;
+            if (mine != told) told = mine, hos_log("shield button: the HUD's Navi icon %s", mine ? "off the screen: drawn by the renderer" : "where its layout put it");
+        }
         pane_place(c, g_navi_node, g_navi_put[0], g_navi_put[1]);
-        if (mine && (*flags & 1)) {
-            *flags &= ~1u;
-            if (!navi_hid) hos_log("shield button: the HUD's Navi icon hidden: drawn at the %s's up", hos_rstick_c() ? "C buttons" : "D-pad");
-            navi_hid = 1;
-        } else if (!mine && navi_hid) *flags |= 1u, navi_hid = 0, hos_log("shield button: the HUD's Navi icon shown again");
     }
     if (g_agony && readable(g_agony + 0x6c, 8)) {
         static const float up = 312.5f;   /* (the D-pad's room, in the pane's units) */
