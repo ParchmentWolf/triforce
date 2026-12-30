@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <vector>
+template <class F> auto gpu_timed(const char*, F f) { return f(); }   // ((Triforce) vk_replay.cpp's: a present-side wait, timed
 
 constexpr uint32_t kShotW = 344, kShotH = 144, kLogW = 320, kLogH = 180;
 struct Allocation { std::vector<uint8_t> cpu, gpu; bool copied = false, host = false; } normal, made, binary;
