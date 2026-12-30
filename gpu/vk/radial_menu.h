@@ -109,6 +109,7 @@ const char *menu_radial_dpad_path(void);       // the file the D-pad's items are
 const char *menu_radial_cbtn_path(void);       // ((Triforce) the file the C buttons' items are kept in (vk_menu.cpp)
 int menu_rstick_c(void);
 void radial_menu_navi_advice(int on);          // ((Triforce) Navi has something to say (host/radial_menu_game.c)
+int radial_menu_rupees(int *count, int *most);   // ((Triforce) the rupees and the wallet's size (200, 500, 1000): 0 none read (vk_menu.cpp draw_hud_rupee)
 int radial_menu_navi_advice_now(void);         // ((Triforce) as last told: the C buttons' Navi shows only then                       // ((Triforce) the R Stick Mode row's C Buttons (vk_menu.cpp): directions 4..6 are C-left, C-right, C-down
 // ((Triforce) the HUD position's moves of the HUD's sides, in the layouts' canvas units (host/oot_shield_button.c, each frame of
 // play): the D-pad's (dx, dy) and the ZR item's (rx, ry); and as last told (out: those four), for the D-pad's items and the C
