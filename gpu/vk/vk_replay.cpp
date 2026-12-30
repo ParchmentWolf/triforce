@@ -11838,7 +11838,7 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_MENU_SIDES) return opts.wide_menus;
         if (id == HOS_OPT_FPS_CAP_ROW) return opts.fps_cap;   // ((Triforce) host/nn_vi.c: the cap in play)
         if (id >= HOS_OPT_HUD_PLACEMENT && id <= HOS_OPT_HUD_MINIMAP) return menu_hud_option(id);   // ((Triforce) host/hos_wide_ui.c)
-        if (id == HOS_OPT_HUD_DPAD || id == HOS_OPT_HUD_CBUTTONS) return menu_hud_option(id);
+        if (id == HOS_OPT_HUD_DPAD || id == HOS_OPT_HUD_CBUTTONS || id == HOS_OPT_HUD_ADPAD) return menu_hud_option(id);
         // ((Triforce, 11-22, N64 Classic, step 7) its frame rate while its 3D pass draws (n64_rules.h fps; host/nn_vi.c n64_pace_decide)
         if (id == HOS_OPT_N64_FPS) return n64_3d_now() ? n64_rules::fps(n64_look()) : 0;
         if (id == HOS_OPT_PACE_START) return pace::frame_start();   // (Triforce: the game's frame starts, host/nn_vi.c hos_vi_native_acquire)
