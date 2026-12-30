@@ -139,7 +139,8 @@ def check_source():
     menu = (vk / "vk_menu.cpp").read_text(encoding="utf-8")
     menu_h = (vk / "vk_menu.h").read_text(encoding="utf-8")
     check('"RivaTuner limit"' not in menu and "opts.rtss" not in menu and "int rtss" not in menu_h, "the RivaTuner limit row is still there")
-    check('mine |= key == "rivatuner_limit";' in block(menu, "void save() {"), "an old rivatuner_limit= line is written back")
+    check('mine |= key == "rivatuner_limit" ||' in block(menu, "void save() {") or 'mine |= key == "rivatuner_limit";' in block(menu, "void save() {"),
+          "an old rivatuner_limit= line is written back")   # ((Triforce) with the old Difficulty lines beside it: np_t_)
     # ((Triforce, options_version 7) no Reflex frame limit row: the Low latency row's line in the readme says RivaTuner wins)
     check('"Reflex frame limit"' not in menu, "the Reflex frame limit row is still there")
     # ((Triforce) NX2navi's full overlay: its Frame limit row names who holds the frames, vk_pace.cpp's owner, after the rate)
@@ -180,7 +181,7 @@ def main():
         (Path(tmp) / "pace_cut.inc").write_text(pace_cut(), encoding="utf-8")
         exe = Path(tmp) / "rtss-limit.exe"
         # (rtss_worker, the thread's loop, is left uncalled: the scenarios poll themselves)
-        subprocess.run([args.cxx, "-std=c++20", "-O1", "-Wall", "-Werror", "-Wno-unused-function", "-I", str(ROOT / "gpu/vk"), "-I", tmp,
+        subprocess.run([args.cxx, "-std=c++20", "-O1", "-Wall", "-Werror", "-Wno-unused-function", "-Wno-format-truncation", "-I", str(ROOT / "gpu/vk"), "-I", tmp,
                         str(ROOT / "tests/test_rtss_limit.cpp"), "-o", str(exe)], check=True)
         names = subprocess.run([str(exe), "--list"], capture_output=True, text=True, check=True).stdout.split()
         check(len(names) >= 13, "the scenarios are not listed")

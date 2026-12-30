@@ -49,7 +49,7 @@ def main():
         for compiler, std, name in ((args.cc, "-std=gnu11", "c"), (args.cxx, "-std=c++20", "cxx")):
             exe = Path(tmp) / ("rtss-decide-" + name)
             lang = ["-x", "c++"] if name == "cxx" else []
-            subprocess.run([compiler, std, "-O1", "-Wall", "-Wextra", "-Werror", *(trap if name == "c" else []), *inc, *lang, src,
+            subprocess.run([compiler, std, "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", *(trap if name == "c" else []), *inc, *lang, src,
                             "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
     print("PASS: RivaTuner's decisions, the state file's lines and who holds a frame, as gpu/vk/rtss_decide.h and pace_rule.h rule")

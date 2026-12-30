@@ -227,7 +227,7 @@ def main():
     api, own = check_sources()
     with tempfile.TemporaryDirectory(prefix="triforce-save-files-") as tmp:
         tmp = Path(tmp)
-        warnings = ["-std=c11", "-Wall", "-Wextra", "-Werror"]
+        warnings = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation"]   # (a path cut to its buffer is the host's own)
         exe = tmp / "form.exe"
         run([a.cc] + warnings + ["-I" + str(ROOT / "host"), str(ROOT / "tests" / "save_files_test.c"), "-o", str(exe)])
         run([str(exe)], says="PASS")
