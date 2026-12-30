@@ -104,6 +104,11 @@ static void WaitForSingleObject(HANDLE h, unsigned timeout) {
     ++waited;
 }
 static void load_hookshot_env() {}
+static void steam_shader_cache_drop() {}   // ((Triforce) hos_main.c: no Steam folder here, no driver caches)
+static void nv_own_cache_folder() {}
+[[maybe_unused]] static void driver_env_choose() {}
+[[maybe_unused]] static void driver_cache_room() {}
+[[maybe_unused]] static void driver_cache_folder() {}
 #include "prepare_args.h"   // ((Triforce, 11-24) main takes a supervised preparation's arguments for no image: host/prepare_args.h
 
 #include "display_startup_actual.inc"

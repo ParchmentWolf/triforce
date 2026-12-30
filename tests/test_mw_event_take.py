@@ -51,7 +51,7 @@ HARNESS = r"""
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-typedef long LONG;
+typedef int32_t LONG;   /* (32 bits, as Windows' and host/posix/windows.h's: the event word is an int) */
 typedef unsigned long DWORD;
 typedef struct { int x; } SRWLOCK;
 typedef struct { int x; } CONDITION_VARIABLE;

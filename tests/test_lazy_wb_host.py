@@ -90,6 +90,43 @@ ALLOWED = {
     ("prompts.c", "write_patched", "fread"): "into a buffer it mallocs",
     ("save_share.c", "read_file", "fread"): "into a buffer it mallocs",
     ("save_share.c", "write_whole", "fwrite"): "a zip the host built",
+    ("audio_source.c", "as_read", "fread"): "into a buffer it mallocs, a sound file's",
+    ("code_warm.c", "copy_pages", "pread"): "from the guest's memfd into its own bytes[] array, a byte a page: code pages, which the GPU never writes",
+    ("control.c", "shot_finished", "fread"): "a PNG's 24-byte header into an array on its stack",
+    ("control.c", "caption_json", "fread"): "a save's caption into an array on its stack",
+    ("control.c", "conn_write", "send"): "the control socket's own output buffer",
+    ("control.c", "transport_wait", "recv"): "into an array on its stack",
+    ("control.c", "transport_wait", "send"): "a reply on its stack",
+    ("control.c", "conn_read_start", "ReadFile"): "the control pipe's own read buffer",
+    ("control.c", "conn_write", "WriteFile"): "the control pipe's own output buffer",
+    ("control.c", "transport_wait", "WriteFile"): "a reply on its stack",
+    ("deck_imu.c", "deck_imu_valve_uevent", "fread"): "a uevent file into an array on its stack",
+    ("hos_bench.c", "caption_stamp", "fread"): "into a buffer it mallocs",
+    ("hos_chain.c", "chain_write", "fwrite"): "its records, calloc'd",
+    ("hos_crash_dialog.c", "read_text", "fread"): "into a buffer it mallocs",
+    ("hos_crash_dialog.c", "write_text", "fwrite"): "text the dialog made",
+    ("hos_crash_record.c", "read_file", "ReadFile"): "the crash marker's records into the host's structs",
+    ("hos_crash_record.c", "read_file", "pread"): "the crash marker's records into the host's structs",
+    ("hos_crash_record.c", "write_file", "WriteFile"): "the host's own crash record",
+    ("hos_crash_record.c", "safe_read", "ReadProcessMemory"): "a crash's look at an address, into the record: the game no longer runs",
+    ("hos_crash_record.c", "log_facts", "fread"): "the log's tail into an array on its stack",
+    ("hos_crash_record.c", "recover_one", "ReadFile"): "a saved record into an array on its stack",
+    ("hos_crash_record.c", "hos_crash_quit_asked", "WriteFile"): "a note on its stack",
+    ("hos_crash_record.c", "hos_crash_quit_asked", "pwrite"): "a note on its stack",
+    ("hos_crash_record.c", "hos_crash_record_write", "WriteFile"): "a flag on its stack",
+    ("hos_crash_record.c", "hos_crash_record_write", "pwrite"): "a flag on its stack",
+    ("input_movie.c", "movie_write", "fwrite"): "a line the recorder made",
+    ("log_redact.c", "hos_log_redact_file", "ReadFile"): "the log into a buffer it mallocs",
+    ("log_redact.c", "hos_log_redact_file", "pread"): "the log into a buffer it mallocs",
+    ("log_redact.c", "hos_log_redact_file", "WriteFile"): "the cleaned log, its own buffer",
+    ("log_redact.c", "hos_log_redact_file", "pwrite"): "the cleaned log, its own buffer",
+    ("mkw_glue.c", "pagefile_check_main", "fread"): "the warning's marker into an array on its stack",
+    ("mods.c", "unzs_file", "ReadFile"): "into a buffer it mallocs",
+    ("mods.c", "zs_raw_write", "WriteFile"): "a frame it built in its own buffer",
+    ("oot_cosmetics.c", "file_read", "ReadFile"): "into a buffer it mallocs",
+    ("oot_cosmetics.c", "file_write", "WriteFile"): "the colours' text the host made",
+    ("prompts.c", "zstd_raw_same", "fread"): "into a buffer it mallocs",
+    ("prompts.c", "put_runs", "fread"): "into its own chunk buffer, copied into the game's memory after",
 }
 # (the same, for calls on guest memory that the lazy write-back cannot have taken: no wrap, and why)
 ALLOWED_GUEST = {
@@ -102,6 +139,9 @@ ALLOWED_GUEST = {
     ("hos_mem.c", "census_release", "VirtualFree"): "the census's give-back: its caller census_offer wraps the renderer's call "
                                                     "that runs it in hos_guest_io_begin / hos_guest_io_end; inside, the renderer "
                                                     "holds its import locks, under which the lazy write-back's begin is not taken",
+    ("hos_mem.c", "zero_release", "VirtualProtect"): "the zero blocks' give-back, run as census_release is (above), and only with "
+                                                     "kio_lock taken at once: no kernel call on guest memory is under way",
+    ("hos_mem.c", "zero_release", "VirtualFree"): "the zero blocks' give-back, as above",
 }
 
 

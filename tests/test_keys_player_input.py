@@ -25,7 +25,7 @@ class KeysPlayerInputTests(unittest.TestCase):
     def test_the_keys_stamp_the_players_input(self):
         body = function(HID, "static void read_input(")
         at = body.index("stick_max(stick, keys);")
-        self.assertRegex(body[at:], r"^stick_max\(stick, keys\);\s*if \(keys\[0\] \|\| keys\[1\] \|\| keys\[2\] \|\| keys\[3\]\) player_used\(\);")
+        self.assertRegex(body[at:], r"^stick_max\(stick, keys\);\s*(rs_note\(RS_KEYS, keys\);\s*)?if \(keys\[0\] \|\| keys\[1\] \|\| keys\[2\] \|\| keys\[3\]\) player_used\(\);")
 
     def test_the_cursor_reads_that_stamp(self):
         display = (ROOT / "host" / "display.c").read_text(encoding="utf-8")

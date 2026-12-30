@@ -152,6 +152,21 @@ static int movie_begins, movie_ends;
 int hos_input_movie_begin(MoviePad *given) { (void)given; movie_begins++; return 0; }
 void hos_input_movie_end(const MoviePad *p) { (void)p; movie_ends++; CHECK(movie_ends == movie_begins); }
 
+/* ((Triforce) nn_hid.c's pieces read_input asks for that this test does not look at: no item row by the mouse, no ReShade
+   comparison or teleport asked, the item wheel's bar idle, the right stick's sources unrecorded */
+static __thread int item_row_live, item_mouse_live;
+static int mouse_item_choice(void) { return 0; }
+static uint64_t item_choice_buttons(int row, int mouse, int64_t now) { (void)row, (void)mouse, (void)now; return 0; }
+static void compare_to_play(int64_t now) { (void)now; }
+static void leave_menus(int64_t now) { (void)now; }
+void hos_radial_bar_pad(uint64_t *buttons, int32_t stick[4]) { (void)buttons, (void)stick; }
+enum { RS_SCRIPT, RS_PADS, RS_MOUSE, RS_KEYS, RS_N };
+static void rs_note(int src, const int32_t v[4]) { (void)src, (void)v; }
+int hos_mouse_captured_now(void) { return 0; }   /* (display.c; and the game's own pad rows, idle: host/oot_*.c) */
+void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) { (void)buttons, (void)stick; }
+void hos_oot_ess_pad(uint64_t buttons, int32_t stick[4]) { (void)buttons, (void)stick; }
+void hos_oot_sword_pad(uint64_t *buttons) { (void)buttons; }
+void hos_oot_menu_input(int close) { (void)close; }
 #include "input_actual.inc"
 
 static void packet(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx) {
