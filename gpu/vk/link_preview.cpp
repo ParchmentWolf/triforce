@@ -710,9 +710,11 @@ Figure figure_of(const Ask& ask) {
     const bool upended = ask.n64 && child && sword == 3;   // (as the N64's young Link had it: upside down in one hand)
     File bf, af, wf;
     const Says young = says_of("Player_Child");
-    const bool hers = young.model == LINKLE_MODEL;   // (Playable Linkle: her own parts)
-    const LinkPiece* const pieces = hers ? linkle_pieces : link_pieces;
-    const int npieces = hers ? LINKLE_PIECES : LINK_PIECES;
+    const int hero = ask.hero > 0 && ask.hero < HEROES ? ask.hero : young.model == LINKLE_MODEL ? HERO_LINKLE : HERO_LINK;
+    const bool hers = hero == HERO_LINKLE;   // (Playable Linkle: her own parts)
+    const bool own_hair = hero != HERO_LINK;   // (his hair coloured by a ramp of the game's; theirs by its own colours)
+    const LinkPiece* const pieces = link_heroes[hero].pieces;
+    const int npieces = link_heroes[hero].npieces;
     const Says self = child ? young : says_of("Player_Adult");
     if (!read_one(self.model, child ? "Model/Player_Child.Player_Child.bfres.zs" : "Model/Player_Adult.Player_Adult.bfres.zs", bf)) throw Bad("his model was not found");
     const Model body = model_of(bf);
@@ -835,7 +837,7 @@ Figure figure_of(const Ask& ask) {
             if ((hands == 1 || hands == 2) && !is_armour && (mat.name == "Mt_Glove" || mat.name == "Mt_Glove_Metal")) continue;
             if (boots && !is_armour && (mat.name.rfind("Mt_Boots", 0) == 0 || mat.name.rfind("Mt_Fur_Boots", 0) == 0)) continue;
             Piece p;
-            const bool hair = has(mat.name, "Hair") && !hers, eye = has(mat.name, "Eye_Inner");
+            const bool hair = has(mat.name, "Hair") && !own_hair, eye = has(mat.name, "Eye_Inner");
             std::string color;
             for (const std::string& t : mat.tex) {
                 if (eye && has(t, "Sclera") && ends(t, "_Alb")) p.sclera = image(t);
