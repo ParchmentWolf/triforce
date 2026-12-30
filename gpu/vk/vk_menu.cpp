@@ -422,6 +422,11 @@ const char* tx_np_scale(int v) {
     snprintf(b, sizeof b, "%d.%02d", v / 100, v % 100);
     return b;
 }
+const char* tx_np_silent(int v) { return v == 1 ? "Garbage Items" : v == 2 ? "Lesser Items" : v == 3 ? "All Items" : "None"; }
+MENU_HINTS(hn_np_silent, 0, "Every item another player finds plays its item get and text box.",
+           "Ammo comes with no item get: arrows, bombs, bombchus, seeds, nuts, sticks and magic.",
+           "Also with no item get: recovery hearts, heart pieces and containers, dungeon keys, maps, compasses and Gold Skulltula Tokens.",
+           "Every item comes with no item get, medallions and equipment too.")
 const char* tx_np_scale_mode(int v) { return v == 0 ? "Static" : v == 2 ? "Times Player" : "Add Per Player"; }
 MENU_HINTS(hn_np_scale_mode, 0, "100% + v x 100%, whatever the players.",
            "100% + v x 100% for each player after the first; alone, the game's own.",
@@ -3756,6 +3761,10 @@ Row rows[] = {
      "How DMG Modifier counts the players in the map. The host's choice: in another's session, theirs shows here.", hn_np_scale_mode, false, true, -1, false, "np_boss_damage_mode"},
     {TAB_NP_DIFF, "Speed Scale", &opts.np_boss_speed_mode, 0, 2, 1, tx_np_scale_mode,
      "How Speed Modifier counts the players in the map. The host's choice: in another's session, theirs shows here.", hn_np_scale_mode, false, true, -1, false, "np_boss_speed_mode"},
+    MENU_HEADING(TAB_NP_DIFF, "Randomizer"),
+    {TAB_NP_DIFF, "Silent Receives", &opts.np_silent_receives, 0, 3, 1, tx_np_silent,
+     "Which items another player finds in a Randomizer lobby come with no item get or text box: they go straight to you, with "
+     "the notice from the side. Your own choice, not the host's.", hn_np_silent, false, true, -1, false, "np_silent_receives"},
     {TAB_NP_REVIVE, "Bleedout Timer", &opts.np_bleedout, -1, 2000, 1, tx_np_bleedout,
      "How long a fallen player stays down before their game over comes anyway. No timer: as long as they like. Instant: the "
      "game's own game over at once. The host's choice: in another's session, theirs shows here.", nullptr, false, true, -1, false,

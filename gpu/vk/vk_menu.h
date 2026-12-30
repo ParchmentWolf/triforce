@@ -303,6 +303,7 @@ struct Options {
     int np_bleedout = -1;          // (Triforce) Revival Settings: the bleedout's seconds (-1 none, 0 at once)
     int np_fairy_recharge = 30;    // (Triforce) a fairy's whole charge, in seconds
     int np_fairy_heal = 12;        // (Triforce) what it heals, in quarter hearts
+    int np_silent_receives = 0;    // (Triforce) Silent Receives: 0 None, 1 Garbage Items, 2 Lesser Items, 3 All Items
     int np_enemy_logic = 0;        // (Triforce) Enemy and Boss Settings' Modifier Logic: 0 Apply to all, 1 Set Individual
     int np_boss_logic = 0;
     int np_mini_logic = 0;         // (Triforce) Mini-Boss Settings' Modifier Logic, and its one set: HP, its mode, DMG, its mode,

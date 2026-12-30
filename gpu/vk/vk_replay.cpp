@@ -11821,6 +11821,7 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_NP_BLEEDOUT) return opts.np_bleedout;
         if (id == HOS_OPT_NP_FAIRY_RECHARGE) return opts.np_fairy_recharge;
         if (id == HOS_OPT_NP_FAIRY_HEAL) return opts.np_fairy_heal;
+        if (id == HOS_OPT_NP_SILENT_RECEIVES) return opts.np_silent_receives;
         if (id == HOS_OPT_NP_ENEMY_LOGIC) return opts.np_enemy_logic;
         if (id == HOS_OPT_NP_BOSS_LOGIC) return opts.np_boss_logic;
         if (id == HOS_OPT_NP_MINI_LOGIC) return opts.np_mini_logic;

@@ -61,12 +61,14 @@ enum { REC = 13, POLL_NS = 500000000, NUDGE_NS = 2000000000, TRIES = 5 };
 #define ASIDE_NS 60000000000LL
 #define CUT_OFF_NS 120000000000LL
 #define EARLY 4096   /* (the lobby's checks heard before the table is read) */
+#define SILENT_OPT 4123   /* (HOS_OPT_NP_SILENT_RECEIVES, gpu/vk/vk_api.h: Silent Receives, 0 None to 3 All Items) */
 
 typedef struct {
     char *item, *icon;
     char rec[REC];           /* ("" none: a silver rupee) */
     int silver;              /* (its room, -1 none) */
     int quiet;
+    int cls;                 /* (its Silent Receives class: 1 ammo, 2 the lesser items, 3 the rest, 0 none) */
     char **flags;
     int nf;
     uint64_t *keys;
@@ -231,6 +233,10 @@ static void load(void) {
         L->item = dup_s(item->valuestring), L->icon = dup_s(cJSON_IsString(icon) ? icon->valuestring : "");
         snprintf(L->rec, sizeof L->rec, "%s", rec->valuestring);
         L->quiet = cJSON_IsTrue(quiet);
+        {
+            const cJSON *cl = cJSON_GetObjectItemCaseSensitive(e, "class");
+            L->cls = cJSON_IsNumber(cl) ? cl->valueint : 0;
+        }
         L->flags = (char **)calloc((size_t)cJSON_GetArraySize(fs) + 1, sizeof(char *));
         L->keys = (uint64_t *)calloc((size_t)cJSON_GetArraySize(ks) + 1, sizeof(uint64_t));
         L->key_at = (int *)calloc((size_t)cJSON_GetArraySize(ks) + 1, sizeof(int));
@@ -377,6 +383,28 @@ static int next_item(Ctx *c, int64_t now) {
     L->sent_at = now, L->tries++;
     return best;
 }
+
+/* Silent Receives: the classes given with no item get, each its save flag (OOTRR.Coop.Silent<n>) set to match. The level
+   (0 to 3), -1 while a flag was just written (a write is read the next frame: nothing asked until it is) */
+static int silent_level(Ctx *c) {
+    int rx_option(int id, int otherwise);
+    int level = rx_option(SILENT_OPT, 0), wrote = 0;
+    if (level < 0 || level > 3) level = 0;
+    for (int k = 1; k <= 3; k++) {
+        char n[32];
+        snprintf(n, sizeof n, "OOTRR.Coop.Silent%d", k);
+        const int on = hos_oot_flag_named(c, n), want = level >= k;
+        if (on < 0) return level >= 1 ? 0 : level;   /* (a seed made before Silent Receives: every item its item get) */
+        if (on != want) {
+            if (budget <= 0) return -1;
+            budget--, wrote = 1, hos_oot_flag_named_set(c, n, want);
+        }
+    }
+    return wrote ? -1 : level;
+}
+
+/* handed over with no item get now: rupees, and the classes Silent Receives names */
+static int quiet_now(const Loc *L, int level) { return L->quiet || (L->cls > 0 && L->cls <= level); }
 
 /* the place of one handed over shows it was checked here too (after its Got: a close before never loses its item) */
 static void mark(Ctx *c, Loc *L) {
@@ -565,14 +593,23 @@ void hos_netplay_coop_tick(Ctx *c) {
     silver_tick(c);
     for (int i = 0; i < nlocs; i++)   /* (an ask left by one had already: taken back) */
         if (locs[i].rec[0] && locs[i].got == 1 && rec_flag(c, "Recv", &locs[i]) == 1) rec_set(c, "Recv", &locs[i], 0);
-    const int giving = in_give(c, now);
-    if (!giving) {
-        const int k = next_item(c, now);
+    const int giving = in_give(c, now), level = silent_level(c);
+    if (!giving && level >= 0) {
+        int k = -1;
+        if (hos_oot_flag_named(c, "OOTRR.AP.Pending") != 1)   /* (the quiet ones first, all at once: no item get to wait on) */
+            for (int i = 0; i < nlocs && k < 0; i++)
+                if (locs[i].rec[0] && locs[i].heard && locs[i].got == 0 && quiet_now(&locs[i], level) &&
+                    (!locs[i].sent_at || now - locs[i].sent_at >= NUDGE_NS))
+                    k = i;
+        if (k < 0) k = next_item(c, now);
         if (k >= 0) {
             rec_set(c, "Recv", &locs[k], 1);
-            if (locs[k].quiet)   /* (the mod hands every quiet item asked for at once, with no window) */
+            if (quiet_now(&locs[k], level)) {   /* (the mod hands every quiet item asked for at once, with no window) */
+                locs[k].sent_at = now;
                 for (int i = 0; i < nlocs; i++)
-                    if (i != k && locs[i].rec[0] && locs[i].quiet && locs[i].heard && locs[i].got == 0) rec_set(c, "Recv", &locs[i], 1);
+                    if (i != k && locs[i].rec[0] && quiet_now(&locs[i], level) && locs[i].heard && locs[i].got == 0 && rec_set(c, "Recv", &locs[i], 1))
+                        locs[i].sent_at = now;
+            }
             hos_oot_flag_named_set(c, "OOTRR.AP.Pending", 1);
         }
     }
