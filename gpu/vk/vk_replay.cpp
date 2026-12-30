@@ -1511,7 +1511,7 @@ bool occ_write(uint64_t addr, uint64_t expect, uint64_t count) {
         if (ok && host->mark_written) host->mark_written(p, 8);
     } else {   // (not one aligned word of the window: read, compare and write; no record of the game's is like that)
         uint64_t now = 0;
-        ok = host->gpu_read(addr, &now, 8) && now == expect && host->gpu_write(addr, &count, 8);
+        ok = host->gpu_read(addr, &now, 8) && now == expect && host->gpu_write(addr, &count, 8);   // (the shadows hear of it below)
     }
     if (!ok) return false;
     guest_cpu_wrote(addr, 8);

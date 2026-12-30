@@ -48,6 +48,8 @@ VkResult vmaFlushAllocation(VmaAllocator, VmaAllocation a, uint64_t offset, uint
     std::copy(a->cpu.begin() + lo, a->cpu.begin() + hi, a->gpu.begin() + lo); flushes++; return VK_SUCCESS;
 }
 void logf(const char*, ...) {}
+enum LogLevel : int { log_error, log_warn, log_info, log_debug, log_trace };   // (vk_internal.h)
+void logf_at(int, const char*, ...) {}
 void consume(VkCommandBuffer) {
     for (auto& a : allocations) {
         if (!a->alive) continue;
@@ -91,6 +93,7 @@ int64_t st_bytes = 0;
 struct { uint32_t w=8, tw=8, d=1; } g;
 Texture tex;
 uint32_t px_h=2, th=2, level=0, layer=0, y0=0;
+bool texels=false;   // (a block format: copied as blocks, not texels)
 VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
 std::vector<VkBufferImageCopy> copies;
 /* ACTUAL */

@@ -330,7 +330,7 @@ class TriforceCtl(unittest.TestCase):
         b.request("stick", stick="L", x=0, y=1, frames=36000)
         b.request("status")
         b.request("press", timeout=5, buttons="A")
-        self.assertEqual(waits, [3610, 70, 15])
+        self.assertEqual([round(w) for w in waits], [3610, 70, 15])   # (the time left of each wait, as the bridge counts it down)
 
     def test_shot(self):
         r = ctl("shot", "out.png", env=self.env, check=0)
