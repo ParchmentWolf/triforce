@@ -44,6 +44,9 @@ HARNESS = r'''
 #include "vk_temporal.h"
 #include "vk_texture.h"
 #include <atomic>
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 #include <cstdarg>
 #include <string>
 
@@ -97,7 +100,14 @@ static uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags want) {
         if ((bits >> i & 1) && (dev.memory.memoryTypes[i].propertyFlags & want) == want) return i;
     return UINT32_MAX;
 }
-bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation, bool, bool, bool) {
+// ((Triforce) what vk_aa.cpp asks of the rest of the renderer since: a colour pass here (no depth's layout to move), no Evil HD,
+// no temporal AO camera
+void DepthLayoutScope::begin(VkCommandBuffer, const Texture*, VkImageLayout, bool) {}
+void DepthLayoutScope::end() {}
+VkImageLayout depth_read_layout() { return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
+int evil_hd_now() { return 0; }
+bool temporal_ao_camera(uint32_t, uint32_t, TemporalAoCamera*) { return false; }
+bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation, bool, bool, bool, ImageNeed*) {   // ((Triforce) vk_internal.h's, its need too
     if (vkCreateImage(dev.device, &ci, nullptr, &image) != VK_SUCCESS) return false;
     VkMemoryRequirements req{};
     vkGetImageMemoryRequirements(dev.device, image, &req);
@@ -267,9 +277,15 @@ static VkCommandPool pool;
 static VkCommandBuffer cmd;
 
 static bool gpu_start() {
+#ifdef _WIN32
     const HMODULE lib = LoadLibraryExA("vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!lib) return false;
     const auto gipa = (PFN_vkGetInstanceProcAddr)(void*)GetProcAddress(lib, "vkGetInstanceProcAddr");
+#else   // ((Triforce) off Windows: the system's Vulkan loader
+    void* lib = dlopen("libvulkan.so.1", RTLD_NOW);
+    if (!lib) return false;
+    const auto gipa = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr");
+#endif
     if (!gipa) return false;
 #define VKX_LOAD(f) vkx::f = (PFN_##f)gipa(nullptr, #f);
     VKX_GLOBAL(VKX_LOAD)
@@ -576,6 +592,8 @@ def main():
         flags = ["-std=c++20", "-O1", "-g0", "-Wno-everything", "-DVK_NO_PROTOTYPES", "-DMKWVK_BUILDING", "-D_CRT_SECURE_NO_WARNINGS"]
         for h in ("algorithm", "cstdio", "cstdlib", "cstring", "functional", "string", "vector"):
             flags += ["-include", h]
+        if os.name != "nt":   # ((Triforce) off Windows as the build: host/posix's windows.h first (nx2/build.py vflags)
+            flags += ["-fPIC", "-I" + str(ROOT / "host" / "posix"), "-D_GNU_SOURCE"]
         subprocess.run([a.cxx, *flags, "-I" + str(VK), "-I" + str(a.headers), str(VK / "vk_aa.cpp"), str(cpp), "-o", str(exe)], check=True)
         plain = {k: v for k, v in os.environ.items() if k not in ("RX_VK_AA", "RX_VK_AA_KEEP")}
         subprocess.run([str(exe)], check=True, env=plain)

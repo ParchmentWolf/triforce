@@ -81,6 +81,7 @@ void destroy_import_buffer(VkBuffer) {}   // (vk_memory.cpp's: an import's texel
 void vkFreeMemory(void*, VkDeviceMemory, void*) { freed++; }
 void logf(const char*, ...) {}
 void guest_pages_set(uint64_t, uint64_t, uint64_t) {}
+void freed_note(uint64_t, uint64_t) {}   // (vk_memory.cpp's: a freed range noted for the census)
 void retire_pool(std::map<uint64_t, Pool>::iterator it) { retired_pools.push_back(imported.extract(it)); }
 std::vector<std::pair<uint64_t, uint64_t>> bg_held;
 std::deque<std::map<uint64_t, Pool>::node_type> evicted_pools;   // (the imports given back and not freed yet: none here)

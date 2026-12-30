@@ -73,7 +73,7 @@ static float (*tv_stage(int mi))[FRAME] { (void)mi; return NULL; }""",
         folder = Path(temporary)
         (folder / "actual_audio_effects.inc").write_text("\n\n".join(actual), encoding="utf-8")
         executable = folder / "fixture.exe"
-        build = [args.cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+        build = [args.cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-unused-variable",
                  "-Wno-unused-function", "-I" + str(folder), str(ROOT / "tests/audio_mix_effects_test.c"), "-lm", "-o",
                  str(executable)]
         env = {k: v for k, v in os.environ.items() if not k.startswith("HOS_AUDIO")}

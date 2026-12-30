@@ -24,6 +24,9 @@ static int hos_guest_io_begin(const void *p, uint64_t n) { (void)p; (void)n; ret
 static void hos_guest_io_end(int held) { CHECK(!held); }
 /* ((Triforce, 11-21, MEM-09) host/mkw_glue.c's: the dump's buffer read once before the kernel's write; not what is tested) */
 static void hos_guest_touch(uint64_t addr, uint64_t size) { (void)addr; (void)size; }
+/* ((Triforce, 12-01) host/hos_mem.c's: the dump's buffer held for the kernel's write, as touched */
+void hos_guest_kio_begin(uint64_t addr, uint64_t size) { (void)addr; (void)size; }
+void hos_guest_kio_end(void) {}
 
 /* Single-threaded test boundaries: the mixer's frames run between the game's calls, as its thread can. */
 static int lock_depth;
