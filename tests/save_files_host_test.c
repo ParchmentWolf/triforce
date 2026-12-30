@@ -42,6 +42,7 @@ static int file_of(const char *pattern) {
 }
 static HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *fd) {
     memset(fd, 0, sizeof *fd);
+    if (ends_with(pattern, "\\archipelago\\user-*")) return INVALID_HANDLE_VALUE;   /* ((Triforce) no Archipelago room here */
     if (ends_with(pattern, "\\randomizer\\user-*")) {   /* (the mode's folders, beside "user") */
         CHECK(strstr(pattern, "\\user\\") == NULL);
         if (!rando_n) return INVALID_HANDLE_VALUE;

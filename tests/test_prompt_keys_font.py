@@ -65,6 +65,7 @@ def stand_in(subrs=3):
     from fontTools.misc.psCharStrings import T2CharString
     from fontTools.pens.t2CharStringPen import T2CharStringPen
     from fontTools.ttLib import TTFont
+    sys.modules["prompt_vr"] = None   # ((Triforce VR) the hand controllers' icons are not this test's
     codes = sorted(set(prompt_assets.SWITCH) | set(K.MOVES) | set(K.CLUSTERS) | set(K.CAMERA) | {0xE04A})
     names, charstrings, metrics, cmap = [".notdef"], {}, {".notdef": (ADVANCE, 0)}, {}
     for name in [".notdef"] + ["u%04X" % c for c in codes]:
@@ -157,6 +158,8 @@ def host_program(folder, cc, bound=BOUND):
         "#define PAD_BASE 0xF700",
         # ((Triforce) the live part's codes, which cmap4_bind writes too)
         *re.findall(r"^#define (?:LIVE_FACES|FACE_BASE|FACE_CODES|STATIC_AT|BIND_BASE) .*$", src, re.M),
+        *re.findall(r"^#define VR_SW_BASE .*$", src, re.M),   # ((Triforce VR) the hand controllers' icons: none shown here
+        "static int live_vr_now;",
         "static int hos_binding(int set, int button, int slot) {",
         "    static const unsigned char out_of_the_box[HOS_KEY_N] = {%s};" % ", ".join(map(str, K.DEFAULT)),
         "    if (set != HOS_BIND_KEY || button < 0 || button >= HOS_KEY_N || slot < 0 || slot > 1) return set == HOS_BIND_KEY ? 0 : -1;",

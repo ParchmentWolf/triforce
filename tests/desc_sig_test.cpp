@@ -107,6 +107,7 @@ thread_local bool view_slot_known = true;
 thread_local bool upload_defer_ok = false;
 thread_local bool draw_may_defer = true;   // ((Triforce, redrawn.h) set by vk_draw.cpp draw: may this draw leave textures)
 bool texture_owes(const Texture*) { return false; }   // ((Triforce) no texture here still owes bytes)
+struct { bool on = false; int hits = 0, copies = 0; } xr_eye;   // ((Triforce VR) no other eye here
 uint32_t texture_slot_version(int slot) { return w.version[(uint32_t)slot]; }
 uint64_t sampler_registrations_generation() { return w.samp; }
 uint64_t texture_destroy_generation() { return w.destroy; }

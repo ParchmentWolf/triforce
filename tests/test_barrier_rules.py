@@ -89,7 +89,8 @@ def check_source():
                    "} else {", "end_pass(cmd);", "full_barrier(cmd);", "gpu_write(cmd, e.gpu, &v, 4);"], "vk_replay.cpp NOP_SIGNAL_EVENT")
     wait = replay[replay.index("        case NOP_WAIT_EVENT:"):]
     wait = wait[:wait.index("        case NOP_REPORT_COUNTER:")]
-    in_order(wait, ["if (worker) break;", "if (event_wait_met(have, w.mode, w.value)) {",
+    in_order(wait, ["if (worker || second_eye) break;",   # ((Triforce VR) not on the second eye's pass either
+              "if (event_wait_met(have, w.mode, w.value)) {",
                     "barrier_rules::wait_barrier(held_n && held_write(w.gpu) && event_writes_held(cmd))", "end_pass(cmd);",
                     'full_barrier(cmd, "barrier (a wait whose signal\'s write was held)");', "} else if (suspend_ok) {"],
              "vk_replay.cpp NOP_WAIT_EVENT")

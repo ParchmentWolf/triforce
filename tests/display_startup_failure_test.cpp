@@ -31,6 +31,8 @@ void hos_discord_start() {} // Inert optional IPC startup; the fixture exercises
 // (host/hos_crash_dialog.c, host/hos_crash_record.c: the game itself, never a crash window's helper; no record here)
 int hos_crash_helper_main(int, char**) { return -1; }
 void hos_crash_clean_end() {}
+static void vr_start_switch() {}     // ((Triforce VR) Start in VR: not this fixture's
+static void oot_visual_switch() {}   // ((Triforce) the Experimental rows' switches: not this fixture's
 
 static void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);

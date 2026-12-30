@@ -47,6 +47,23 @@ void n64_art(int) {}
 bool n64_warm_due() { return false; }
 void n64_warm(ui::Ctx&) {}
 bool mods_title_fading() { return false; }
+bool vr_tip_now(bool) { return false; }   // ((Triforce VR, NetPlay, Archipelago) none of their notes here
+bool net_note_now() { return false; }
+bool ap_toasts_now() { return false; }
+bool found_now() { return false; }   // ((Triforce) no item found, no Navi, no other players' fairies here
+bool navi_now() { return false; }
+int net_fairies(float*) { return 0; }
+float net_fairy_at[16 * 5];
+bool net_usable() { return false; }
+struct HostStub { int (*netplay)(int, int, void*, int); };
+HostStub* host = nullptr;
+enum { HOS_NETPLAY_BLEED = 0, HOS_NETPLAY_DOWN };
+void draw_vr_tip(ui::Ctx&) { calls += "1"; }
+void draw_net_note(ui::Ctx&) { calls += "2"; }
+void draw_ap_toasts(ui::Ctx&) { calls += "3"; }
+void draw_navi_balloon(ui::Ctx&) { calls += "5"; }
+void draw_found(ui::Ctx&) { calls += "6"; }
+void draw_net_respawn(ui::Ctx&, int, int) { calls += "7"; }
 bool tv_layer = false, tv_asked = false;
 Showing tv_showing;
 struct { std::vector<int> swap_images; bool offscreen = true; int swap_format = 0; } dev;
@@ -66,6 +83,9 @@ def main():
     overlays = block(src, "void draw_overlays(")
     cut = overlays.index("    {   // ((Triforce) the radial menus and the D-pad's items in a list of their own")
     overlays = overlays[:cut] + overlays[overlays.index("    if (s.bench_on) {", cut):]
+    # ((Triforce NetPlay) the other players' fairies (never here: net_fairies answers none) left out too
+    f0 = overlays.index("    for (int i = 0; i < s.net_fairies; i++)")
+    overlays = overlays[:f0] + overlays[overlays.index("net_fairy_at[i * 5 + 4], 2);", f0) + len("net_fairy_at[i * 5 + 4], 2);"):]
     fn = (block(src, "struct Showing {") + ";\n" + STUBS + block(src, "Showing showing_now() {") + "\n" + overlays + "\n" +
           block(src, "void menu_record(") + "\n" + block(src, "void menu_record_image("))
     fixture = r'''#include <algorithm>

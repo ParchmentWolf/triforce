@@ -89,6 +89,9 @@ std::string mic_want;
 std::string the_path;
 std::string ini_path() { return the_path; }
 std::string rando_ini_path() { return the_path + ".rando"; }
+bool np_row(const Row&) { return false; }   // ((Triforce) NetPlay's rows: none here
+std::string np_ini_path() { return the_path + ".np"; }
+std::map<std::string, int> vr_flat;   // ((Triforce VR) the flat values kept while VR is on: none here
 void lang_store() {}
 void logf(const char*, ...) {}
 /* MERGE */
