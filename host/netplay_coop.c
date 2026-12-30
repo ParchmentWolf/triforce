@@ -175,6 +175,7 @@ static void keys_save(void) {
 }
 
 /* the running file's seed\coop.json, read once the game data is (a Randomizer file's only) */
+static int stale;   /* (the seed's co-op files made before Silent Receives: no quiet gives in them) */
 static void load(void) {
     tried = 1;
     int first = 0;
@@ -209,6 +210,7 @@ static void load(void) {
         cJSON_Delete(j);
         return;
     }
+    stale = !cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(j, "silent_flags"));   /* (made before Silent Receives) */
     snprintf(seed_key, sizeof seed_key, "%s", key->valuestring);
     snprintf(seed_flag, sizeof seed_flag, "OOTRR.Seed.%s", seed_key);
     const int many = cJSON_GetArraySize(list);
@@ -523,6 +525,16 @@ void hos_netplay_coop_tick(Ctx *c) {
         static int said;
         if (asked && !said && hos_rando_coop_state() == 2) said = 1, hos_netplay_found_line("This seed's co-op files are ready: restart the game to share what everyone finds.");
         return;
+    }
+    if (stale) {   /* (made before Silent Receives, the row on: made again, co-op going on meanwhile) */
+        int rx_option(int id, int otherwise);
+        static int asked, said;
+        if (!asked && rx_option(SILENT_OPT, 0) > 0 && hos_netplay_save_rando() && hos_netplay_save_live()) {
+            asked = 1;
+            if (hos_rando_coop_remake(file_dir))
+                hos_netplay_found_line("This seed was made before Silent Receives: its files are being made again. Restart the game once they are.");
+        }
+        if (asked && !said && hos_rando_coop_state() == 2) said = 1, hos_netplay_found_line("This seed's files are ready: restart the game for Silent Receives.");
     }
     AcquireSRWLockExclusive(&g_lock);
     budget = BUDGET;
