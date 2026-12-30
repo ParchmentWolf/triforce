@@ -25,7 +25,8 @@ def package(tools):
     script = (ROOT / "scripts/linux/appimage.sh").read_text(encoding="utf-8")
     start = script.index("# ---- the tools (the sources")
     end = script.index("# ---- what it builds with", start)
-    subprocess.run(["bash", "-u", "-c", script[start:end]], cwd=ROOT, env=dict(os.environ, T=str(tools), VERSION="test"),
+    # (RENHDRUM=0: its library is a Rust build of its own, not this test's; the copies after it are)
+    subprocess.run(["bash", "-u", "-c", script[start:end]], cwd=ROOT, env=dict(os.environ, T=str(tools), VERSION="test", RENHDRUM="0"),
                    capture_output=True, text=True)
 
 
