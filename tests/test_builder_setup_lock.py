@@ -173,7 +173,8 @@ def exercise(label, holder, folder, other):
     try:
         check(said == "1", "%s: the first one takes the folder" % label)
         t0 = time.monotonic()
-        got = child(py, "install", folder.upper() + "\\", "1500")
+        # (the same folder spelled otherwise: on Windows upper-case and with a backslash, which names it too; elsewhere a slash)
+        got = child(py, "install", folder.upper() + "\\" if os.name == "nt" else folder + "/", "1500")
         took = time.monotonic() - t0
         check(got.startswith("error|Another Hookshot Builder setup is installing into") and folder.lower() in got.lower(),
               "%s: a second install fails, saying so and naming the folder (%s)" % (label, got[:160]))
