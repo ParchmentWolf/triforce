@@ -112,7 +112,9 @@ static const LinkPiece linkle_pieces[] = {
     {"child", "hair", "Mt_PantsParts_Player_Child_Alb", 28, 62, 0.25f},
     {"child", "eyes", "Mt_Feather_Player_Child_Alb", 0, 0, 0},
     {"adult", "eyes", "Mt_EyeIris_Linkle_Adult_Alb", 0, 0, 0},
-    {"adult", "navi", "Npc_Liri_Wings_Alb.00", 48, 88, 0.12f},
+    {"adult", "navi", "Mt_Hair_Dm_Npc_Liri_Alb", 0, 0, 0},   /* (Liri, her fairy: her body, her wings and their glow) */
+    {"adult", "navi", "Npc_Liri_Wings_Alb.00", 0, 0, 0},
+    {"adult", "navi", "Npc_Liri_Wings_Emc.00", 0, 0, 0},
     {"adult", "kokiri", "Mt_Vest_Player_Adult_Alb", 70, 130, 0.15f, 0.0f, 4, {{0, 0.24f, 0.47f, 0.555f}, {0.62f, 0, 0.97f, 0.26f}, {0, 0.555f, 0.28f, 0.885f}, {0.285f, 0.555f, 0.49f, 0.8f}}},   /* (one sheet for the whole of her, laid out alike for each tunic) */
     {"adult", "skirt", "Mt_Vest_Player_Adult_Alb", 0, 50, 0.3f, 0.1f, 1, {{0.48f, 0.555f, 0.85f, 0.68f}}},
     {"adult", "kokiri_shirt", "Mt_Vest_Player_Adult_Alb", 0, 360, 0, 0.1f, 2, {{0.46f, 0.25f, 0.685f, 0.555f}, {0.685f, 0.35f, 0.855f, 0.555f}}},
