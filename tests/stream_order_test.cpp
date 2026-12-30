@@ -73,6 +73,8 @@ struct State {
 };
 State the_state;
 State& st() { return the_state; }
+// ((Triforce) the pending scene still there (vk_temporal.cpp pre_scene_alive): no texture goes here
+bool pre_scene_alive(State& s) { return s.pre_scene != nullptr; }
 
 /* PRE_POINT */
 

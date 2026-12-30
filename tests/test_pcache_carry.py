@@ -433,7 +433,7 @@ def check_source():
     # translated shaders, nothing translated again; the carried run's warm names its compute programs, builds nothing into a
     # cache past what it may hold, and is looked at while it builds and once its workers are joined)
     in_order("vk_draw.cpp prepare_run", run, [
-        "const PrepareWhy why = prepare_check(",
+        "PrepareWhy why = prepare_check(",
         "if (!background && prepare_cs_again.exchange(false) && !warm_kept_computes(progress)) return false;",
         "if (why == PrepareWhy::None && !getenv(\"RX_VK_PREPARE_AGAIN\")) {",
         # (recorded as made, a carried cache found warm is written with the new stamp: no record says made over the old file)
@@ -492,7 +492,7 @@ def check_source():
         "if (pcache_carry_rebuild()) {",
         "fflush(stdout);",
         "prepared = prepare_run(progress, false);",
-        "if (prepared && !prepare_stopped()) predict_run(progress);",
+        "if (!prepare_stopped() && predict_before_title(prepared)) predict_run(progress);",
         "precompile_run(progress);",
         "pipeline_cache_save(true);",
     ])
