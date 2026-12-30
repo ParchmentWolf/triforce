@@ -11341,6 +11341,19 @@ struct HudMap {
         if (kx == 1.0f) d->AddCircleFilled(p, r, col, seg);
         else d->AddEllipseFilled(p, ImVec2(r * kx, r), col, 0.0f, seg);
     }
+    /// ((Triforce) a disc shaded from in at its middle to out at its edge, squeezed across as disc is)
+    void shaded(ImDrawList* d, ImVec2 p, float r, ImU32 in, ImU32 out, int seg) const {
+        const ImVec2 uv = d->_Data->TexUvWhitePixel;
+        d->PrimReserve(seg * 3, seg + 1);
+        const ImDrawIdx base = (ImDrawIdx)d->_VtxCurrentIdx;
+        d->PrimWriteVtx(p, uv, in);
+        for (int i = 0; i < seg; i++) {
+            const float a = 6.2831853f * (float)i / (float)seg;
+            d->PrimWriteVtx(ImVec2(p.x + std::cos(a) * r * kx, p.y + std::sin(a) * r), uv, out);
+        }
+        for (int i = 0; i < seg; i++)
+            d->PrimWriteIdx(base), d->PrimWriteIdx((ImDrawIdx)(base + 1 + i)), d->PrimWriteIdx((ImDrawIdx)(base + 1 + (i + 1) % seg));
+    }
     void ring(ImDrawList* d, ImVec2 p, float r, ImU32 col, int seg, float th) const {
         if (kx == 1.0f) d->AddCircle(p, r, col, seg, th);
         else d->AddEllipse(p, ImVec2(r * kx, r), col, 0.0f, seg, th);
@@ -11368,15 +11381,23 @@ void draw_hud_navi(ui::Ctx& c, const HudMap& m, ImVec2 p, float size);
 void draw_radial_dpad_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, float my, bool glyph) {
     static const float dx[4] = {0, 1, 0, -1}, dy[4] = {-1, 0, 1, 0};
     const float u = m.u, size = 40 * u;
-    if (glyph)
+    if (glyph) {   // (a D-pad's cross, as wide as the four rings it was: its rim, its body, each arm's arrow, its middle's dip)
+        const ImVec2 o = m.at(x, y, mx, my);
+        const float arm = 12.1f * u, half = 4.4f * u, rim = std::max(1.0f, 1.4f * u), round = 1.6f * u;
+        const auto bar = [&](float w, float h, float grow, ImU32 col) {
+            c.d->AddRectFilled(m.off(o, -w - grow, -h - grow), m.off(o, w + grow, h + grow), col, round + grow);
+        };
+        bar(arm, half, rim + 0.8f * u, ui::rgba(0, 0, 0, 150)), bar(half, arm, rim + 0.8f * u, ui::rgba(0, 0, 0, 150));   // (its shadow's edge)
+        bar(arm, half, rim, ui::rgba(150, 150, 150, 240)), bar(half, arm, rim, ui::rgba(150, 150, 150, 240));
+        bar(arm, half, 0, ui::rgba(52, 52, 52, 240)), bar(half, arm, 0, ui::rgba(52, 52, 52, 240));
+        m.shaded(c.d, o, half * 0.9f, ui::rgba(34, 34, 34, 240), ui::rgba(52, 52, 52, 240), 20);
         for (int d = 0; d < 4; d++) {
-            const ImVec2 q = m.at(x + dx[d] * 7.5f, y + dy[d] * 7.5f, mx, my);
-            m.disc(c.d, q, 4.6f * u, ui::rgba(40, 40, 40, 235), 24);
-            m.ring(c.d, q, 4.6f * u, ui::rgba(240, 240, 235), 24, 1.6f * u);
-            const float a = 2.2f * u, nx = -dy[d], ny = dx[d];
+            const ImVec2 q = m.off(o, dx[d] * arm * 0.62f, dy[d] * arm * 0.62f);
+            const float a = 2.4f * u, nx = -dy[d], ny = dx[d];
             c.d->AddTriangleFilled(m.off(q, dx[d] * a, dy[d] * a), m.off(q, -dx[d] * a * 0.6f + nx * a, -dy[d] * a * 0.6f + ny * a),
                                    m.off(q, -dx[d] * a * 0.6f - nx * a, -dy[d] * a * 0.6f - ny * a), ui::rgba(240, 240, 235));
         }
+    }
     // (a put's flight: from its radial menu slot or its pause menu place to its direction, eased out, shrinking to the
     // D-pad's size; the direction's own icon waits for it to land)
     int fly_dir = -1, fly_kind, fly_slot, fly_layout;
@@ -11523,7 +11544,7 @@ void draw_c_buttons(ui::Ctx& c, int page = 0) {
 void draw_c_buttons_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, float my) {
     static const float dx[3] = {-1, 1, 0}, dy[3] = {0, 0, 1};
     const float u = m.u, r = 18 * u, th = std::max(1.5f, 2.4f * u), size = 40 * u;
-    const ImU32 ink = ui::rgba(240, 240, 235), shade = ui::rgba(40, 40, 40, 160), edge = ui::rgba(0, 0, 0, 170);
+    const ImU32 ink = ui::rgba(240, 240, 235), edge = ui::rgba(0, 0, 0, 170);
     const bool n64 = opts.menu_1998 != 0;   // (Menu 1998: its icons' look, the counts at the bottom left)
     int fly_dir = -1, fly_kind, fly_slot, fly_layout;
     float fly_x, fly_y, fly_t;
@@ -11532,9 +11553,9 @@ void draw_c_buttons_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, 
     int count, max;
     for (int d = 0; d < 3; d++) {
         const ImVec2 p = m.at(x + dx[d] * 40, y + dy[d] * 40, mx, my);
-        m.disc(c.d, p, r, shade, 32);
-        m.ring(c.d, p, r + th * 0.5f, edge, 32, th * 1.8f);
-        m.ring(c.d, p, r, ink, 32, th);
+        // (a gray from its middle out, lighter to its edge: no white ring)
+        m.ring(c.d, p, r + th * 0.5f, edge, 40, th * 1.8f);
+        m.shaded(c.d, p, r + th * 0.5f, ui::rgba(52, 52, 52, 215), ui::rgba(150, 150, 150, 235), 40);
         const int dir = 4 + d;
         if (radial_menu_dpad_icon(dir, &tex, &count, &max)) {   // (its item over the ring, as the D-Pad's)
             float sz = size;
