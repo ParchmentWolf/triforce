@@ -92,7 +92,7 @@ void hos_gameplay_hud_toggle(void) {
     hos_log("hud: gameplay HUD %s", was ? "visible" : "hidden");
 }
 
-enum { HUD_HEALTH, HUD_ITEMS, HUD_ACTION, HUD_GROUPS };
+enum { HUD_HEALTH, HUD_ITEMS, HUD_ACTION, HUD_DPAD, HUD_GROUPS };   /* ((Triforce) HUD_DPAD: the game's D-pad, Pa_GuideCross_00 */
 typedef struct { float scale, x, y; } HudTransform;
 static const HudTransform identity = {1.0f, 0.0f, 0.0f};
 enum { MAP_UNSCOPED, MAP_MINIMAP, MAP_PAGE };
@@ -410,6 +410,7 @@ static void classify(Node *n, uint64_t pane, uint64_t layout) {
     if (guest_is(lname, "PlayerStatus_00")) {
         if (guest_is(pname, "Pa_HeartGauge_00") || guest_is(pname, "Pa_MpGauge_00")) n->custom_group = HUD_HEALTH + 1;
         else if (guest_is(pname, "Pa_SelectItem_00")) n->custom_group = HUD_ITEMS + 1;
+        else if (guest_is(pname, "Pa_GuideCross_00")) n->custom_group = HUD_DPAD + 1;
     } else if (n->action_layout && guest_is(pname, "N_PosType_00")) n->custom_group = HUD_ACTION + 1;
     for (int i = 0; i < COUNT(RULES) && pname; i++)
         if (guest_is(lname, RULES[i].layout) && guest_is(pname, RULES[i].pane)) n->rule = RULES[i].rule;
@@ -1307,11 +1308,13 @@ void hos_wide_ui_tick(void) {
         viewport_y = qy > 0.0f ? CANVAS_HALF_Y / qy : CANVAS_HALF_Y;
         group_placement[HUD_HEALTH] = rx_option(HOS_OPT_HUD_HEALTH, HOS_HUD_DEFAULT_PLACEMENT);
         group_placement[HUD_ITEMS] = group_placement[HUD_ACTION] = rx_option(HOS_OPT_HUD_BUTTONS, HOS_HUD_DEFAULT_PLACEMENT);
+        group_placement[HUD_DPAD] = rx_option(HOS_OPT_HUD_DPAD, HOS_HUD_DEFAULT_PLACEMENT);
     }
     const int map_placement = custom ? rx_option(HOS_OPT_HUD_MINIMAP, HOS_HUD_DEFAULT_PLACEMENT) : HOS_HUD_DEFAULT_PLACEMENT;
     __atomic_store_n(&hud_minimap_placement, map_placement, __ATOMIC_RELAXED);
     const int place_groups = custom && (group_placement[HUD_HEALTH] != HOS_HUD_DEFAULT_PLACEMENT ||
-                                        group_placement[HUD_ITEMS] != HOS_HUD_DEFAULT_PLACEMENT);
+                                        group_placement[HUD_ITEMS] != HOS_HUD_DEFAULT_PLACEMENT ||
+                                        group_placement[HUD_DPAD] != HOS_HUD_DEFAULT_PLACEMENT);
     const int transform = place_groups || map_placement != HOS_HUD_DEFAULT_PLACEMENT;
     const int on = transform || ex != 0.0f || ey != 0.0f || fit != 1.0f || menus;
     if (on) __atomic_store_n(&ui_ever, 1, __ATOMIC_RELEASE);

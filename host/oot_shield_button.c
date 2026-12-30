@@ -165,28 +165,20 @@ void hos_oot_agony_place(Ctx *c) {
     if (!screen || ld64(screen + 0x28) != g_layout || ld64(screen + 0x330) != g_dpad) return;
     float side[4] = {0.0f, 0.0f, hos_wide_ui_side(), 0.0f};   /* (the D-pad's move, x and y; the C buttons') */
     hos_wide_ui_moved(g_cross, &side[0], &side[1]);
-    if (g_navi_node && readable(g_navi_node + 0x6c, 8)) {
-        /* (the C buttons' up over the ZR item's place with the Shield button ZR; under the ZR item otherwise, the C buttons there
-           127.5 lower and 2.5 further left at 720p: 3 of the layout's units to a pixel) */
-        /* (the Assignable+Navi D-pad's up: from its right, about 35 left and 9 up at 720p, the renderer's D-pad 36 under the game's) */
-        const int zr = setting(), cbtn = hos_rstick_c(), up = !cbtn && hos_dpad_navi();
-        /* (at the C buttons, 1 left and 7.2 up of 720p's pixels more: their middle, 1% of the screen higher) */
-        float dx = cbtn ? (zr ? 3155.0f : 3154.5f) : up ? -106.0f : 0.0f, dy = cbtn ? (zr ? 306.0f : -6.9f) : up ? 28.0f : 0.0f;
-        if (cbtn) {   /* (her own move as the plan has it, her D-pad's when she is not noted) */
-            float nx, ny;
-            if (!hos_wide_ui_moved(g_navi_node, &nx, &ny)) nx = side[0], ny = side[1];
-            dx += side[2] - nx, dy += side[3] - ny;
-        }
-        g_navi_put[0] = g_navi_at[0] + dx, g_navi_put[1] = g_navi_at[1] + dy;
-        {
-            static float told[4];
-            const float now[4] = {g_navi_at[0], g_navi_at[1], g_navi_put[0], g_navi_put[1]};
-            if (memcmp(now, told, sizeof now))
-                memcpy(told, now, sizeof now), hos_log("shield button: Navi's icon from %.1f %.1f to %.1f %.1f (it was at %.1f %.1f)", now[0],
-                                                       now[1], now[2], now[3], ((const float *)GP(g_navi_node + 0x6c))[0],
-                                                       ((const float *)GP(g_navi_node + 0x6c))[1]);
-        }
+    if (g_navi_node && readable(g_navi_node + 0x6c, 8) && readable(g_navi_node + 168, 4)) {
+        /* ((Triforce) Navi at the C buttons' up (the R Stick Mode's) or the Assignable+Navi D-pad's up: drawn by the renderer
+           (gpu/vk/vk_menu.cpp draw_hud_navi), the game's own icon hidden where the layout put it, her glow still read from it
+           (hos_navi_has_advice); shown again otherwise */
+        static int navi_hid;
+        const int mine = hos_rstick_c() || hos_dpad_navi();
+        uint32_t *flags = (uint32_t *)GP(g_navi_node + 168);
+        g_navi_put[0] = g_navi_at[0], g_navi_put[1] = g_navi_at[1];
         pane_place(c, g_navi_node, g_navi_put[0], g_navi_put[1]);
+        if (mine && (*flags & 1)) {
+            *flags &= ~1u;
+            if (!navi_hid) hos_log("shield button: the HUD's Navi icon hidden: drawn at the %s's up", hos_rstick_c() ? "C buttons" : "D-pad");
+            navi_hid = 1;
+        } else if (!mine && navi_hid) *flags |= 1u, navi_hid = 0, hos_log("shield button: the HUD's Navi icon shown again");
     }
     if (g_agony && readable(g_agony + 0x6c, 8)) {
         static const float up = 312.5f;   /* (the D-pad's room, in the pane's units) */
@@ -195,6 +187,12 @@ void hos_oot_agony_place(Ctx *c) {
     }
     const MkwVkRadialMenu *w = rx_radial_menu();
     if (w && w->hud_moves) w->hud_moves(side[0], side[1], side[2], side[3]);
+    {   /* ((Triforce) Navi's glow, for the renderer's Navi (gpu/vk/vk_menu.cpp draw_hud_navi) */
+        static int told = -1;
+        const int advice = readable(g_navi_node + 0x334, 4) && *(const float *)GP(g_navi_node + 0x334) > 0.5f;   /* (her glow, as hos_navi_has_advice) */
+        if (w && w->navi_advice) w->navi_advice(advice);
+        if (advice != told) told = advice, hos_log("shield button: Navi %s", advice ? "has something to say" : "has nothing to say");
+    }
     static int log_moves = -1;
     if (log_moves < 0) log_moves = getenv("HOS_SHIELD_BUTTON_LOG") != NULL;
     static float told[4];
