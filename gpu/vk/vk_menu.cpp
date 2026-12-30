@@ -11554,8 +11554,10 @@ void draw_c_buttons_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, 
     for (int d = 0; d < 3; d++) {
         const ImVec2 p = m.at(x + dx[d] * 40, y + dy[d] * 40, mx, my);
         // (a gray from its middle out, lighter to its edge: no white ring)
-        m.ring(c.d, p, r + th * 0.5f, edge, 40, th * 1.8f);
-        m.shaded(c.d, p, r + th * 0.5f, ui::rgba(52, 52, 52, 215), ui::rgba(150, 150, 150, 235), 40);
+        const ImU32 rim = ui::rgba(150, 150, 150, 235);
+        m.ring(c.d, p, r + th * 0.5f, edge, 64, th * 1.8f);
+        m.shaded(c.d, p, r, ui::rgba(52, 52, 52, 215), rim, 64);
+        m.ring(c.d, p, r, rim, 64, std::max(1.2f, th * 0.6f));   // (its edge smoothed: the shaded disc has none of the lines' softening)
         const int dir = 4 + d;
         if (radial_menu_dpad_icon(dir, &tex, &count, &max)) {   // (its item over the ring, as the D-Pad's)
             float sz = size;
@@ -11575,9 +11577,7 @@ void draw_c_buttons_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, 
         const float a = 7.0f * u, nx = -dy[d], ny = dx[d];
         const ImVec2 tip = m.off(p, dx[d] * a, dy[d] * a), base = m.off(p, -dx[d] * a * 0.6f, -dy[d] * a * 0.6f);
         const ImVec2 b1 = m.off(base, nx * a * 0.75f, ny * a * 0.75f), b2 = m.off(base, -nx * a * 0.75f, -ny * a * 0.75f);
-        c.d->AddTriangleFilled(m.off(tip, dx[d] * th, dy[d] * th), m.off(b1, nx * th - dx[d] * th, ny * th - dy[d] * th),
-                               m.off(b2, -nx * th - dx[d] * th, -ny * th - dy[d] * th), edge);
-        c.d->AddTriangleFilled(tip, b1, b2, ink);
+        c.d->AddTriangleFilled(tip, b1, b2, ink);   // (on the ring's dark middle: no outline, which showed over its lighter edge)
     }
 }
 
