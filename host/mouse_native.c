@@ -229,14 +229,18 @@ void hos_mouse_camera(uint64_t cam) {
     camera_state_note(cam);
     /* (read at every update, whatever the camera's state or the row: a load may pass while another camera has the view) */
     const int settling_now = settling();
-    {   /* ((Triforce) the R Stick Mode C buttons' first person (host/oot_first_person.c): the camera's own yaw turned with the view, by the
+    /* (no recording written or played: as before, the mouse camera's row first, and nothing of the guest's read while it is
+       off. With one, every update goes through it, the native camera on or not) */
+    const int recorded = hos_input_movie_active();
+    int native = recorded ? -1 : native_on();
+    {   /* ((Triforce) not in an input recording (its own decisions). The R Stick Mode C buttons' first person (host/oot_first_person.c): the camera's own yaw turned with the view, by the
            offset between it and the camera's way when first person began, so it is behind Link when first person ends */
         int oot_fp_yaw(double *yaw_deg, double *view0_deg, unsigned *begun);
         static unsigned for_begun;
         static double off;
         double yaw, view0;
         unsigned begun;
-        if (looks_like_camera(cam) && oot_fp_yaw(&yaw, &view0, &begun)) {
+        if (!recorded && looks_like_camera(cam) && oot_fp_yaw(&yaw, &view0, &begun)) {
             if (begun != for_begun) for_begun = begun, off = getf(cam + YAW_AT) - view0;
             float y = (float)(yaw + off);
             while (y > 180.0f) y -= 360.0f;
@@ -257,13 +261,9 @@ void hos_mouse_camera(uint64_t cam) {
     {   /* ((Triforce) the R Stick Mode C buttons' follow camera, the N64's: the view eased round behind Link (host/oot_camera_follow.c) */
         int hos_oot_camera_follow(uint64_t cam);
         void hos_oot_ess_frame(void);   /* (ESS Turning's steps, host/oot_ess.c) */
-        if (!settling_now) hos_oot_ess_frame();
-        if (looks_like_camera(cam) && !settling_now && hos_oot_camera_follow(cam)) target_ok = 0;
+        if (!settling_now && !recorded) hos_oot_ess_frame();
+        if (!recorded && looks_like_camera(cam) && !settling_now && hos_oot_camera_follow(cam)) target_ok = 0;
     }
-    /* (no recording written or played: as before, the mouse camera's row first, and nothing of the guest's read while it is
-       off. With one, every update goes through it, the native camera on or not) */
-    const int recorded = hos_input_movie_active();
-    int native = recorded ? -1 : native_on();
     /* ((Triforce, 12-04) the Camera follows again row (above): whatever the mouse camera's row says; nothing of the guest's
        read while the row is Off, and none of it during an input recording (its own decisions) */
     if (!recorded && follow_after_ms() > 0 && looks_like_camera(cam)) camera_follow_again(cam);

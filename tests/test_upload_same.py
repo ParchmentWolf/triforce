@@ -119,8 +119,9 @@ def main():
     check(inner.count("same_snap_read(") == 2, "upload_inner reads the check's copy elsewhere than its CPU path's two reads")
     # (the units are upload_inner's rows: the same condition for going by rows, the same row size)
     units = block(tex, "void same_units(const Texture& tex, std::vector<upload_same::Unit>& u) {")
-    check("if (!dirty || linear || tex.astc || widen_from || g.td > 1 || g.tile_d) {" in inner and
-          "const bool rows = !(linear || tex.astc || widen_from || g.td > 1 || g.tile_d);" in units,
+    check("const bool texels = tex.astc || tex.dec_bc;" in inner and   # ((Triforce) a dyed character's BC decoded as ASTC is
+          "if (!dirty || linear || texels || widen_from || g.td > 1 || g.tile_d) {" in inner and
+          "const bool rows = !(linear || tex.astc || tex.dec_bc || widen_from || g.td > 1 || g.tile_d);" in units,
           "same_units goes by rows where upload_inner does not, or the other way")
     check("const uint64_t row_bytes = gobs_x * (512ull << (g.tile_h + g.tile_d));" in inner and
           "rows ? gobs_x * (512ull << g.tile_h) : span" in units, "same_units' rows are not upload_inner's")
@@ -138,7 +139,7 @@ def main():
           "same_wanted takes ASTC other than of a 2D image, or not behind RX_VK_UPLOAD_SAME_ASTC, or a BC3 image not from ASTC")
     check("(!tex.astc && !is_bc(tex.format) && !is_astc(tex.format) && tex.guest_size >= (8u << 20))" in wanted,
           "same_wanted's 8 MB rule refuses decoded ASTC (RGBA8) or no longer refuses the uncompressed")
-    check("if (tex.astc && (up_route = UP_ASTC, upload_astc_gpu(tex, total, dirty))) return true;" in inner,
+    check("if (tex.astc && !tex.dye_id && (up_route = UP_ASTC, upload_astc_gpu(tex, total, dirty))) return true;" in inner,   # ((Triforce) a dyed one decoded on the CPU
           "upload_inner no longer sends ASTC to upload_astc_gpu first")
     astc_on = block(tex, "bool upload_same_astc_on() {")
     check('getenv("RX_VK_UPLOAD_SAME_ASTC")' in astc_on and 'atoi(getenv("RX_VK_UPLOAD_SAME_ASTC")) != 0' in astc_on,
@@ -243,7 +244,7 @@ def main():
           "memory_has_shadow(tex.gpu, total)" in live and "if (!tex.gpu || tex.astc || tex.bc) return false;" in live,
           "upload_reads_live does not ask upload_inner's GPU-read ways their own checks")
     inner = block(tex, "bool upload_inner(Texture& tex, const Ranges* dirty) {")
-    check("if (!tl_up_redirect && !(tex.gpu < (1ull << 40) && memory_has_shadow(tex.gpu, total)) && upload_unswizzle_gpu(tex, total, dirty))" in inner
+    check("if (!tex.dye_id && !tl_up_redirect && !(tex.gpu < (1ull << 40) && memory_has_shadow(tex.gpu, total)) && upload_unswizzle_gpu(tex, total, dirty))" in inner   # ((Triforce) a dyed one on the CPU
           and "if (!tl_up_redirect && upload_all_zero(tex, total, dirty, widen_from != 0)) return true;" in inner and
           inner.count("upload_unswizzle_gpu(") == 1 and inner.count("upload_all_zero(") == 1,
           "upload_inner may read a redirected upload on the GPU")

@@ -13316,11 +13316,11 @@ void menu_init() {
             if (!strcmp(line, "fullscreen_screen_name")) fs_screen_want = fs_key(mic_key(eq + 1));   // ((Triforce) 11-24: the Fullscreen screen, by its name)
         }
         fclose(f);
+        rt_row_set(nullptr);   // ((Triforce, 12-08) the Ray tracing row: the preset its page's rows match as read, else Custom)
         if (!new_dpad && old_dpad > 0) opts.radial_dpad = old_dpad == 1 ? 3 : 2;   // ((Triforce) 12-02: the rows' new orders)
         if (!new_scheme && old_scheme >= 0) opts.vr_scheme = old_scheme == 1 ? 0 : 1;
         if (!new_overlay && old_radial >= 0) opts.radial_menus = old_radial ? 1 : 0;
         if (overlay_raw == 2 && !has_1998) opts.menu_1998 = 1, opts.radial_menus = 0;   // ((Triforce, 12-13) the N64 menu on Start
-        rt_row_set(nullptr);   // ((Triforce, 12-08) the Ray tracing row: the preset its page's rows match as read, else Custom)
         {   // ((Triforce) 11-24) the Fullscreen screen found by its name and size where it is now; gone: Automatic
             // ((Triforce, 12-05) and by the file's own number first: 0 is Automatic whatever name an earlier choice left (Setup
             // writes the number alone, and a player who set Automatic there still got "monitor 2" from the old name), and a number
