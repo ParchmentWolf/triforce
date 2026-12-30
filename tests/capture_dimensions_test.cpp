@@ -44,6 +44,9 @@ VKAPI_ATTR void VKAPI_CALL vkDestroyImageView(VkDevice,VkImageView,const VkAlloc
 /* SETUP */
 thread_local bool smooth_mine = false;   // ((Triforce) vk_replay.cpp: the present under way is the game's own, for Frame pacing)
 void present_image(VkImage,uint32_t,uint32_t,const int*,VkImageView) { presented++; }
+uint64_t present_check_frame = 0;   // ((Triforce) vk_replay.cpp: the game frame a present shows, and DLSS frame generation's picture)
+bool present_dlssg_picture = false, dlssg_picture = false;
+uint64_t presents = 0;
 void tick() {
     VkImage src=reinterpret_cast<VkImage>(uintptr_t(0xff)); const char* shots="test";
     uint32_t sw=1720,sh=720; const int* crop=nullptr; VkImageView direct_view{}; bool interpolated=false;
