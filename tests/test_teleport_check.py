@@ -82,6 +82,9 @@ static int oot_gamedata_string(Ctx *c, uint32_t hash, char *out, size_t size) {
 static int oot_gamedata_bool(Ctx *c, uint32_t hash, int *out) { (void)c; *out = hash == 0xef2b60c2u ? loading_now : 0; return 1; }
 typedef struct { const char *adult_banc; } OotDestination;
 static const OotDestination oot_destinations[] = {{"Kokiri_Adult"}, {"Kakariko_Adult"}, {"Lake_Adult"}, {"Market_Adult"}};
+/* ((Triforce) the game data a teleport sets before it is asked (hos_main.c oot_gd_set through the GameDataMgr): taken here */
+#define OOT_GAMEDATA_SLOT 2
+static int oot_gd_set(Ctx *c, uint64_t mgr, uint32_t hash, uint32_t value, int is_bool) { (void)c, (void)mgr, (void)hash, (void)value, (void)is_bool; return 1; }
 @STATE@
 @PRELUDE@
     const char *banc = crawl_banc ? crawl_banc : oot_destinations[index].adult_banc, *start = "Start", *boot = "Boot", *event = "Event";
@@ -196,7 +199,9 @@ def main():
     sequence = (SEQUENCE.replace("@STATE@", state).replace("@PRELUDE@", prelude).replace("@SENT@", sent)
                 .replace("@FOLLOWUP@", followup))
     ok = True
-    if "    oot_teleport_followup(c, actor);\n    oot_bench_tick(c, actor, now);" not in src:
+    # ((Triforce) Moon Jump's read of the game's Swap Jump Controls may stand between them
+    fu, bt = src.find("    oot_teleport_followup(c, actor);\n"), src.find("    oot_bench_tick(c, actor, now);")
+    if fu < 0 or bt < fu:
         print("FAIL: the player's update gives the follow-up Link's actor, to send the request with, before the benchmark's tour")
         ok = False
     # (the tour's own retry, which the follow-up leaves the tour's requests to: host/hos_bench.c)
