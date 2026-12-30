@@ -4,6 +4,9 @@
 #endif
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include "n64_rules.h"
+#include "sharpen_rules.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -29,6 +32,10 @@ constexpr int VK_FORMAT_R8G8B8A8_UNORM = 7, VK_IMAGE_LAYOUT_GENERAL = 8, VK_IMAG
 constexpr int VK_IMAGE_USAGE_SAMPLED_BIT = 1, VK_IMAGE_USAGE_TRANSFER_DST_BIT = 2;
 constexpr int VK_IMAGE_USAGE_STORAGE_BIT = 4, VK_IMAGE_USAGE_TRANSFER_SRC_BIT = 8;
 const uint32_t FG_SCALE_COMP_SPV[] = {123};
+// ((Triforce) AMD FSR 1's two passes, set up beside the scale filter (Upscaling 3): made here, not counted as the filter's; its
+// point sampler refused, so FSR 1 is not set up and the scale's images are the filter's alone
+const uint32_t FSR1_EASU_COMP_SPV[] = {124}, FSR1_RCAS_COMP_SPV[] = {125};
+using VkFormat = int;
 struct Img { VkImage image = 0; VkImageView view = 0; };
 struct Pipe { uint64_t set = 0, layout = 0, pipe = 0; };
 struct VkSamplerCreateInfo {
@@ -38,7 +45,26 @@ struct VkSamplerCreateInfo {
 struct Offset { int x = 0, y = 0, z = 0; };
 struct Layers { int aspect = 0, level = 0, first = 0, count = 0; };
 struct VkImageBlit { Layers srcSubresource, dstSubresource; Offset srcOffsets[2], dstOffsets[2]; };
-struct { int upscale = 0, sharpness = 0, framegen = 0; } opts;
+struct { int upscale = 0, sharpness = 0, framegen = 0, colour_vision = 0; } opts;
+// ((Triforce) what the scale asks since: no colour vision correction, no DLSS frame generation, no HDR Native picture
+namespace colour_vision { inline bool enabled(int) { return false; } }
+// ((Triforce) N64 Classic's TV, the HDR picture's own scale, the temporal upscalers' sharpening: none here
+namespace n64_rules = ::mkwvk::n64_rules;
+namespace sharpen_rules = ::mkwvk::sharpen_rules;
+n64_rules::Look n64_look() { return {}; }
+n64_rules::AnimFrame n64_anim() { return {}; }
+bool n64_tv_now(bool) { return false; }
+int n64_shown() { return 0; }
+void n64_screen_drawn(float, float, float) {}
+bool init_tv() { return false; }
+bool init_scale_pq() { return false; }
+VkImageView menu_tv_layer(VkCommandBuffer) { return VK_NULL_HANDLE; }
+bool temporal_sharpens_3d() { return false; }
+constexpr int VK_FORMAT_R16G16B16A16_SFLOAT = 97;
+namespace dlssg { inline bool active() { return false; } }
+inline bool init_cv() { return false; }
+std::atomic<bool> present_native_pq{false};
+int framegen_row_now() { return opts.framegen; }
 struct SpyMutex {
     bool held = false;
     void lock() { CHECK(!held); held = true; }
@@ -63,11 +89,13 @@ int dispatched_side = -1;
 VkImageView sampled_view = 0;
 VkImageBlit last_blit;
 bool make_pipe(Pipe& p, const uint32_t* code, size_t bytes, std::initializer_list<int> types, uint32_t push) {
+    if (code == FSR1_EASU_COMP_SPV || code == FSR1_RCAS_COMP_SPV) { p.set = 1; p.layout = 2; p.pipe = 3; (void)bytes, (void)types, (void)push; return true; }
     CHECK(code == FG_SCALE_COMP_SPV && bytes == sizeof FG_SCALE_COMP_SPV && types.size() == 3 && push == 20);
     CHECK(*types.begin() == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && *(types.begin() + 1) == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
     ++pipe_calls; p.set = 1; p.layout = 2; p.pipe = pipe_fail ? 0 : 3; return !pipe_fail;
 }
 int vkCreateSampler(int, const VkSamplerCreateInfo* s, void*, VkSampler* out) {
+    if (s->magFilter == VK_FILTER_NEAREST && s->minFilter == VK_FILTER_NEAREST) return *out = 0, -1;   // ((Triforce) RCAS's point sampler: not made, FSR 1 not set up
     CHECK(s->magFilter == VK_FILTER_LINEAR && s->minFilter == VK_FILTER_LINEAR);
     ++sampler_calls; *out = sampler_fail ? 0 : 4; return sampler_fail ? -1 : VK_SUCCESS;
 }
@@ -106,7 +134,8 @@ void pass(int, const Pipe& p, std::initializer_list<std::pair<VkImageView, VkSam
     dispatched_side = pc.side; dispatched_x0 = pc.x0; dispatched_x1 = pc.x1;
     dispatched_w = w; dispatched_h = h; sampled_view = b.begin()->first;
 }
-void logf(const char*, ...) { CHECK(dispatches > 0); ++logs; }
+// ((Triforce) the Sharpness row's own line, said as it is read (before any pass), and FSR 1 not set up: not the scale's
+void logf(const char* f, ...) { if (std::strstr(f, "Sharpness") || std::strstr(f, "AMD FSR 1")) return; CHECK(dispatches > 0); ++logs; }
 // PRODUCTION_FUNCTIONS
 void reset() {
     scale = {}; fg = {}; opts = {}; wide_now = WideSides{}; dev.push_descriptor = true; vkCmdPushDescriptorSetKHR = true;
@@ -133,7 +162,7 @@ int main() {
         CHECK(pipe_calls == 1 && sampler_calls == 1 && dispatches == 1 && image_calls == 1);
         CHECK(dispatched_mode == mode && dispatched_sharp == (mode ? 0.0f : 0.37f));
         CHECK(dispatched_w == 2560 && dispatched_h == 1440 && sampled_view == 12);
-        CHECK(made_usage == (VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT));
+        CHECK(made_usage == (VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
         CHECK(draw()); CHECK(pipe_calls == 1 && sampler_calls == 1 && image_calls == 1);
         CHECK(!fg.init && !fg.thread_started && !framegen_on());
         opts.upscale = opts.sharpness = 0; CHECK(!draw());
