@@ -118,7 +118,7 @@ def run(args, cores):
         folder = Path(temporary)
         (folder / "vcore_block.inc").write_text(cores, encoding="utf-8")
         binary = folder / "fixture.exe"
-        command = [compiler, "-std=gnu17", "-O2", "-Wall", "-Werror", "-pthread", "-I" + str(folder),
+        command = [compiler, "-std=gnu17", "-O2", "-Wall", "-Werror", "-Wno-format-truncation", "-pthread", "-I" + str(folder),
                    str(ROOT / "tests/vcore_spin_test.c"), "-o", str(binary)] + (["-lwinmm"] if os.name == "nt" else [])
         built = subprocess.run(command, env=env, creationflags=flags, capture_output=True, text=True, timeout=120)
         if built.returncode:

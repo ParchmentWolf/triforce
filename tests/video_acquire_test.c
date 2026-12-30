@@ -5,6 +5,7 @@
 
    video_acquire_test <case>: empty (nothing will come), stopped (a Stop, then nothing), resubmit (a Stop, a submission,
    a picture 30 ms later), pending (a picture 60 ms later), noslot (no buffer registered). One RESULT line. */
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

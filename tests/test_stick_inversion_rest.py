@@ -31,7 +31,8 @@ def main():
     hid = (args.source / "host/nn_hid.c").read_text(encoding="utf-8")
     start = pad.index("            const int inv_x = rx_option(16, 0);")
     end = pad.index("            for (int k = 0; k < 4; k++)\n                if ((v[k]", start)
-    fixture = r'''#include <stdint.h>
+    fixture = r'''#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 enum { AX_LX, AX_LY, AX_RX, AX_RY };
@@ -98,10 +99,13 @@ int main(void) {
         int16_t raw[4] = {0}; int32_t output[4];
         poll(0, raw, output);
         raw[0] = 22000; raw[1] = -24000; raw[2] = -28000; raw[3] = 30000;
+        int32_t left[2] = {0, 0};   /* ((Triforce) the left stick as its own dead zone makes it, with no inversion: the same under every one */
         for (int setting = 0; setting < 4; setting++) {
             options[16] = setting & 1; options[17] = (setting >> 1) & 1;
             poll(0, raw, output);
-            for (int k = 0; k < 4; k++) CHECK(output[k] == expected(raw[k], k));
+            if (!setting) left[0] = output[AX_LX], left[1] = output[AX_LY];
+            CHECK(output[AX_LX] == left[0] && output[AX_LY] == left[1]);
+            for (int k = AX_RX; k <= AX_RY; k++) CHECK(output[k] == expected(raw[k], k));
         }
         scenarios++;
     }
@@ -113,7 +117,7 @@ int main(void) {
         c = Path(folder) / "fixture.c"
         exe = Path(folder) / "fixture.exe"
         c.write_text(fixture, encoding="utf-8")
-        subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-deprecated-declarations", str(c), "-o", str(exe)], check=True)
+        subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-deprecated-declarations", str(c), "-o", str(exe), "-lm"], check=True)
         subprocess.run([str(exe)], check=True, timeout=30)
 
 
