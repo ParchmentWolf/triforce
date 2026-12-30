@@ -504,6 +504,21 @@ static int carrying(void) {
     return carry && !ending;
 }
 
+/* ((Triforce) the N64's jump slash: something to swing out (his arms' CommonUpper: the sword, a stick, the hammer), nothing
+   carried, no ranged item aimed, A with nothing else to do */
+static int melee_out(void) {
+    void oot_link_names(char names[512]);
+    int oot_aim_mode(void);
+    char names[512];
+    oot_link_names(names);
+    const uint64_t c107 = oot_link_c107();
+    return strstr(names, " CommonUpper ") && !carrying() && !oot_aim_mode() && readable(c107 + 0x1850, 4) &&
+           !*(const uint32_t *)GP(c107 + 0x1850);
+}
+#define JUMP_HOLD_NS 50000000LL    /* (the jump slash: A kept back this long, the Z stance on first) */
+#define JUMP_PRESS_NS 150000000LL  /* (then A pressed until this, however short the player's tap) */
+#define JUMP_NS 400000000LL        /* (ZL and the stick ahead the game's until this) */
+
 void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) {
     {
         void hos_oot_death_frame(uint64_t *buttons, int32_t stick[4]);
@@ -591,10 +606,29 @@ void hos_oot_shield_pad(uint64_t *buttons, int32_t stick[4]) {
             stick[0] = 0, stick[1] = (int32_t)(m > 32767 ? 32767 : m);
         } else if (x * x + y * y > (int64_t)6000 * 6000) oot_strafe();
     }
+    static int64_t jump_at;   /* ((Triforce) the jump slash's start, 0 none */
+    {   /* ((Triforce) the N64's jump slash: ZL alone (the lock-on's, no shield), the stick let go or ahead, something to swing out:
+           A's press is the game's Z stance's forward A. ZL is the game's and the stick ahead for its length, A kept back at first
+           so the stance is on when it comes, then pressed for a while whatever the tap */
+        const int64_t t = hos_now_ns();
+        const int64_t x = left[0], y = left[1];
+        const int still = x * x + y * y < (int64_t)8000 * 8000, ahead = y > 0 && (x < 0 ? -x : x) * 1000 < y * 414;
+        if ((fresh & PAD_A) && zl_mine && !zr_kept && play && !stab && (still || ahead) && melee_out()) {
+            jump_at = t;
+            if (getenv("HOS_SHIELD_BUTTON_LOG")) hos_log("shield button: ZL and A: the jump slash");
+        }
+        if (jump_at && t - jump_at > JUMP_NS) jump_at = 0;
+        if (jump_at) {
+            *buttons |= PAD_ZL, lock = 0;
+            stick[0] = 0, stick[1] = 32767;
+            if (t - jump_at < JUMP_HOLD_NS) *buttons &= ~PAD_A;
+            else if (t - jump_at < JUMP_PRESS_NS) *buttons |= PAD_A;
+        }
+    }
     {   /* (the standing roll: A, Link standing in the Z stance or with the lock-on alone, the stick let go, A's action none) */
         static int a_kept;   /* (the A press now held is the roll's: kept from the game) */
         const int64_t t = hos_now_ns();
-        if (fresh & PAD_A) {
+        if ((fresh & PAD_A) && !jump_at) {
             a_kept = 0;
             const uint64_t c107 = oot_link_c107(), actor = c107 ? ld64(c107 + 0x18) : 0, yaw_at = c107 ? ld64(c107 + 0x90) : 0;
             const int held = guard || (now & PAD_ZL) != 0;   /* (the shield alone, ZL, or both: never with nothing held) */
