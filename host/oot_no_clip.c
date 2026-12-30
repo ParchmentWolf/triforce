@@ -312,8 +312,7 @@ static void moon_jump(Ctx *c, uint64_t controller, int event, int64_t now) {
     float v[3];
     for (int i = 0; i < 3; i++) v[i] = ld_f(c, body + 0xe0 + 4ULL * i);
     static float put[2];     /* (the speed across set the frame before: still there, the game kept it) */
-    static int64_t told_at;
-    if (!flying) own[0] = v[0], own[1] = v[2], put[0] = v[0], put[1] = v[2], flying = 1, told_at = 0;   /* (from the jump's own way) */
+    if (!flying) own[0] = v[0], own[1] = v[2], put[0] = v[0], put[1] = v[2], flying = 1;   /* (from the jump's own way) */
     const int kept = fabsf(v[0] - put[0]) < 0.3f && fabsf(v[2] - put[1]) < 0.3f;
     const float blend = 1.0f - expf(-10.0f * dt), turn = 1.0f - expf(-8.0f * dt);   /* (a quarter of a second to the stick's way) */
     float wx = 0, wz = 0;
@@ -332,11 +331,6 @@ static void moon_jump(Ctx *c, uint64_t controller, int event, int64_t now) {
         Ctx call = *c;
         call.x[31] = sp;
         oot_call(&call, CHANGE_POSITION, controller, sp, 0, 0);
-    }
-    if (now - told_at > 1000000000LL) {
-        hos_log("cheats: Moon Jump: his speed across %.2f %.2f, the game's %.2f %.2f: %s", own[0], own[1], gx, gz,
-                kept ? "kept as set" : "set again by the game: he is moved to ours");
-        told_at = now;
     }
     v[0] = own[0], v[2] = own[1], put[0] = own[0], put[1] = own[1];
     set_speed(c, controller, v);
