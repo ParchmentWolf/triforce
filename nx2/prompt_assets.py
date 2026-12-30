@@ -709,11 +709,13 @@ def guide_frame_at(where, group):
 
 # (Triforce, 11-22, the performance audit's IO-42, after Source A's) The lines that stay, widened (a 9 by 9 maximum, what a
 # route pays to cross), kept for the last image asked: every route of one line is given the same image (guide_layers: the
-# frames and each pad input's line), and each widened it again, 37 times for one face where 5 images differ. One entry,
+# frames and each pad input's line), and each widened it again, 37 times for one face where 5 images differ. An entry
 # by the image's id, holding the image itself: the entry is used only when it is that very object, so an id given again
 # to another image misses, and no step here changes an image in place. HOOKSHOT_PROMPTS_WIDEN_EACH=1 (read once):
-# widened at every route, as before.
+# widened at every route, as before. ((Triforce) the last _WIDEN_KEEP images, not the last one: guide_layers comes back to
+# an image after another's routes, and a face has 7 of them now)
 _WIDENED = {}
+_WIDEN_KEEP = 8
 WIDEN_EACH = os.environ.get("HOOKSHOT_PROMPTS_WIDEN_EACH", "0") not in ("", "0")
 
 
@@ -725,9 +727,11 @@ def guide_widened(stays):
     if held is not None and held[0] is stays:
         return held[1]
     st = np.asarray(stays.filter(ImageFilter.MaxFilter(9)))
-    _WIDENED.clear()
+    _WIDENED.pop(id(stays), None)   # (an entry under this id that held another image: replaced, as the newest)
     if not WIDEN_EACH:
         _WIDENED[id(stays)] = (stays, st)
+        while len(_WIDENED) > _WIDEN_KEEP:
+            del _WIDENED[next(iter(_WIDENED))]   # (the oldest)
     return st
 
 

@@ -6036,7 +6036,7 @@ void prepare_start() {
     prep_total = list->size();
     std::error_code ec;
     std::filesystem::create_directories(folder + kSep + "bc7", ec);
-    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+    const unsigned hw = std::max(1u, cpu_count());   // (HOS_SIM_CPU too: cpu_count.h)
     const unsigned n = hw > 6 ? hw - 4 : 2u;
     auto next = std::make_shared<std::atomic<size_t>>(0);
     auto left = std::make_shared<std::atomic<unsigned>>(n);

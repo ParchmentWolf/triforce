@@ -7,12 +7,12 @@ image. guide_widened keeps the last image's array: one entry, used only when it 
 HOOKSHOT_PROMPTS_WIDEN_EACH=1 widens at every route, as before.
 
 Game-free, on blank images of the guide's size (no game file is read):
-  - through guide_layers for the xbox face, the 9 by 9 maximum is made once per route with the switch (as before) and at
-    most 5 times by default, once for each image that differs;
+  - through guide_layers for the xbox face, the 9 by 9 maximum is made once per route with the switch (as before) and
+    by default once for each image that differs (7 of them: guide_layers comes back to one after another's routes);
   - what guide_layers returns is the same either way, byte for byte: the lines that stay and every pad input's line,
     for the xbox face and the Switch face;
   - asked twice for one image the second answer is the kept array, with no filter; an entry that holds another image
-    under this image's id misses and is replaced; the cache never holds more than one image;
+    under this image's id misses and is replaced; the cache holds the last _WIDEN_KEEP images, the oldest let go;
   - guide_route asks guide_widened, and the switches table has the switch.
 
     python -I -B tests/test_prompt_widen_cache.py
@@ -40,7 +40,7 @@ def layers(face, each):
     """guide_layers on blank game images: (what it returned as bytes, the 9 by 9 maxima made, the routes asked)"""
     from PIL import Image, ImageFilter
     game = [Image.new("L", SIZE, 0) for _ in prompt_assets.GUIDES]
-    made, routes = [], []
+    made, routes, stays_seen = [], [], []
     real_filter, real_route = ImageFilter.MaxFilter, prompt_assets.guide_route
 
     def counting(size=3):
@@ -49,6 +49,7 @@ def layers(face, each):
 
     def route(*a, **k):
         routes.append(a[4])
+        stays_seen.append(a[5] if len(a) > 5 else k["stays"])   # (the images given: one maximum each, kept alive here)
         return real_route(*a, **k)
 
     prompt_assets._WIDENED.clear()
@@ -60,7 +61,7 @@ def layers(face, each):
         for end, lines in ends:
             for pad, im in lines.items():
                 out["%d %s %s" % (tx, end, pad)] = im.tobytes()
-    return out, made.count(9), len(routes)
+    return out, made.count(9), len(routes), len(set(id(r) for r in stays_seen))
 
 
 def main():
@@ -69,19 +70,19 @@ def main():
 
     # ---- through guide_layers: fewer maxima, the same layers
     for face in ("xbox", "switch"):
-        before, widened_before, routes_before = layers(face, True)
-        now, widened_now, routes_now = layers(face, False)
+        before, widened_before, routes_before, _ = layers(face, True)
+        now, widened_now, routes_now, images = layers(face, False)
         check(routes_before == routes_now and routes_now > 20, "%s: %d and %d routes" % (face, routes_before, routes_now))
         check(widened_before == routes_before, "%s: with the switch %d maxima for %d routes, not one each"
               % (face, widened_before, routes_before))
-        check(widened_now <= 5, "%s: %d maxima by default, more than the 5 images that differ" % (face, widened_now))
+        check(widened_now == images, "%s: %d maxima by default, not one for each of the %d images that differ" % (face, widened_now, images))
         check(sorted(before) == sorted(now), "%s: the layers' names differ" % face)
         differ = [name for name in before if before[name] != now[name]]
         check(not differ, "%s: layers differ from the ones widened at every route: %s" % (face, differ[:6]))
         check(any(any(layer) for name, layer in now.items() if name != "keep"), "%s: no line was drawn at all" % face)
         if face == "xbox":
             counts = (widened_before, widened_now)
-    check(len(prompt_assets._WIDENED) <= 1, "the cache holds more than one image")
+    check(len(prompt_assets._WIDENED) <= prompt_assets._WIDEN_KEEP, "the cache holds more than its images")
 
     # ---- the cache itself
     a, b = Image.new("L", (64, 48), 0), Image.new("L", (64, 48), 0)
@@ -101,7 +102,11 @@ def main():
         check(np.array_equal(got, want_b) and not np.array_equal(got, first), "an entry holding another image was used")
         check(list(prompt_assets._WIDENED) == [id(b)] and prompt_assets._WIDENED[id(b)][0] is b, "the entry was not replaced")
         prompt_assets.guide_widened(a)
-        check(list(prompt_assets._WIDENED) == [id(a)], "the cache keeps more than the last image")
+        check(list(prompt_assets._WIDENED) == [id(b), id(a)], "the cache does not keep the images in the order last made")
+        more = [Image.new("L", (8, 8), 0) for _ in range(prompt_assets._WIDEN_KEEP)]
+        for im in more:
+            prompt_assets.guide_widened(im)
+        check(list(prompt_assets._WIDENED) == [id(im) for im in more], "the cache keeps more than its last images")
     with mock.patch.object(prompt_assets, "WIDEN_EACH", True):
         prompt_assets._WIDENED.clear()
         one, two = prompt_assets.guide_widened(a), prompt_assets.guide_widened(a)
