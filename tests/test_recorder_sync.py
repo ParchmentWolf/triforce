@@ -230,7 +230,8 @@ def check_sources():
             bad = [c for c in bused if c not in bounds]
             if bad:
                 problems.append("%s calls %s, which vk_work.h does not drain before (RX_REC_BOUNDARIES)" % (path.name, bad))
-            last = text.rfind("#include")
+            # ((Triforce) a code piece (an .inc, char_dye_live.inc: vk_texture.cpp's dyed textures) included where it is used is not a header)
+            last = max((m.start() for m in re.finditer(r'#include [<"][^>"]*(?<!\.inc)[>"]', text)), default=-1)
             if text.rfind('#include "vk_work.h"') != last:
                 problems.append("%s: vk_work.h is not its last include" % path.name)
         else:
