@@ -55,6 +55,8 @@ def main():
     ends = 0
     for face in ["switch"] + list(prompt_faces.FACES):
         where = P.parts(face)
+        if where is None:   # ((Triforce) the keyboard and mouse: no controller picture, so no lines to its parts
+            continue
         for bar, row, pads in ((0, 333, ("ltrigger", "lshoulder", "back")), (1, 558, ("rtrigger", "rshoulder", "start"))):
             for pad in pads:
                 way = P.guide_route(SIZE, bar, row, where, pad, stays)
