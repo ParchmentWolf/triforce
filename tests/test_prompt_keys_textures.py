@@ -84,10 +84,16 @@ def main():
     check(list(tex) == list(P.NOTES) + list(P.LETTERS) and tex["OcarinaButtonA_00"][1:5] == (ASTC_SRGB, 93, 93, 4) and
           tex["KeyTexFontY_00"][1:5] == (BC4, 64, 64, 2), "the texture file written here is not read as written")
     layers = P.face_layers(b, tex, "keyboard", None)
-    check(len(layers) == len(K.KEYS) * (len(P.NOTES) + len(P.LETTERS)) and len({x.name for x in layers}) == len(layers),
+    # ((Triforce) and the ocarina's N64 notes: an arrow on each of its four, A's icon on L's for every key)
+    check(len(layers) == len(K.KEYS) * (len(P.NOTES) + len(P.LETTERS)) + len(P.N64_NOTES) + len(K.KEYS) and
+          len({x.name for x in layers}) == len(layers),
           "%d images, not one per key and texture" % len(layers))
     for layer in layers:
         t = tex[layer.texture]
+        if ".n64." in layer.name:   # ((Triforce) the N64 notes: an arrow (0xfe) or A's icon (0x80 + A) on a note's texture
+            check(layer.texture in P.NOTES and layer.im.size == (t[2], t[3]) and
+                  (layer.sw == 0xFE or (layer.sw == 0x80 + P.SW["a"] and layer.pad in K.KEYS)), "%s: an N64 note" % layer.name)
+            continue
         check(layer.texture in P.NOTES or layer.texture in P.LETTERS, "an image for %s: a controller's picture or line" % layer.texture)
         check(layer.im.size == (t[2], t[3]) and layer.im.mode == ("RGBA" if layer.texture in P.NOTES else "L"),
               "%s is %s %s" % (layer.name, layer.im.size, layer.im.mode))
