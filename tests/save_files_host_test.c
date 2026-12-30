@@ -102,6 +102,7 @@ static int renderer, asked, ask_next;   /* renderer 0: none yet (rx_option answe
 static char incoming[1200], row_text[8][1200];
 static int incoming_n, row_bits[8], rows_added, rows_count = -1, answers[8], nanswers;
 int rx_option(int id, int otherwise) {
+    if (id == HOS_OPT_FILES_DELETE) return 0;   /* ((Triforce) Save Select's Delete: none chosen here */
     asked++;
     CHECK(id == HOS_OPT_FILES_ASK);
     if (!renderer) return otherwise;

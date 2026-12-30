@@ -573,7 +573,8 @@ class UpdateTests(unittest.TestCase):
             out.mkdir()
             for name in make_game.BESIDE:   # (a folder from a builder before the launcher: the game and its libraries in it)
                 (out / name).write_bytes(b"old " + name.encode())
-            with mock.patch.dict(os.environ, {"HOOKSHOT_TOOLS": str(ROOT)}):
+            with mock.patch.dict(os.environ, {"HOOKSHOT_TOOLS": str(ROOT)}), \
+                    mock.patch.object(make_game, "place_ootrr", return_value=False):   # ((Triforce) the randomizer's own build is not this test's)
                 exec(finish, make_game.__dict__, {"built": str(built), "out": str(out), "work": str(work)})
             self.assertEqual((out / make_game.BESIDE[0]).read_bytes(), (ROOT / "builder" / "linux" / "hookshot-folder").read_bytes())
             self.assertTrue((out / make_game.BESIDE[0]).stat().st_mode & stat.S_IXUSR)
