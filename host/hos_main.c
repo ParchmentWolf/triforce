@@ -831,7 +831,7 @@ void hos_oot_cct_speed(Ctx *c, uint64_t controller, int per_second) {
     }
     const int percent = __atomic_load_n(&oot_speed_percent, __ATOMIC_RELAXED);
     int hos_move_stick_held(void);   /* host/nn_hid.c */
-    if (percent <= 100 || percent > 400 || !hos_move_stick_held()) return;
+    if (percent <= 100 || percent > 600 || !hos_move_stick_held()) return;
     float speed;
     memcpy(&speed, &c->vreg[0][0], sizeof speed);
     if (!(fabsf(speed) * (per_second ? 1.0f : 60.0f) <= 15.0f)) return;   /* (and not a number) */
@@ -2152,6 +2152,16 @@ static void oot_player_speed(Ctx *c, uint64_t components) {
     static int logged = 100;
     int percent = rx_option(HOS_OPT_CHEAT_SPEED, 100);
     if (percent < 100 || percent > 400) percent = 100;
+    if (rx_option(HOS_OPT_FASTER_BACKWALK, 0) == 1) {   /* ((Triforce) Faster Backwalk: in the Z stance, nothing locked on, the stick back (its back quarter) */
+        uint64_t hos_jump_input(void);
+        void oot_link_state_at(char out[48], uint32_t at);
+        const uint64_t in = hos_jump_input();
+        const int x = (int16_t)(in & 0xffff), y = (int16_t)(in >> 16 & 0xffff);
+        char st[48];
+        oot_link_state_at(st, 0x244);
+        int hos_lock_target(void);   /* (host/oot_shield_button.c: not with a target locked on) */
+        if (y < -8000 && (x < 0 ? -x : x) < -y && !strncmp(st, "LockOnMove", 11) && !hos_lock_target()) percent = percent * 3 / 2;
+    }
     uint64_t controller = 0;
     if (percent > 100) {
         static const unsigned offsets[] = {80, 32, 16, 8};
