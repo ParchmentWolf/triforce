@@ -27,8 +27,10 @@ struct Live {
     VmaAllocation parts_allocation = nullptr;
     uint64_t bytes = 0;
     bool srgb = false, painted = false;
+    uint64_t drawn = 0;                    // (the frame a draw last took it: texture_dye_live. Painted only while drawn, let go after kIdle)
 };
 struct Want { Texture* from; uint32_t entry; VkFormat format; };
+constexpr uint64_t kIdle = 600;   // (frames not drawn before its image is let go: about 10 s)
 std::vector<Live> lives;
 std::vector<Want> wants;
 std::vector<std::pair<uint32_t, uint32_t>> refused;   // (a texture's id and the dye that could not be made for it)
@@ -150,6 +152,7 @@ bool make(const Want& w) {
     vkCmdPipelineBarrier2(upload_cmd(), &di);
     logf("vk: the Rainbow colours: texture %#llx (%ux%u, %u levels, vk %d) is dyed %u on the GPU each frame", (unsigned long long)t.gpu, l.w, l.h, l.levels,
          (int)w.format, w.entry);
+    l.drawn = frame_no;
     lives.push_back(std::move(l));
     return true;
 }
@@ -199,7 +202,7 @@ bool frame() {
     if (!ready()) { wants.clear(); return false; }
     bool fresh = false;
     std::erase_if(lives, [&](Live& l) {   // (its texture's image made anew, or its dye still again)
-        if (l.from_image == l.from->image && char_dye::runs(l.entry)) return false;
+        if (l.from_image == l.from->image && char_dye::runs(l.entry) && frame_no - l.drawn <= kIdle) return false;
         let_go(l, rec_value);
         return fresh = true;
     });
@@ -216,6 +219,7 @@ bool frame() {
     bool any = false;
     std::vector<char_dye::Part> parts;
     for (Live& l : lives) {
+        if (l.painted && frame_no - l.drawn > 2) continue;   // (not drawn lately: not seen, not painted. Its colour moves on when it is)
         if (!char_dye::parts_of(l.entry, parts)) continue;   // (not measured yet: its CPU copy does)
         const VkCommandBuffer cmd = upload_cmd();
         if (!any) full_barrier(cmd, "the Rainbow colours");

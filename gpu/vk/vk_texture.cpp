@@ -3277,29 +3277,39 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                     st_unswizzle_ns +=
                         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - u0).count();
                 }
-                if (tex.astc) {
-                    Tegra::Texture::ASTC::DecompressSerial(std::span<const uint8_t>(blocks, block_bytes), g.w, px_h, g.d,
-                                                           (u32)tex.block_w, (u32)tex.block_h,
-                                                           std::span<uint8_t>(out, (size_t)g.w * px_h * g.d * 4));
-                    if (tex.dye_id && g.d == 1) char_dye::apply(tex.dye_id, out, g.w, px_h, level == 0);   // ((Triforce) a dyed character's texture: dyed, char_dye.h)
-                } else if (tex.dec_bc) {   // ((Triforce) a dyed character's BC texture: decoded and tinted, char_dye.h)
-                    // (its texels as they came out the last time these blocks were dyed so: char_dye::take, a texture made anew)
+                const bool dyed = tex.dye_id && (tex.dec_bc || (tex.astc && g.d == 1));
+                if (dyed) {   // ((Triforce) a dyed character's texture (ASTC, or BC: dec_bc): decoded and dyed, char_dye.h. Its texels as
+                    // they came out the last time these blocks were dyed so: char_dye::take, a texture made anew
                     const auto d0 = std::chrono::steady_clock::now();
                     const uint64_t key = char_dye::kept_key(upload_same::content_hash(blocks, block_bytes), tex.dye_id,
                                                             char_dye::version_of(tex.dye_id), g.w, px_h, y0, level == 0);
                     const bool had = char_dye::take(key, out, out_bytes);
+                    double dec_ms = 0, dye_ms = 0;
                     if (!had) {
-                        char_dye::decode_bc(tex.dec_bc, blocks, g.tw, th, out, g.w, px_h);
+                        if (tex.astc)
+                            Tegra::Texture::ASTC::DecompressSerial(std::span<const uint8_t>(blocks, block_bytes), g.w, px_h, g.d,
+                                                                   (u32)tex.block_w, (u32)tex.block_h,
+                                                                   std::span<uint8_t>(out, (size_t)g.w * px_h * g.d * 4));
+                        else
+                            char_dye::decode_bc(tex.dec_bc, blocks, g.tw, th, out, g.w, px_h);
+                        const auto d1 = std::chrono::steady_clock::now();
                         char_dye::apply(tex.dye_id, out, g.w, px_h, level == 0);
+                        const auto d2 = std::chrono::steady_clock::now();
                         char_dye::keep(key, out, out_bytes);
+                        dec_ms = std::chrono::duration<double, std::milli>(d1 - d0).count();
+                        dye_ms = std::chrono::duration<double, std::milli>(d2 - d1).count();
                     }
                     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - d0).count();
                     static std::atomic<int> said{0};
                     if ((ms >= 30 || had) && said.fetch_add(1, std::memory_order_relaxed) < 40)
-                        logf("vk: texture %#llx %ux%u level %u: a dyed character's texels %s in %.1f ms (%llu kept, %llu dyed)",
-                             (unsigned long long)tex.gpu, g.w, px_h, level, had ? "kept from before" : "decoded and dyed", ms,
+                        logf("vk: texture %#llx %ux%u level %u: a dyed character's texels %s in %.1f ms (decode %.1f, dye %.1f; %llu kept, %llu dyed)",
+                             (unsigned long long)tex.gpu, g.w, px_h, level, had ? "kept from before" : "decoded and dyed", ms, dec_ms, dye_ms,
                              (unsigned long long)char_dye::kept_hits.load(std::memory_order_relaxed),
                              (unsigned long long)char_dye::kept_misses.load(std::memory_order_relaxed));
+                } else if (tex.astc) {
+                    Tegra::Texture::ASTC::DecompressSerial(std::span<const uint8_t>(blocks, block_bytes), g.w, px_h, g.d,
+                                                           (u32)tex.block_w, (u32)tex.block_h,
+                                                           std::span<uint8_t>(out, (size_t)g.w * px_h * g.d * 4));
                 } else if (widen_from) {
                     widen_rows(out, blocks, (size_t)g.tw * th * g.td, src_bpb, out_bpb, widen_alpha(src_vf));
                 }
@@ -4561,7 +4571,10 @@ VkImageView texture_dye_live(Texture* from, uint32_t entry) {   // (after textur
         return VK_NULL_HANDLE;
     }
     for (dye_live::Live& l : dye_live::lives)
-        if (l.from == from && l.entry == entry) return l.painted && l.from_image == from->image ? dye_live::seen_as(l, asked) : VK_NULL_HANDLE;
+        if (l.from == from && l.entry == entry) {
+            l.drawn = frame_no;   // (drawn: painted at the next frames' starts, char_dye_live.inc)
+            return l.painted && l.from_image == from->image ? dye_live::seen_as(l, asked) : VK_NULL_HANDLE;
+        }
     for (const auto& r : dye_live::refused) if (r.first == from->id && r.second == entry) return VK_NULL_HANDLE;
     for (const dye_live::Want& w : dye_live::wants) if (w.from == from && w.entry == entry) return VK_NULL_HANDLE;
     dye_live::wants.push_back({from, entry, asked.format});
