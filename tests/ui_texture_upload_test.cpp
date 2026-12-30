@@ -21,8 +21,18 @@ ImGuiIO& GetIO() { std::abort(); } // No HDR/context transformation is modeled b
 /* DESTROY_PIXELS */
 using VmaAllocation = void*;
 struct { VkDevice device{}; bool hdr=false; } dev;
-struct { int hdr_white=200; } opts;
-ImU32 hdr10_of(ImU32 c, float) { std::abort(); return c; }
+[[maybe_unused]] struct { int hdr_white=200; } opts;   // ((Triforce) read by ui_hdr_now in the game, a stand-in here
+// ((Triforce) the UI's HDR look a texture is made for (vk_imgui.cpp UiHdr, ui_hdr_now): the default here, SDR; the log quiet
+struct UiHdr {
+    float white = 200;
+    bool p3 = false;
+    float gamma = 0;
+    bool operator==(const UiHdr& o) const { return white == o.white && p3 == o.p3 && gamma == o.gamma; }
+};
+UiHdr ui_hdr_now() { return {}; }
+void logf(const char*, ...) {}
+ImU32 hdr10_of(ImU32 c, const struct UiHdr&) { std::abort(); return c; }   // ((Triforce) the UI's HDR look by a UiHdr: never asked here, SDR
+ImU32 hdr10_texel(ImU32 c, const struct UiHdr&) { std::abort(); return c; }
 bool srgb_target=false, coherent=false;
 int64_t presents=0;
 /* STATE */
