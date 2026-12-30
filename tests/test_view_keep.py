@@ -67,13 +67,25 @@ def check_source(tex, draw, header, dev):
     functions = {"destroy_later": block(tex, "void destroy_later(Texture& tex) {"),
                  "bc1_retype": block(tex, "bool bc1_retype(Texture& x, const char* why) {"), "compact_step": compact,
                  "texture_frame": block(tex, "void texture_frame(uint64_t completed) {")}
-    if tex.count("destroy_gen++") != sum(f.count("destroy_gen++") for f in functions.values()):
+    # (and the moves with no view gone: a texture pack's pictures swapped in or out, and the Rainbow colours' new dyes, which make
+    # the draws look again)
+    others = {"frame": block(tex, "void frame() {"),
+              "texpack_pressure": block(tex, "void texpack_pressure(bool known, uint64_t pressure, uint64_t allowed, uint64_t /*live_pct*/) {"),
+              "texpack_tick": block(tex, "void texpack_tick() {"),
+              "texture_begin_recording": block(tex, "void texture_begin_recording(VkCommandBuffer upload, uint64_t value) {")}
+    for k, f in others.items():
+        for needle in ("views.clear()", "std::move(tex.views)", "std::move(t->views)", "std::move(x.views)"):
+            if needle in f:
+                raise SystemExit("vk_texture.cpp %s lets a texture's views go (%s)" % (k, needle))
+    if tex.count("destroy_gen++") != sum(f.count("destroy_gen++") for f in list(functions.values()) + list(others.values())):
         raise SystemExit("vk_texture.cpp moves destroy_gen in a function the views' record does not know (view_keep.h)")
     if functions["texture_frame"].count("destroy_gen++") != 2 or functions["texture_frame"].count("else destroy_gen++;") != 2:
         raise SystemExit("vk_texture.cpp texture_frame moves destroy_gen otherwise than for the dummy's looks")
     # (no other place lets a live texture's views go)
     for needle in ("views.clear()", "std::move(tex.views)", "std::move(t->views)", "std::move(x.views)"):
         total = tex.count(needle)
+        if needle == "views.clear()":   # (a texture pack's HD picture's own views, texpack_gone: not the texture's)
+            total -= tex.count("tex.hd_views.clear()")
         known = sum(f.count(needle) for k, f in functions.items() if k != "texture_frame")
         if total != known:
             raise SystemExit("vk_texture.cpp lets a texture's views go (%s) outside destroy_later, bc1_retype and compact_step" % needle)
@@ -87,7 +99,8 @@ def check_source(tex, draw, header, dev):
               "fn(h.destroy_gen, h.id, h.stable)", "texture_views_gone_since, view_gone()",
               "handle_hits().find(key)", "it->second.destroy_gen == dgen",
               "const bool stable = view && tex && !(want == VK_IMAGE_VIEW_TYPE_3D && tex->type != VK_IMAGE_TYPE_3D);",
-              "tex ? tex->id : 0u, use == ViewUse::Sample || use == ViewUse::Storage, known, stable};"])
+              "tex ? tex->id : 0u, view ? last_view_format : VK_FORMAT_UNDEFINED,",
+              "use == ViewUse::Sample || use == ViewUse::Storage, known, stable};"])
     need("vk_draw.cpp", draw, ['#include "view_keep.h"', "thread_local view_keep::Pass view_pass;",
                                "view_keep::wanted(getenv(\"RX_VK_VIEW_KEEP\"))"])
     need("docs/development.md", dev, ["`RX_VK_VIEW_KEEP=0`"])
