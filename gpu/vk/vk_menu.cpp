@@ -1394,11 +1394,12 @@ const char* tx_wide_hud(int v) { return v ? "Screen edges" : "Middle"; }
 // ((Triforce) The HUD placement row and Custom's rows (host/hos_wide_ui.c places the three groups at each present)
 const char* tx_hud_placement(int v) { return v ? "Custom" : "Game's"; }
 MENU_HINTS(hn_hud_placement, 0, "The hearts, buttons and minimap where the game puts them.",
-           "Move and resize the hearts, the buttons and the minimap from their usual places.")
+           "Move and resize the hearts, the buttons, the minimap, the D-Pad and the C Buttons from their usual places.")
 bool hud_custom_row(const int* v) {
     return v == &opts.hud_health_x || v == &opts.hud_health_y || v == &opts.hud_health_scale || v == &opts.hud_buttons_x ||
            v == &opts.hud_buttons_y || v == &opts.hud_buttons_scale || v == &opts.hud_minimap_x || v == &opts.hud_minimap_y ||
-           v == &opts.hud_minimap_scale;
+           v == &opts.hud_minimap_scale || v == &opts.hud_dpad_x || v == &opts.hud_dpad_y || v == &opts.hud_dpad_scale ||
+           v == &opts.hud_cbtn_x || v == &opts.hud_cbtn_y || v == &opts.hud_cbtn_scale;
 }
 int pack_placement(int x, int y, int scale) { return (x + 16) | ((y + 16) << 6) | (scale << 12); }
 const char* tx_prompts(int v) {
@@ -2498,7 +2499,7 @@ Row rows[] = {
     // ((Triforce, 12-06) HUD layout opens HUD placement and Custom's nine rows, the TAB_HUD page: shown where HUD
     // placement is (a 16:9 or wider picture)
     {TAB_DISPLAY, kHudRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_HUD page: kSubPages)
-     "Move and resize the hearts, the buttons and the minimap."},
+     "Move and resize the hearts, the buttons, the minimap, the D-Pad and the C Buttons."},
     MENU_HEADING(TAB_HUD, "HUD layout"),
     // ((Triforce) the HUD's three groups moved and sized, on a 16:9 or wider picture: host/hos_wide_ui.c, changes at once)
     {TAB_HUD, "HUD placement", &opts.hud_placement, 0, 1, 1, tx_hud_placement,
@@ -2526,6 +2527,14 @@ Row rows[] = {
      "Moves the minimap down or up.", nullptr, false, true},
     {TAB_HUD, "Minimap size", &opts.hud_minimap_scale, 75, 125, 1, tx_percent,
      "Makes the minimap smaller or larger.", nullptr, false, true},
+    MENU_HEADING(TAB_HUD, "D-Pad"),
+    {TAB_HUD, "D-Pad across", &opts.hud_dpad_x, -15, 15, 1, tx_percent, "Moves the D-Pad left or right.", nullptr, false, true},
+    {TAB_HUD, "D-Pad up", &opts.hud_dpad_y, -15, 15, 1, tx_percent, "Moves the D-Pad down or up.", nullptr, false, true},
+    {TAB_HUD, "D-Pad size", &opts.hud_dpad_scale, 75, 125, 1, tx_percent, "Makes the D-Pad smaller or larger.", nullptr, false, true},
+    MENU_HEADING(TAB_HUD, "C Buttons"),
+    {TAB_HUD, "C Buttons across", &opts.hud_cbtn_x, -15, 15, 1, tx_percent, "Moves the C Buttons left or right.", nullptr, false, true},
+    {TAB_HUD, "C Buttons up", &opts.hud_cbtn_y, -15, 15, 1, tx_percent, "Moves the C Buttons down or up.", nullptr, false, true},
+    {TAB_HUD, "C Buttons size", &opts.hud_cbtn_scale, 75, 125, 1, tx_percent, "Makes the C Buttons smaller or larger.", nullptr, false, true},
     // (Triforce: host/oot_wide_hud.c)
     // ((Triforce) Screen edges: host/hos_wide_ui.c plans the HUD's layouts for the picture at each present, so it changes at once)
     {TAB_DISPLAY, "HUD position", &opts.wide_hud, 0, 1, 1, tx_wide_hud,
@@ -4421,6 +4430,8 @@ const char* ini_key(const Row& r) {
         {"Hearts and magic across", "hud_health_x"}, {"Hearts and magic up", "hud_health_y"}, {"Hearts and magic size", "hud_health_scale"},
         {"Buttons across", "hud_buttons_x"}, {"Buttons up", "hud_buttons_y"}, {"Buttons size", "hud_buttons_scale"},
         {"Minimap across", "hud_minimap_x"}, {"Minimap up", "hud_minimap_y"}, {"Minimap size", "hud_minimap_scale"},
+        {"D-Pad across", "hud_dpad_x"}, {"D-Pad up", "hud_dpad_y"}, {"D-Pad size", "hud_dpad_scale"},
+        {"C Buttons across", "hud_cbtn_x"}, {"C Buttons up", "hud_cbtn_y"}, {"C Buttons size", "hud_cbtn_scale"},
         // ((Triforce, 11-22, N64 Classic) the Remembered page's rows, under n64_rules.h kSpec's keys (tests/test_n64_row.py holds
         // the two the same; its saturation is Colour saturation, RenoDX's row having Saturation)
         {"Frame rate", "n64_rem_fps"}, {"3D resolution", "n64_rem_lines"}, {"Colour", "n64_rem_colour"}, {"Dither", "n64_rem_dither"},
@@ -11029,8 +11040,15 @@ struct HudMap {
         if (tv) n64_screen_shown(&x, &y, w, h);
         return ImVec2(x, y);
     }
+    // ((Triforce) HUD placement's Custom D-Pad or C Buttons (hud_place): about pc, ps times as large, moved by pd)
+    bool placed = false;
+    float ps = 1;
+    ImVec2 pc, pd;
     /// (a point of the 1280 x 720 HUD, from its top left, moved by mx, my of the canvas's units, in the window)
-    ImVec2 at(float x, float y, float mx = 0, float my = 0) const { return canvas((x - 640.0f) * 3.0f + mx, (360.0f - y) * 3.0f + my); }
+    ImVec2 at(float x, float y, float mx = 0, float my = 0) const {
+        const ImVec2 p = canvas((x - 640.0f) * 3.0f + mx, (360.0f - y) * 3.0f + my);
+        return placed ? ImVec2(pc.x + (p.x - pc.x) * ps + pd.x, pc.y + (p.y - pc.y) * ps + pd.y) : p;
+    }
     /// (p moved by ox, oy of the window's pixels, across squeezed as the layouts are)
     ImVec2 off(ImVec2 p, float ox, float oy) const { return ImVec2(p.x + ox * kx, p.y + oy); }
     void disc(ImDrawList* d, ImVec2 p, float r, ImU32 col, int seg) const {
@@ -11060,6 +11078,7 @@ HudMap hud_map(const ui::Ctx& c) {
 /// 40 wide 40 from it; moved by mx, my of the canvas's units with the HUD's side, and placed by m: hud_map)
 /// glyph: the game's D-pad drawn again under them (a radial menu open: the HUD's own is blurred behind the pause), four white
 /// rings, each with its direction's arrow (1280x720: 24 wide)
+void draw_hud_navi(ui::Ctx& c, const HudMap& m, ImVec2 p, float size);
 void draw_radial_dpad_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, float my, bool glyph) {
     static const float dx[4] = {0, 1, 0, -1}, dy[4] = {-1, 0, 1, 0};
     const float u = m.u, size = 40 * u;
@@ -11083,12 +11102,8 @@ void draw_radial_dpad_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx
     int count, max;
     for (int d = 0; d < 4; d++) {
         const ImVec2 p = m.at(x + dx[d] * 40, y + dy[d] * 40, mx, my);
-        if (d == 0 && navi && radial_menu_hud_play()) continue;   // ((Triforce) in play the game's own Navi is moved here (host/oot_shield_button.c)
-        if (d == 0 && navi) {   // (the HUD's own Navi, as the game's D-pad showed her)
-            RadialMenuTex nv{};
-            snprintf(nv.file, sizeof nv.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs");
-            snprintf(nv.tex, sizeof nv.tex, "HUDNaviIcon_Body_00");
-            if (ImTextureData* t = wheel_icon(nv)) m.image(c.d, t->GetTexRef(), p, size);
+        if (d == 0 && navi) {   // ((Triforce) Navi on D-up, drawn here (the game's own hidden); at C-up with the C buttons instead
+            if (!(menu_rstick_c() && radial_menu_hud_play())) draw_hud_navi(c, m, p, size);
             continue;
         }
         if (!radial_menu_dpad_icon(d, &tex, &count, &max)) continue;
@@ -11106,6 +11121,42 @@ void draw_radial_dpad_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx
         if (d != fly_dir) wheel_count(c, count, max, m.off(p, (n64 ? -0.5f : 0.5f) * size, size * 0.5f), size * 0.36f, n64 ? 2 : 1);
     }
 }
+/// ((Triforce) HUD placement's Custom D-Pad or C Buttons on the HUD: m about the HUD's point x, y (moved by mx, my) moved by the
+/// row's across and up (of the window's width and height, as host/hos_wide_ui.c moves a HUD group: the game's D-pad with it) and
+/// sized by its size, its sizes (u) with it
+HudMap hud_place(HudMap m, int packed, float x, float y, float mx, float my) {
+    if (packed == HOS_HUD_DEFAULT_PLACEMENT) return m;
+    const float ox = (float)((packed & 63) - 16) / 100.0f, oy = (float)(((packed >> 6) & 63) - 16) / 100.0f;
+    const float s = (float)(packed >> 12) / 100.0f;
+    if (std::fabs(ox) > 0.15f || std::fabs(oy) > 0.15f || s < 0.75f || s > 1.25f) return m;
+    m.pc = m.at(x, y, mx, my), m.pd = ImVec2(ox * m.w, -oy * m.h), m.ps = s, m.placed = true, m.u *= s;
+    return m;
+}
+
+/// ((Triforce) Navi on the HUD, drawn here where the game's own is hidden (host/oot_shield_button.c hos_oot_agony_place): her
+/// shadow and body, and while she has something to say her flare's four frames over them, pulsing, as the game's HUD shows her
+void draw_hud_navi(ui::Ctx& c, const HudMap& m, ImVec2 p, float size) {
+    auto tex = [](const char* name) {
+        RadialMenuTex t{};
+        snprintf(t.file, sizeof t.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs");
+        snprintf(t.tex, sizeof t.tex, "%s", name);
+        return wheel_icon(t);
+    };
+    const bool advice = radial_menu_navi_advice_now() != 0;
+    const double t = (double)prof_now() / 1e9;
+    if (ImTextureData* sh = tex("HUDNaviIcon_BodySh_00")) m.image(c.d, sh->GetTexRef(), m.off(p, 0, size * 0.04f), size);
+    if (advice) {
+        static const char* const flare[4] = {"HUDNaviIcon_Flare_00", "HUDNaviIcon_Flare_01", "HUDNaviIcon_Flare_02", "HUDNaviIcon_Flare_03"};
+        const float pulse = 0.5f + 0.5f * (float)std::sin(t * 6.0);
+        if (ImTextureData* f = tex(flare[(int)(t * 10.0) & 3])) {
+            const float fs = size * (1.25f + 0.15f * pulse);
+            c.d->AddImage(f->GetTexRef(), m.off(p, -fs * 0.5f, -fs * 0.5f), m.off(p, fs * 0.5f, fs * 0.5f), ImVec2(0, 0), ImVec2(1, 1),
+                          ui::rgba(255, 255, 255, (int)(150 + 105 * pulse)));
+        }
+    }
+    if (ImTextureData* b = tex("HUDNaviIcon_Body_00")) m.image(c.d, b->GetTexRef(), p, size);
+}
+
 /// page: 0 the HUD's place (moved with its side by the HUD position's Screen edges); the pause menu's Equipment page 1 (its
 /// top left), Items page 2 (the top left of its item's picture) or Collection page 3 (its left, under the hearts), from the
 /// middle as the pause menu is (1280x720: 117.5,173.5, the mask's slot's bottom point under it; 800,145; 62.5,198.5)
@@ -11115,7 +11166,9 @@ void draw_radial_dpad(ui::Ctx& c, bool glyph, int page = 0) {
     if (!page) radial_menu_hud_moves_now(moved);
     const float x = page == 1 ? 640 - 522.5f : page == 3 ? 640 - 577.5f : page == 2 ? 640 + 160.0f : 96.0f;
     const float y = page == 1 ? 173.5f : page == 3 ? 198.5f : page == 2 ? 145.0f : 200.0f;   // (the HUD's: 5% of the screen under the game's 164)
-    draw_radial_dpad_at(c, m, x, y, moved[0], moved[1], glyph);
+    // ((Triforce) the HUD's with HUD placement's Custom D-Pad: sized about the game's D-pad's middle, as it is (host/hos_wide_ui.c)
+    draw_radial_dpad_at(c, page ? m : hud_place(m, menu_hud_option(HOS_OPT_HUD_DPAD), 96.0f, 164.0f, moved[0], moved[1]), x, y, moved[0],
+                        moved[1], glyph);
 }
 
 /// (Triforce) The R Stick Mode's C buttons: the right stick's left, right and down (radial_menu.h's directions 4, 5, 6), each
@@ -11135,7 +11188,10 @@ void draw_c_buttons(ui::Ctx& c, int page = 0) {
     // ((Triforce) the HUD's under the ZR item with the Shield button None, a gap between)
     const float x = page == 1 ? 640 - 375.5f : page == 2 ? 640 + 571.5f : page == 3 ? 640 - 160.5f : opts.shield_button == 1 ? 1280 - 96.0f : 1280 - 98.5f;
     const float y = page == 1 ? 153.5f : page == 2 ? 168.5f : page == 3 ? 99.5f : opts.shield_button == 1 ? 95.0f : 222.5f;
-    draw_c_buttons_at(c, m, x, y, moved[2], moved[3]);
+    if (page) return draw_c_buttons_at(c, m, x, y, moved[2], moved[3]);
+    const HudMap hm = hud_place(m, menu_hud_option(HOS_OPT_HUD_CBUTTONS), x, y, moved[2], moved[3]);   // ((Triforce) HUD placement's Custom
+    draw_c_buttons_at(c, hm, x, y, moved[2], moved[3]);
+    if (radial_menu_hud_play()) draw_hud_navi(c, hm, hm.at(x, y - 40, moved[2], moved[3]), 40 * hm.u);   // ((Triforce) C-up: Navi, the game's own hidden
 }
 /// (the C buttons with their left and right's middle at x, y of the 1280 x 720 HUD, moved by mx, my of the canvas's units)
 void draw_c_buttons_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, float my) {
@@ -12562,6 +12618,8 @@ int menu_hud_option(int id) {
     case HOS_OPT_HUD_HEALTH: return opts.hud_placement ? pack_placement(opts.hud_health_x, opts.hud_health_y, opts.hud_health_scale) : HOS_HUD_DEFAULT_PLACEMENT;
     case HOS_OPT_HUD_BUTTONS: return opts.hud_placement ? pack_placement(opts.hud_buttons_x, opts.hud_buttons_y, opts.hud_buttons_scale) : HOS_HUD_DEFAULT_PLACEMENT;
     case HOS_OPT_HUD_MINIMAP: return opts.hud_placement ? pack_placement(opts.hud_minimap_x, opts.hud_minimap_y, opts.hud_minimap_scale) : HOS_HUD_DEFAULT_PLACEMENT;
+    case HOS_OPT_HUD_DPAD: return opts.hud_placement ? pack_placement(opts.hud_dpad_x, opts.hud_dpad_y, opts.hud_dpad_scale) : HOS_HUD_DEFAULT_PLACEMENT;
+    case HOS_OPT_HUD_CBUTTONS: return opts.hud_placement ? pack_placement(opts.hud_cbtn_x, opts.hud_cbtn_y, opts.hud_cbtn_scale) : HOS_HUD_DEFAULT_PLACEMENT;
     default: return 0;
     }
 }

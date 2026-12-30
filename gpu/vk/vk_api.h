@@ -460,6 +460,9 @@ enum { HOS_OPT_ESS_TURN = 472 };
 /* ((Triforce) HOS_OPT_FASTER_BACKWALK: the Faster Backwalk row (1 on): Link walking back in the Z stance, nothing locked on (LockOnMove,
    the stick back) half again as fast, the N64's backwalk, over the Movement speed row's (host/hos_main.c oot_player_speed) */
 enum { HOS_OPT_FASTER_BACKWALK = 480 };
+/* ((Triforce) HUD placement's Custom D-Pad and C Buttons, packed as HOS_HUD_DEFAULT_PLACEMENT is: the game's D-pad moved as a HUD
+   group (host/hos_wide_ui.c), the renderer's D-pad and C buttons drawn the same way (gpu/vk/vk_menu.cpp hud_place) */
+enum { HOS_OPT_HUD_DPAD = 481, HOS_OPT_HUD_CBUTTONS = 482 };
 /* ((Triforce) Gameplay's Difficulty (host/oot_difficulty.c), in NetPlay's numbers (4096 on), so every branch has them alike: the
    Lesser Enemies' and Bosses' General HP, DMG and Speed Modifiers (hundredths, 0 the game's own, to 1000 by 5); the Mini-Bosses'
    (HOS_OPT_NP_MINI_SET + 0, 2, 4); each named one's (HOS_OPT_NP_TARGET_BASE + target * 6 + 0, 2, 4: host/oot_targets.h) and its
