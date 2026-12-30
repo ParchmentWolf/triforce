@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 #include "barrier_rules.h"
+#include "flat_map.h"   // (RecordingRes c1_at)
 #include "desc_pool_grow.h"   // ((Triforce, 11-22, DESC-33) a slot's pool at half, whole once a recording ran out)
 namespace desc_pool_grow = mkwvk::desc_pool_grow;
 static void require(bool ok,const char* why) { if(!ok) { std::fprintf(stderr,"FAIL: %s\n",why); std::exit(1); } }
@@ -75,15 +76,56 @@ void make_dummies() {}
 thread_local uint64_t desc_rec=0;   // (vk_draw.cpp: the recording the kept descriptors are of)
 static void fallback_overlap_recording() {}   // ((Triforce) RX_VK_FALLBACK_OVERLAP: no mesh fallback here)
 /* FLUSH */
+size_t depth_holds_forget(VkCommandBuffer) { return 0; }   // (vk_draw.cpp, depth_layouts.h: no depth image held here)
 /* BEGIN */
-struct Recording { int slot;VkCommandBuffer cmd,upload,init; VkFence fence;uint64_t value=1,batch=0;bool submitted=false; };
+struct UploadPiece {};   // (vk_texture.h: an upload's pieces, none here)
+struct Recording { int slot;VkCommandBuffer cmd,upload,init; VkFence fence;uint64_t value=1,batch=0;bool submitted=false; std::vector<UploadPiece> pieces; };
 struct Expected { BufferRef ref;std::vector<uint8_t> bytes; };
 std::map<VkCommandBuffer,std::vector<Expected>> expected;
 std::vector<int> submitted_slots;
 std::map<VkCommandBuffer,int> slots;
 bool texture_uploads_recorded() { return true; }
 void gprof_submitted(int,bool) {}
-void gpu_time_end(Recording&) {}
+void gpu_time_end(Recording&, bool) {}
+// (what the submit asks of the rest of the renderer: nothing of this test's, each as with its switch off)
+void draw_end_recording(VkCommandBuffer) {}
+bool tail_early_record(Recording&) { return false; }
+void checkpoint_mark(VkCommandBuffer, uint64_t, char) {}
+void occ_copy_slot(Recording&) {}
+void host_read_barrier(VkCommandBuffer) {}
+namespace rec { bool parts_wanted() { return false; } bool take_flush_owed() { return false; } }
+bool memory_lazy_running() { return false; }
+void texture_upload_pieces(VkCommandBuffer, std::vector<UploadPiece>&) {}
+void pieces_alone(std::vector<VkCommandBuffer>&, VkCommandBuffer, const std::vector<UploadPiece>&, size_t, size_t) {}
+void memory_part_submitted(uint64_t) {}
+bool rb_fix(int) { return false; }
+struct { void submitted(const std::set<uint64_t>&, uint64_t, bool) {} } fin_rec;
+struct { void part_submitted(uint64_t, uint64_t, bool) {} } rec_parts_by_value;
+std::set<uint64_t> rec_open_qvalues;
+constexpr size_t kWholeSlots = 64;
+std::atomic<uint64_t> whole_val[kWholeSlots];
+bool pend_held_on() { return false; }
+std::atomic<bool> pend_held{false};
+struct PartSubmit { Recording* r; uint64_t value, seq; bool uploads, signal, nested; };
+bool post_part_submit(const PartSubmit&) { return false; }
+bool occ_live = false;
+void occ_seal(Recording&, uint64_t) {}
+void submit_alone_locked(VkCommandBuffer*, size_t) {}
+void memory_lazy_submitted() {}
+bool memory_mirror_bind_wait(VkSemaphoreSubmitInfo*) { return false; }
+void late_fix_flush_locked() {}
+int memory_bg_importing() { return 0; }
+const void* reflex_submit_id(const void* p) { return p; }
+VkResult submit_again(VkResult r, const VkSubmitInfo2&, VkFence) { return r; }
+bool vk_ft_on() { return false; }
+void ft_gpu_watch_start() {}
+void vk_ft(const char*, ...) {}
+struct { std::atomic<uint64_t> qs_bg{0}, qs_bg_ns{0}; } stall_ct;
+void note_queue_top(uint64_t) {}
+struct { uint64_t submit_ns = 0, first_ns = 0; } par_st;
+uint64_t par_ns(std::chrono::steady_clock::time_point) { return 0; }
+std::chrono::steady_clock::time_point t_dry0;
+void memory_segment_early_submitted(int, uint64_t) {}
 VKAPI_ATTR VkResult VKAPI_CALL vkEndCommandBuffer(VkCommandBuffer) { return VK_SUCCESS; }
 VkSemaphore timeline{},rec_timeline{};
 uint64_t rec_seq=0;
@@ -123,7 +165,7 @@ void queue_flush_locked() {
     vkQueueSubmit2(dev.queue,1,&si,VK_NULL_HANDLE);pend.cbs.clear();
 }
 /* SUBMIT */
-struct Job { Recording* r;int inits=0;bool uploads=true; };
+struct Job { Recording* r;int inits=0;bool uploads=true;int index=0,order=0; };
 void submit_segments(std::vector<Job>& jobs) {
     bool init_lost=false;
     for(auto& job:jobs) { Job* j=&job;

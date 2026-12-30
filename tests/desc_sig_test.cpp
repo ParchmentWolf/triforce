@@ -7,6 +7,7 @@
 // as draw() commits it. Each case runs in a process of its own (the switches are read once).
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
+#include "depth_layouts.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -52,9 +53,13 @@ struct TextureDescriptor {
     bool is_depth = false, has_secondary = false;
     uint32_t cbuf_index = 2, cbuf_offset = 0, shift_left = 0, secondary_cbuf_index = 0, secondary_cbuf_offset = 0,
              secondary_shift_left = 0, count = 1, size_shift = 3, handle_program = ~0U;
+    bool shift_single_word = false;
 };
 struct TextureBufferDescriptor { uint32_t count = 1; };
 struct ImageDescriptor { uint32_t count = 1; };
+// (shader_info.h: a turf list's storage descriptor, none here)
+constexpr bool IsSimTurfStorage(const StorageBufferDescriptor& d) noexcept { return d.cbuf_index == 0 && d.count == 1 && (d.cbuf_offset & 0x80000000u); }
+constexpr uint32_t SimTurfStorageOrig(const StorageBufferDescriptor& d) noexcept { return IsSimTurfStorage(d) ? d.cbuf_offset & 0xffffu : d.cbuf_offset; }
 struct Info {
     std::vector<ConstantBufferDescriptor> constant_buffer_descriptors;
     std::vector<StorageBufferDescriptor> storage_buffers_descriptors;
@@ -166,6 +171,10 @@ TLS_OBJECT(draw_sampled, std::vector<const Texture*>)
 
 /* HANDLES */
 
+namespace char_dye { inline std::atomic<uint32_t> version_now{0}; inline bool in_use() { return false; } }
+thread_local VkFormat last_view_format = VK_FORMAT_UNDEFINED;   // (vk_draw.cpp: the view last made)
+void guard_depth_comparison(VkImageView&, Texture*&, VkFormat, uint32_t) {}   // (vk_draw.cpp: no depth texture compared here)
+uint32_t sampled_live(const NvnState&, const Stage&, const Shader::TextureDescriptor& d, uint64_t) { return d.count; }   // (no handle table)   // ((Triforce) vk_draw.cpp: no character dyed here
 /* KEEP */
 
 /* WORDS */
