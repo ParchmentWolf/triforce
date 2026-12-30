@@ -298,24 +298,26 @@ static void walk_through(Ctx *c, uint64_t controller, float x, float z, int64_t 
 #define HELD_NS 120000000LL  /* (held this long: the game's own jump is off by then) */
 static void moon_jump(Ctx *c, uint64_t controller, int event, int64_t now) {
     static int64_t since, last;
+    static float own[2];   /* (his speed across while he flies, ours: the game's own each frame is the jump's, which would keep him on its way) */
+    static int flying;     /* (own taken from his speed at the flight's start) */
     const uint64_t input = hos_jump_input();
     const int held = !event && rx_option(HOS_OPT_MOON_JUMP, 0) > 0 && (input >> 32 & 1);
     const float dt = last && now > last ? fminf((float)(now - last) * 1e-9f, 0.05f) : 0.0f;
     last = now;
-    if (!held || !controller) { since = 0; return; }
+    if (!held || !controller) { since = 0, flying = 0; return; }
     if (!since) since = now;
     if (now - since < HELD_NS) return;
     const uint64_t body = recomp_load64(c, controller + 0x20), set = recomp_load64(c, CONTROLLER_VTABLE + 0x138);
     if (!plausible(body, 0xf0) || set != SET_SPEED) return;
     float v[3];
     for (int i = 0; i < 3; i++) v[i] = ld_f(c, body + 0xe0 + 4ULL * i);
-    const float blend = 1.0f - expf(-10.0f * dt);
-    float wx, wz;
+    if (!flying) own[0] = v[0], own[1] = v[2], flying = 1;   /* (from the jump's own way) */
+    const float blend = 1.0f - expf(-10.0f * dt), turn = 1.0f - expf(-8.0f * dt);   /* (a quarter of a second to the stick's way) */
+    float wx = 0, wz = 0;
     v[1] += (RISE - v[1]) * blend;
-    if (stick_way(c, input, &wx, &wz)) {
-        v[0] += (wx * STEER - v[0]) * blend * 0.5f;
-        v[2] += (wz * STEER - v[2]) * blend * 0.5f;
-    }
+    stick_way(c, input, &wx, &wz);   /* (none: he slows to hang where he is) */
+    own[0] += (wx * STEER - own[0]) * turn, own[1] += (wz * STEER - own[1]) * turn;
+    v[0] = own[0], v[2] = own[1];
     set_speed(c, controller, v);
 }
 
