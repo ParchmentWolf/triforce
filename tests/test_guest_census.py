@@ -756,7 +756,8 @@ def main():
                        .replace("@@PRODUCTION@@", "\n".join(chosen.values())), encoding="utf-8")
         flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
         out = ""
-        for variant, defines in (("windows", []), ("linux", ["-DFIXTURE_POSIX"])):
+        # (as for Windows on any host: its path is the fixture's own stand-ins, so _WIN32 is given where the compiler has none)
+        for variant, defines in (("windows", [] if os.name == "nt" else ["-D_WIN32"]), ("linux", ["-DFIXTURE_POSIX"])):
             exe = Path(tmp) / ("%s-%s.exe" % (name, variant))
             subprocess.run([args.cxx, "-x", "c", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", *defines,
                             "-I", str(inc), str(src), "-o", str(exe)], check=True)
