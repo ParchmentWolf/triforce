@@ -11669,6 +11669,7 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_LEDGE_JUMP) return opts.ledge_jump;
         if (id == HOS_OPT_AIM_VIEW) return opts.aim_view;
         if (id == HOS_OPT_ESS_TURN) return opts.ess_turn;
+        if (id == HOS_OPT_FASTER_BACKWALK) return opts.faster_backwalk;
         // ((Triforce) Gameplay's Difficulty: host/oot_difficulty.c
         if (id == HOS_OPT_NP_SCALING) return opts.np_scaling;
         if (id == HOS_OPT_NP_ENEMY_DAMAGE) return opts.np_enemy_damage;

@@ -492,7 +492,8 @@ class PlayRowsTest(unittest.TestCase):
         first = speed.index("if (controller != __atomic_load_n(&oot_speed_controller, __ATOMIC_RELAXED)) {")
         self.assertLess(speed.index("if (!controller) return;"), first)
         self.assertLess(first, speed.index("memcpy("))
-        self.assertIn("if (percent <= 100 || percent > 400 || !hos_move_stick_held()) return;", speed)
+        self.assertIn("if (percent <= 100 || percent > 600 || !hos_move_stick_held()) return;", speed)
+        self.assertIn("HOS_OPT_FASTER_BACKWALK", (ROOT / "host" / "hos_main.c").read_text(encoding="utf-8"))
         self.assertIn("<= 15.0f)) return;", speed)
         player = host[host.index("static void oot_player_speed(Ctx *c, uint64_t components) {"):]
         player = player[:player.index("\n}\n")]

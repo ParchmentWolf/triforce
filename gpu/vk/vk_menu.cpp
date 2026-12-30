@@ -1649,6 +1649,8 @@ MENU_HINTS(hn_animated_link, 0, "Link stands in the N64's own poses. B flips to 
 MENU_HINTS(hn_aim_view, 0, "NX2 style over-the-shoulder aiming.", "N64 style first person aiming.")
 MENU_HINTS(hn_ess_turn, 0, "The left stick's smallest push is walking, as in the game.",
            "N64 style: the left stick's smallest push turns Link in place, in steps, toward its way.")
+MENU_HINTS(hn_faster_backwalk, 0, "Link walks back in the Z stance at the game's own pace.",
+           "N64 style: Link walks back in the Z stance half again as fast, a little faster than his run. With Movement speed too.")
 MENU_HINTS(hn_right_handed, 0, "Link is left-handed, as in the game.",
            "Link holds his sword (main hand) and what he uses in his right hand, and his shield (off hand) on his left arm: his "
            "moves and stances are mirrored, his body is not.")
@@ -3234,6 +3236,8 @@ Row rows[] = {
      "Whether running off a ledge jumps.", hn_ledge_jump, false, true, -1, false, "ledge_jump"},
     {TAB_1998, "ESS Turning", &opts.ess_turn, 0, 1, 1, tx_onoff,   // ((Triforce) host/oot_ess.c
      "A light push of the left stick turns Link in place.", hn_ess_turn, false, true, -1, false, "ess_turn"},
+    {TAB_1998, "Faster Backwalk", &opts.faster_backwalk, 0, 1, 1, tx_onoff,   // ((Triforce) host/hos_main.c oot_player_speed)
+     "How fast Link walks back in the Z stance.", hn_faster_backwalk, false, true, -1, false, "faster_backwalk"},
     {TAB_1998, "Sword Button", &opts.sword_button, 0, 1, 1, tx_sword_button,   // ((Triforce) host/oot_sword_button.c
      "The button that draws and swings the sword.", hn_sword_button, false, true, -1, false, "sword_button"},
     {TAB_1998, "Target/Shield", &opts.shield_button, 0, 1, 1, tx_target_shield,   // ((Triforce) host/oot_shield_button.c)

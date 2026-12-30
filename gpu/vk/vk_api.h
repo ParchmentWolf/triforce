@@ -457,6 +457,9 @@ enum { HOS_OPT_OCARINA_CLASSIC = 471 };
 /* ((Triforce) HOS_OPT_ESS_TURN: the ESS Turning row, with R Stick Mode C Buttons (1 on): a push of the left stick too small to walk
    turns Link in place, the N64's ESS steps (host/oot_ess.c) */
 enum { HOS_OPT_ESS_TURN = 472 };
+/* ((Triforce) HOS_OPT_FASTER_BACKWALK: the Faster Backwalk row (1 on): Link walking back in the Z stance, nothing locked on (LockOnMove,
+   the stick back) half again as fast, the N64's backwalk, over the Movement speed row's (host/hos_main.c oot_player_speed) */
+enum { HOS_OPT_FASTER_BACKWALK = 480 };
 /* ((Triforce) Gameplay's Difficulty (host/oot_difficulty.c), in NetPlay's numbers (4096 on), so every branch has them alike: the
    Lesser Enemies' and Bosses' General HP, DMG and Speed Modifiers (hundredths, 0 the game's own, to 1000 by 5); the Mini-Bosses'
    (HOS_OPT_NP_MINI_SET + 0, 2, 4); each named one's (HOS_OPT_NP_TARGET_BASE + target * 6 + 0, 2, 4: host/oot_targets.h) and its
