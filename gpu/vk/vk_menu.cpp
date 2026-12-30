@@ -12370,7 +12370,7 @@ constexpr const char* cos_things[COS_TABS][3] = {{"Link", nullptr, nullptr}, {"K
 constexpr CosPart cos_links[] = {
     {"hair", "Hair", 0, {1, 1}, 0xe0b84a},
     {"eyes", "Eyes", 0, {1, 1}, 0x2f5075},
-    {"navi", "Navi", 0, {1, 1}, 0xdff3ff},
+    {"navi", "Navi (Fairy)", 0, {1, 1}, 0xdff3ff},
     {"kokiri", "Tunic and cap", 1, {1, 1}, 0x2f8f3a},
     {"kokiri_pants", "Leggings", 1, {1, 0}, 0x3d7a33},
     {"kokiri_shirt", "Undershirt and leggings", 1, {0, 1}, 0xd8d1bd},
@@ -12428,7 +12428,7 @@ constexpr CosPart cos_links[] = {
 constexpr CosPart cos_hers[] = {
     {"hair", "Hair", 0, {1, 1}, 0xe0b84a},
     {"eyes", "Eyes", 0, {1, 1}, 0x0e4459},
-    {"navi", "Liri", 0, {1, 1}, 0xd8e070},
+    {"navi", "Liri (Fairy)", 0, {1, 1}, 0xd8e070},
     {"kokiri", "Outfit", 1, {1, 0}, 0x4f7d2f},   // (the child's own clothes in every tunic, coloured for it: link_parts.h)
     {"goron", "Outfit", 1, {2, 0}, LINKLE_CHILD_GORON},
     {"zora", "Outfit", 1, {4, 0}, LINKLE_CHILD_ZORA},
@@ -12461,14 +12461,14 @@ constexpr CosPart cos_ruto[] = {
     {"markings", "Markings", 0, {1, 1}, 0x2a8c8c},
     {"fins", "Fins", 0, {1, 1}, 0xe8a4ac},
     {"eyes", "Eyes", 0, {1, 1}, 0x8a6a1c},
-    {"navi", "Navi", 0, {1, 1}, 0xdff3ff},
+    {"navi", "Navi (Fairy)", 0, {1, 1}, 0xdff3ff},
     {"jewelry", "Jewelry", 1, {7, 7}, 0xd8b050},
     {"gems", "Gems", 1, {7, 7}, 0xd04878},
 };
 constexpr CosPart cos_zelda[] = {
     {"hair", "Hair", 0, {1, 1}, 0xd8b048},
     {"eyes", "Eyes", 0, {1, 1}, 0x3a5a8a},
-    {"navi", "Navi", 0, {1, 1}, 0xdff3ff},
+    {"navi", "Navi (Fairy)", 0, {1, 1}, 0xdff3ff},
     {"dress", "Dress", 1, {7, 7}, 0x8a3a7a},
     {"tabard", "Tabard", 1, {7, 7}, 0x3a4a8a},
     {"dress_light", "Light cloth", 1, {7, 7}, 0xd8d0c8},
@@ -12479,7 +12479,7 @@ constexpr CosPart cos_malon[] = {
 };
 constexpr CosPart cos_revali[] = {
     {"eyes", "Eyes", 0, {1, 1}, 0x2a8a2a},
-    {"navi", "Navi", 0, {1, 1}, 0xdff3ff},
+    {"navi", "Navi (Fairy)", 0, {1, 1}, 0xdff3ff},
     {"feathers", "Dark feathers", 1, {7, 7}, 0x2a2e3e},
     {"plumage", "Light feathers", 1, {7, 7}, 0xc8ccd4},
     {"scarf", "Scarf", 1, {7, 7}, 0x2a7a3a},
