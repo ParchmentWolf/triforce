@@ -1398,12 +1398,13 @@ const char* tx_wide_hud(int v) { return v ? "Screen edges" : "Middle"; }
 // ((Triforce) The HUD placement row and Custom's rows (host/hos_wide_ui.c places the three groups at each present)
 const char* tx_hud_placement(int v) { return v ? "Custom" : "Game's"; }
 MENU_HINTS(hn_hud_placement, 0, "The hearts, buttons and minimap where the game puts them.",
-           "Move and resize the hearts, the buttons, the minimap, the D-Pad and the C Buttons from their usual places.")
+           "Move and resize the hearts, the buttons, the minimap, the D-Pad, the C Buttons and the Assignable D-Pad from their usual places.")
 bool hud_custom_row(const int* v) {
     return v == &opts.hud_health_x || v == &opts.hud_health_y || v == &opts.hud_health_scale || v == &opts.hud_buttons_x ||
            v == &opts.hud_buttons_y || v == &opts.hud_buttons_scale || v == &opts.hud_minimap_x || v == &opts.hud_minimap_y ||
            v == &opts.hud_minimap_scale || v == &opts.hud_dpad_x || v == &opts.hud_dpad_y || v == &opts.hud_dpad_scale ||
-           v == &opts.hud_cbtn_x || v == &opts.hud_cbtn_y || v == &opts.hud_cbtn_scale;
+           v == &opts.hud_cbtn_x || v == &opts.hud_cbtn_y || v == &opts.hud_cbtn_scale || v == &opts.hud_adpad_x ||
+           v == &opts.hud_adpad_y || v == &opts.hud_adpad_scale;
 }
 int pack_placement(int x, int y, int scale) { return (x + 16) | ((y + 16) << 6) | (scale << 12); }
 const char* tx_prompts(int v) {
@@ -2527,7 +2528,7 @@ Row rows[] = {
     // ((Triforce, 12-06) HUD layout opens HUD placement and Custom's nine rows, the TAB_HUD page: shown where HUD
     // placement is (a 16:9 or wider picture)
     {TAB_DISPLAY, kHudRow, nullptr, 0, 0, 0, nullptr,   // (opens the TAB_HUD page: kSubPages)
-     "Move and resize the hearts, the buttons, the minimap, the D-Pad and the C Buttons."},
+     "Move and resize the hearts, the buttons, the minimap, the D-Pad, the C Buttons and the Assignable D-Pad."},
     MENU_HEADING(TAB_HUD, "HUD layout"),
     // ((Triforce) the HUD's three groups moved and sized, on a 16:9 or wider picture: host/hos_wide_ui.c, changes at once)
     {TAB_HUD, "HUD placement", &opts.hud_placement, 0, 1, 1, tx_hud_placement,
@@ -2556,13 +2557,17 @@ Row rows[] = {
     {TAB_HUD, "Minimap size", &opts.hud_minimap_scale, 75, 125, 1, tx_percent,
      "Makes the minimap smaller or larger.", nullptr, false, true},
     MENU_HEADING(TAB_HUD, "D-Pad"),
-    {TAB_HUD, "D-Pad across", &opts.hud_dpad_x, -15, 15, 1, tx_percent, "Moves the D-Pad left or right.", nullptr, false, true},
-    {TAB_HUD, "D-Pad up", &opts.hud_dpad_y, -15, 15, 1, tx_percent, "Moves the D-Pad down or up.", nullptr, false, true},
-    {TAB_HUD, "D-Pad size", &opts.hud_dpad_scale, 75, 125, 1, tx_percent, "Makes the D-Pad smaller or larger.", nullptr, false, true},
+    {TAB_HUD, "D-Pad across", &opts.hud_dpad_x, -15, 15, 1, tx_percent, "Moves the game's D-Pad left or right.", nullptr, false, true},
+    {TAB_HUD, "D-Pad up", &opts.hud_dpad_y, -15, 15, 1, tx_percent, "Moves the game's D-Pad down or up.", nullptr, false, true},
+    {TAB_HUD, "D-Pad size", &opts.hud_dpad_scale, 75, 125, 1, tx_percent, "Makes the game's D-Pad smaller or larger.", nullptr, false, true},
     MENU_HEADING(TAB_HUD, "C Buttons"),
     {TAB_HUD, "C Buttons across", &opts.hud_cbtn_x, -15, 15, 1, tx_percent, "Moves the C Buttons left or right.", nullptr, false, true},
     {TAB_HUD, "C Buttons up", &opts.hud_cbtn_y, -15, 15, 1, tx_percent, "Moves the C Buttons down or up.", nullptr, false, true},
     {TAB_HUD, "C Buttons size", &opts.hud_cbtn_scale, 75, 125, 1, tx_percent, "Makes the C Buttons smaller or larger.", nullptr, false, true},
+    MENU_HEADING(TAB_HUD, "Assignable D-Pad"),
+    {TAB_HUD, "Assignable D-Pad across", &opts.hud_adpad_x, -15, 15, 1, tx_percent, "Moves the Assignable D-Pad's items left or right.", nullptr, false, true},
+    {TAB_HUD, "Assignable D-Pad up", &opts.hud_adpad_y, -15, 15, 1, tx_percent, "Moves the Assignable D-Pad's items down or up.", nullptr, false, true},
+    {TAB_HUD, "Assignable D-Pad size", &opts.hud_adpad_scale, 75, 125, 1, tx_percent, "Makes the Assignable D-Pad's items smaller or larger.", nullptr, false, true},
     // (Triforce: host/oot_wide_hud.c)
     // ((Triforce) Screen edges: host/hos_wide_ui.c plans the HUD's layouts for the picture at each present, so it changes at once)
     {TAB_DISPLAY, "HUD position", &opts.wide_hud, 0, 1, 1, tx_wide_hud,
@@ -4476,6 +4481,7 @@ const char* ini_key(const Row& r) {
         {"Minimap across", "hud_minimap_x"}, {"Minimap up", "hud_minimap_y"}, {"Minimap size", "hud_minimap_scale"},
         {"D-Pad across", "hud_dpad_x"}, {"D-Pad up", "hud_dpad_y"}, {"D-Pad size", "hud_dpad_scale"},
         {"C Buttons across", "hud_cbtn_x"}, {"C Buttons up", "hud_cbtn_y"}, {"C Buttons size", "hud_cbtn_scale"},
+        {"Assignable D-Pad across", "hud_adpad_x"}, {"Assignable D-Pad up", "hud_adpad_y"}, {"Assignable D-Pad size", "hud_adpad_scale"},
         // ((Triforce, 11-22, N64 Classic) the Remembered page's rows, under n64_rules.h kSpec's keys (tests/test_n64_row.py holds
         // the two the same; its saturation is Colour saturation, RenoDX's row having Saturation)
         {"Frame rate", "n64_rem_fps"}, {"3D resolution", "n64_rem_lines"}, {"Colour", "n64_rem_colour"}, {"Dither", "n64_rem_dither"},
@@ -11436,9 +11442,9 @@ void draw_radial_dpad(ui::Ctx& c, bool glyph, int page = 0) {
     if (!page) radial_menu_hud_moves_now(moved);
     const float x = page == 1 ? 640 - 522.5f : page == 3 ? 640 - 577.5f : page == 2 ? 640 + 160.0f : 96.0f;
     const float y = page == 1 ? 173.5f : page == 3 ? 198.5f : page == 2 ? 145.0f : 200.0f;   // (the HUD's: 5% of the screen under the game's 164)
-    // ((Triforce) the HUD's with HUD placement's Custom D-Pad: sized about the game's D-pad's middle, as it is (host/hos_wide_ui.c)
-    draw_radial_dpad_at(c, page ? m : hud_place(m, menu_hud_option(HOS_OPT_HUD_DPAD), 96.0f, 164.0f, moved[0], moved[1]), x, y, moved[0],
-                        moved[1], glyph);
+    // ((Triforce) the HUD's with HUD placement's Custom Assignable D-Pad: its own rows, the game's D-pad's (HOS_OPT_HUD_DPAD) apart
+    draw_radial_dpad_at(c, page ? m : hud_place(m, menu_hud_option(HOS_OPT_HUD_ADPAD), x, y, moved[0], moved[1]), x, y, moved[0], moved[1],
+                        glyph);
 }
 
 /// (Triforce) The R Stick Mode's C buttons: the right stick's left, right and down (radial_menu.h's directions 4, 5, 6), each
@@ -12905,6 +12911,7 @@ int menu_hud_option(int id) {
     case HOS_OPT_HUD_MINIMAP: return opts.hud_placement ? pack_placement(opts.hud_minimap_x, opts.hud_minimap_y, opts.hud_minimap_scale) : HOS_HUD_DEFAULT_PLACEMENT;
     case HOS_OPT_HUD_DPAD: return opts.hud_placement ? pack_placement(opts.hud_dpad_x, opts.hud_dpad_y, opts.hud_dpad_scale) : HOS_HUD_DEFAULT_PLACEMENT;
     case HOS_OPT_HUD_CBUTTONS: return opts.hud_placement ? pack_placement(opts.hud_cbtn_x, opts.hud_cbtn_y, opts.hud_cbtn_scale) : HOS_HUD_DEFAULT_PLACEMENT;
+    case HOS_OPT_HUD_ADPAD: return opts.hud_placement ? pack_placement(opts.hud_adpad_x, opts.hud_adpad_y, opts.hud_adpad_scale) : HOS_HUD_DEFAULT_PLACEMENT;
     default: return 0;
     }
 }

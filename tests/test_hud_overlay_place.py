@@ -159,7 +159,7 @@ def main():
     cba = block(menu, "void draw_c_buttons_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, float my) {")
     check("draw_c_buttons_at(c, m, x, y, moved[2], moved[3]);" in cb and "m.at(x + dx[d] * 40, y + dy[d] * 40, mx, my)" in cba,
           "the C buttons do not move with the ZR item's side")
-    check("hud_place(m, menu_hud_option(HOS_OPT_HUD_DPAD), 96.0f, 164.0f, moved[0], moved[1]), x, y, moved[0]," in dp and "moved[1], glyph);" in dp,
+    check("hud_place(m, menu_hud_option(HOS_OPT_HUD_ADPAD), x, y, moved[0], moved[1]), x, y, moved[0], moved[1]," in dp,
           "the D-pad's items do not move with the D-pad's side")
     check("hud_place(m, menu_hud_option(HOS_OPT_HUD_CBUTTONS), x, y, moved[2], moved[3])" in cb and "draw_hud_navi(c, hm," in cb,
           "the C buttons not placed by HUD placement's Custom rows, or no Navi at C-up")
