@@ -120,6 +120,8 @@ int hos_rando_coop_state(void) { return 0; }
 static char dir[512];
 const char *hos_save_files_dir(int *first) { *first = 0; return dir; }
 int hos_save_files_mode(void) { return 1; }
+static int silent_opt;
+int rx_option(int id, int otherwise) { return id == 4123 ? silent_opt : otherwise; }
 
 static uint32_t net(const char *rec) { char n[96]; snprintf(n, sizeof n, "OOTRR.Coop.k.%s", rec); return hos_oot_name_hash(n); }
 static int was_sent(const char *rec) { for (int i = 0; i < nsent; i++) if (sent[i] == net(rec)) return 1; return 0; }
@@ -150,15 +152,15 @@ static void lobby_used(int32_t v) {   /* (the server's sum of the Forest Temple'
 
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argv[argc - 1]);
-    const char *recs[] = {"aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd"};
-    for (int i = 0; i < 4; i++) {
+    const char *recs[] = {"aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee"};
+    for (int i = 0; i < 5; i++) {
         char n[64];
         snprintf(n, sizeof n, "OOTRR.AP.Recv.%s", recs[i]), reg(n, 0);
         snprintf(n, sizeof n, "OOTRR.AP.Got.%s", recs[i]), reg(n, 0);
         snprintf(n, sizeof n, "OOTRR.AP.Open.%s", recs[i]), reg(n, 0);
     }
     reg("OOTRR.AP.Pending", 0), reg("OOTRR.AP.Busy", 0), reg("OOTRR.Seed.k", 0);
-    reg("Chest.A", 1), reg("Mark.C", 0), reg("Chest.D", 0);   /* (A: shown before co-op) */
+    reg("Chest.A", 1), reg("Mark.C", 0), reg("Chest.D", 0), reg("Chest.F", 0);   /* (A: shown before co-op) */
     for (int i = 1; i <= 5; i++) { char n[16]; snprintf(n, sizeof n, "Chest.E%d", i), reg(n, 0); }
     reg("S1", 0), reg("S2", 0), reg("S3", 0), reg("S4", 0), reg("SOLVED", 0);
     reg("IsChainLockDoorOpen.1163369963105284964", 0), reg("IsChainLockDoorOpen.2293725469462648563", 0);   /* (two Forest Temple doors) */
@@ -219,6 +221,18 @@ int main(int argc, char **argv) {
     CHECK(knum == 0 && nadd == 1);
     lobby_used(0), tick();   /* (were the sum lower: the key back) */
     CHECK(knum == 1);
+    /* (Silent Receives, All Items: its flag set first, the next tick the item asked with no item get, the notice still shown) */
+    reg("OOTRR.Coop.Silent1", 0), reg("OOTRR.Coop.Silent2", 0), reg("OOTRR.Coop.Silent3", 0);
+    silent_opt = 3, heard("Eden", recs[4]);
+    tick();
+    CHECK(V("OOTRR.Coop.Silent3") == 1 && V("OOTRR.AP.Recv.eeeeeeeeeeee") == 0);
+    tick();
+    CHECK(V("OOTRR.AP.Recv.eeeeeeeeeeee") == 1 && V("OOTRR.AP.Pending") == 1);
+    mod_step(), tick();
+    CHECK(V("OOTRR.AP.Got.eeeeeeeeeeee") == 1 && V("Chest.F") == 1 && V("OOTRR.AP.Busy") == 0);
+    CHECK(nnotes == 2 && !strcmp(notes[1], "Item_Sword_Kokiri|Eden|Kokiri Sword"));
+    silent_opt = 1, tick();
+    CHECK(V("OOTRR.Coop.Silent1") == 1 && V("OOTRR.Coop.Silent2") == 0 && V("OOTRR.Coop.Silent3") == 0);
     printf("COOP %d\n", failures);
     return failures != 0;
 }
@@ -246,6 +260,9 @@ def main():
     check('"--host", "hookshot", "--coop", NULL};' in rs and "void hos_rando_coop_swap(" in rs, "rando_seed.c: seeds not built for co-op, or an older one not made again")
     check("hos_rando_coop_swap(dir);" in (HOST / "mods.c").read_text(encoding="utf-8"), "mods.c: a seed made again for co-op not put in place")
     patch = (ROOT / "scripts" / "rando" / "ootrr_patches" / "03-netplay-coop.patch").read_text(encoding="utf-8")
+    api = (ROOT / "gpu" / "vk" / "vk_api.h").read_text(encoding="utf-8")
+    check("HOS_OPT_NP_SILENT_RECEIVES = 4123" in api and "#define SILENT_OPT 4123" in src and "fn quiet_give(" in patch
+          and "pub fn class(item: &str) -> u8" in patch, "Silent Receives: the option, its classes or the mod's quiet gives missing")
     check('if a[i] == "--coop" {' in patch and "ootrr_core::ap::stage(rf, outs, work, &c.key, &c.recs, &c.marks, &c.given)" in patch
           and 'key("coop", loc)' in patch, "03-netplay-coop.patch: no --coop build with a record for every location")
     with tempfile.TemporaryDirectory() as d:
@@ -262,7 +279,8 @@ def main():
             loc("aaaaaaaaaaaa", "Bombs (5)", "Item_Bomb", False, ["Chest.A"], []),
             loc("bbbbbbbbbbbb", "Deku Shield", "Item_Shield_Deku", False, [], ["111"]),
             loc("cccccccccccc", "Rupees (20)", "TBox_Rupee_Red", True, ["Mark.C"], []),
-            loc("dddddddddddd", "Progressive Hookshot", "Item_Hookshot", False, ["Chest.D"], [])] + [
+            loc("dddddddddddd", "Progressive Hookshot", "Item_Hookshot", False, ["Chest.D"], []),
+            dict(loc("eeeeeeeeeeee", "Kokiri Sword", "Item_Sword_Kokiri", False, ["Chest.F"], []), **{"class": 3})] + [
             {"name": "E%d" % i, "item": "Silver Rupee (Bottom of the Well Basement)", "icon": "", "rec": "", "silver": 0, "quiet": True,
              "flags": ["Chest.E%d" % i], "keys": []} for i in range(1, 6)],
             "silver_rooms": [{"spare": ["S1", "S2", "S3", "S4"], "solved": ["SOLVED"]}]}))

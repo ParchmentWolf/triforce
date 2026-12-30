@@ -523,6 +523,10 @@ enum { HOS_OPT_NP_TARGET_ON_BASE = 9216 };
 /* ((Triforce) the Mini-Boss Settings page: its Modifier Logic, and its one set (HP hundredths, its mode, DMG, its mode, Speed, its
    mode) */
 enum { HOS_OPT_NP_MINI_LOGIC = 4114, HOS_OPT_NP_MINI_SET = 4115 /* to 4120 */ };
+/* ((Triforce) NetPlay's Difficulty page, Silent Receives: in a Randomizer lobby, which of another's finds are given with no item get
+   (host/netplay_coop.c): 0 None, 1 Garbage Items (ammo), 2 Lesser Items (and hearts, keys, maps, compasses, tokens), 3 All Items.
+   Each player's own, not the lobby's */
+enum { HOS_OPT_NP_SILENT_RECEIVES = 4123 };
 /* ((Triforce) 11-24) A bug capture's settings changed from the defaults (host/bug_capture.c, capture.txt; 286 to 289 the bug
    capture's). HOS_OPT_BUG_SETTINGS, option_set 1: the menu writes down its rows that are not at their defaults, as it shows
    them, "Name: value (default: value)" a line each, or one line that says none is; option: the next byte of that text,

@@ -1,9 +1,9 @@
 diff --git a/randomizer/cli/src/coop.rs b/randomizer/cli/src/coop.rs
 new file mode 100644
-index 0000000..a1fb808
+index 0000000..98a791d
 --- /dev/null
 +++ b/randomizer/cli/src/coop.rs
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,133 @@
 +//! (Triforce) A co-op seed: `build --coop` gives every shuffled location a record of the mailbox an Archipelago slot's mod
 +//! has (crate::ap), so another player's find there can be handed over in this game too, and writes `coop.json` beside the
 +//! mod's files: the seed's key, then each location's record, item and the flags and keys that show it was checked (as an
@@ -32,6 +32,20 @@ index 0000000..a1fb808
 +    pub given: Vec<String>,
 +    pub table: Json,
 +    pub left_out: Vec<String>,
++}
++
++/// The silent class a player can have an item given in with no item get (Silent Receives): 1 ammo and refills, 2 the lesser
++/// items (recovery hearts, heart pieces and containers, dungeon keys, maps and compasses, Gold Skulltula Tokens), 3 the rest.
++pub fn class(item: &str) -> u8 {
++    const AMMO: [&str; 9] = ["Arrows (", "Bombs (", "Bombchus (", "Deku Seeds (", "Deku Nuts (", "Deku Stick (", "Deku Sticks (", "Magic Jar", "Business Scrub Seed"];
++    const LESSER: [&str; 8] = ["Recovery Heart", "Fairy Drop", "Piece of Heart", "Heart Container", "Small Key", "Boss Key", "Map (", "Compass ("];
++    if AMMO.iter().any(|a| item.starts_with(a)) {
++        1
++    } else if LESSER.iter().any(|a| item.starts_with(a)) || item == "Gold Skulltula Token" {
++        2
++    } else {
++        3
++    }
 +}
 +
 +/// A record's name, as host/ap_game.c names one: the first 12 hex digits of the SHA-256 of its parts, NUL between them.
@@ -75,7 +89,7 @@ index 0000000..a1fb808
 +        }
 +        let k: String = key("coop", loc);
 +        let r: Record = match Record::of(&d, &k, item) {
-+            Ok(r) => r,
++            Ok(r) => Record { silent: if r.quiet() { 0 } else { class(item) }, ..r },
 +            Err(e) => {
 +                left_out.push(format!("{loc} ({item}): {e}"));
 +                continue;
@@ -93,6 +107,7 @@ index 0000000..a1fb808
 +                .with("icon", Json::Str(icon))
 +                .with("rec", Json::Str(k))
 +                .with("quiet", Json::Bool(r.quiet()))
++                .with("class", Json::Int(i64::from(r.silent)))
 +                .with("flags", Json::strs(flags.iter().map(|x| x.as_str())))
 +                .with("keys", Json::strs(keys.iter().map(|x| x.as_str()))),
 +        );
@@ -112,7 +127,7 @@ index 0000000..a1fb808
 +        .iter()
 +        .map(|r| Json::obj().with("spare", Json::strs(r.spare.iter().copied())).with("solved", Json::strs(r.solved.iter().copied())))
 +        .collect();
-+    let table: Json = Json::obj().with("seed_key", Json::Str(k.clone())).with("silver_rooms", Json::Arr(rooms)).with("locations", Json::Arr(rows));
++    let table: Json = Json::obj().with("seed_key", Json::Str(k.clone())).with("silent_flags", Json::strs((1..=3).map(ootrr_core::ap::mailbox::silent_flag).collect::<Vec<_>>().iter().map(|s| s.as_str()))).with("silver_rooms", Json::Arr(rooms)).with("locations", Json::Arr(rows));
 +    Ok(Coop { key: k, recs, marks: marks.into_values().collect(), given, table, left_out })
 +}
 +
@@ -182,3 +197,179 @@ index d327396..5947ff1 100644
      let c: &BuildCounts = &b.counts;
      print!("{}", b.report);
      if cos.title {
+diff --git a/randomizer/core/src/ap/mailbox.rs b/randomizer/core/src/ap/mailbox.rs
+index fd99b8f..6a79b1b 100644
+--- a/randomizer/core/src/ap/mailbox.rs
++++ b/randomizer/core/src/ap/mailbox.rs
+@@ -63,6 +63,14 @@ pub struct Record {
+     pub key: String,
+     pub item: String,
+     pub style: Style,
++    /// (Triforce) Its silent class (1 to 3, 0 none): with the flag of that class set ([`silent_flag`]) the dispatch gives
++    /// it with no item get, no window and no line, and goes on to the next.
++    pub silent: u8,
++}
++
++/// (Triforce) The flag a save sets to have the records of a silent class given with no item get.
++pub fn silent_flag(class: u8) -> String {
++    format!("OOTRR.Coop.Silent{class}")
+ }
+ 
+ fn key_ok(key: &str) -> Res<()> {
+@@ -83,7 +91,7 @@ impl Record {
+     pub fn new(key: &str, actor: &str) -> Res<Record> {
+         key_ok(key)?;
+         actor_ok(actor)?;
+-        Ok(Record { key: key.to_string(), item: actor.to_string(), style: Style::Get(actor.to_string()) })
++        Ok(Record { key: key.to_string(), item: actor.to_string(), style: Style::Get(actor.to_string()), silent: 0 })
+     }
+ 
+     pub fn of(d: &Data, key: &str, item: &str) -> Res<Record> {
+@@ -91,7 +99,7 @@ impl Record {
+         let i = d.item(item).ok_or_else(|| Error::Msg(format!("mailbox: {item} is not an OOTRR item")))?;
+         if LOCAL_KINDS.contains(&i.kind.as_str()) {
+             let (actor, k, dg) = dungeon_item(d, item).ok_or_else(|| Error::Msg(format!("mailbox: {item} is a dungeon item this build cannot hand over from another world")))?;
+-            return Ok(Record { key: key.to_string(), item: item.to_string(), style: Style::Dungeon(actor, k, dg) });
++            return Ok(Record { key: key.to_string(), item: item.to_string(), style: Style::Dungeon(actor, k, dg), silent: 0 });
+         }
+         let style: Style = match d.family(item) {
+             Some(fam) => {
+@@ -111,7 +119,7 @@ impl Record {
+                 }
+             }
+         };
+-        Ok(Record { key: key.to_string(), item: item.to_string(), style })
++        Ok(Record { key: key.to_string(), item: item.to_string(), style, silent: 0 })
+     }
+ 
+     pub fn windowed(&self) -> bool {
+@@ -155,9 +163,39 @@ pub fn flags(recs: &[Record]) -> Vec<String> {
+     if !recs.is_empty() {
+         v.extend([PENDING.to_string(), BUSY.to_string()]);
+     }
++    let mut classes: Vec<u8> = recs.iter().map(|r| r.silent).filter(|&c| c > 0).collect();
++    classes.sort();
++    classes.dedup();
++    v.extend(classes.into_iter().map(silent_flag));
+     v
+ }
+ 
++/// (Triforce) A record given with no item get, ending on `then`: the pouch add a held item's is (crate::ocarina_hold::after),
++/// a family's next tier by the same chain as its item get, a dungeon item's credit without its line.
++fn quiet_give(f: &mut Flow, r: &Record, then: u16) -> Res<u16> {
++    let name: String = r.event();
++    match &r.style {
++        Style::Get(actor) | Style::Window(actor) => {
++            let add: u16 = crate::ocarina_hold::after(f, actor, then)?;
++            let ev: String = f.events[usize::from(add)].name.clone();
++            if matches!(r.style, Style::Get(_)) {
++                crate::progressive::ammo_guard(f, usize::from(add), &ev, "Actor")?;
++            }
++            Ok(add)
++        }
++        Style::Tiers(fam, _) => {
++            let mut gives: Vec<u16> = Vec::new();
++            for t in crate::progressive::tiers(fam)?.iter() {
++                gives.push(crate::ocarina_hold::after(f, t, then)?);
++            }
++            let k: Kind = crate::progressive::chain_to(f, fam, &gives)?;
++            push(f, format!("{name}_QuietTier"), k)
++        }
++        Style::Dungeon(_, k, dg) => crate::gift_keys::credit_quiet(f, *k, dg, then),
++        Style::Rupees(_) => Err(Error::Msg(format!("mailbox: {} is quiet already", r.item))),
++    }
++}
++
+ fn idx(n: usize) -> Res<u16> {
+     u16::try_from(n).ok().filter(|&i| i != NONE).ok_or(Error::Format("mailbox: the give flow is full"))
+ }
+@@ -307,9 +345,17 @@ fn add_dispatch(f: &mut Flow, recs: &[Record]) -> Res<()> {
+     let mut calls: Vec<u16> = Vec::with_capacity(recs.len());
+     for r in recs.iter().rev().filter(|r| !r.quiet()) {
+         let name: String = r.event();
+-        let call: u16 = push(f, format!("{name}_Call"), Kind::Sub { next: NONE, params: None, flow: String::new(), entry: name })?;
++        let call: u16 = push(f, format!("{name}_Call"), Kind::Sub { next: NONE, params: None, flow: String::new(), entry: name.clone() })?;
+         calls.push(call);
+-        first = add_asked(f, r, call, NONE, first)?;
++        let give: u16 = if r.silent > 0 {
++            let got: u16 = set_to(f, format!("{name}_QuietGot"), r.got(), true, first)?;
++            let add: u16 = quiet_give(f, r, got)?;
++            let k: Kind = ask(f, &silent_flag(r.silent), add, call)?;
++            push(f, format!("{name}_Silent"), k)?
++        } else {
++            call
++        };
++        first = add_asked(f, r, give, NONE, first)?;
+     }
+     for r in recs.iter().rev() {
+         let Style::Rupees(n) = r.style else { continue };
+@@ -654,6 +700,40 @@ mod tests {
+         }
+     }
+ 
++    /// (Triforce) Silent Receives: a record whose class flag is on is added with no item get and the dispatch goes on; with
++    /// it off the record gets its item get as before.
++    #[test]
++    fn a_silent_class_is_added_with_no_item_get() {
++        let mut recs: Vec<Record> = vec![rec(1, "Boomerang"), rec(2, "Progressive Hookshot"), rec(3, "Megaton Hammer")];
++        for r in recs.iter_mut() {
++            r.silent = 3;
++        }
++        let f: Flow = give_flow(&recs);
++        let mut s: Save = Save::default();
++        s.on.insert(silent_flag(3));
++        for r in &recs {
++            ask_for(&mut s, r);
++        }
++        assert!(run(&f, find_entry(&f, DISPATCH), &mut s, &mut Vec::new(), true), "no item get runs (cut would stop one)");
++        assert_eq!(s.pouch, ["Item_Boomerang", "Item_Hookshot", "Item_Hammer"]);
++        assert!(recs.iter().all(|r| s.on.contains(&r.got()) && !s.on.contains(&r.recv()) && !s.on.contains(&r.open())));
++        assert!(!s.on.contains(BUSY));
++        // The flag off: the first gets its item get, the rest wait.
++        let mut s: Save = Save::default();
++        for r in &recs {
++            ask_for(&mut s, r);
++        }
++        assert!(!run(&f, find_entry(&f, DISPATCH), &mut s, &mut Vec::new(), true));
++        assert!(s.pouch.is_empty() && s.on.contains(BUSY) && s.on.contains(&recs[0].open()));
++        assert!(s.on.contains(&recs[1].recv()) && s.on.contains(&recs[2].recv()));
++        // A class's flag gives only that class silently.
++        let mut s: Save = Save::default();
++        s.on.insert(silent_flag(1));
++        ask_for(&mut s, &recs[0]);
++        assert!(!run(&f, find_entry(&f, DISPATCH), &mut s, &mut Vec::new(), true));
++        assert!(flags(&recs).contains(&silent_flag(3)) && !flags(&recs).contains(&silent_flag(1)));
++    }
++
+     #[test]
+     fn rupees_are_all_added_at_once_before_one_item_get() {
+         let recs: Vec<Record> = vec![rec(1, "Rupee (1)"), rec(2, "Boomerang"), rec(3, "Rupees (200)"), rec(4, "Megaton Hammer"), rec(5, "Rupees (50)")];
+diff --git a/randomizer/core/src/gift_keys.rs b/randomizer/core/src/gift_keys.rs
+index 815018d..a661146 100644
+--- a/randomizer/core/src/gift_keys.rs
++++ b/randomizer/core/src/gift_keys.rs
+@@ -140,6 +140,24 @@ pub fn credit(f: &mut Flow, item: Item, d: &'static str, end: u16) -> Res<u16> {
+     Ok(at)
+ }
+ 
++/// The credit writes alone, no dungeon line, ending on `end`. Returns the first event.
++pub fn credit_quiet(f: &mut Flow, item: Item, d: &'static str, end: u16) -> Res<u16> {
++    let (a, set): (u16, u16) = action_slot(f, HOLDER, SET)?;
++    let at: u16 = idx(f.events.len())?;
++    match item {
++        Item::Small => {
++            let (_, add): (u16, u16) = action_slot(f, HOLDER, ADD_INT)?;
++            push(f, Kind::Action { next: at + 1, actor: a, act: add, params: Some(add_int(flag(d, "SmallKeyNum"))) })?;
++            push(f, Kind::Action { next: at + 2, actor: a, act: add, params: Some(add_int(flag(d, "SmallKeyTotalNum"))) })?;
++            push(f, Kind::Action { next: end, actor: a, act: set, params: Some(set_bool(flag(d, "IsGetSmallKeyOnce"))) })?;
++        }
++        Item::Other(k) => {
++            push(f, Kind::Action { next: end, actor: a, act: set, params: Some(set_bool(flag(d, k.member()))) })?;
++        }
++    }
++    Ok(at)
++}
++
+ /// Turns one grant into the get window plus the credit. A call into a give routine (an NPC
+ /// handover, a Dm_SY_GetInEvent item get, a local reward entry) calls the routine's window-only copy
+ /// `window` (crate::item_window), so the item is still shown and Link still holds it up. A direct
