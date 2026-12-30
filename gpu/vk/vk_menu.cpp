@@ -13034,7 +13034,7 @@ void draw_hud_rupee(ui::Ctx& c) {
             for (int i = 0; i < 4; i++) q[i] = m.off(at, (ux[i] * cs - uy[i] * sn) * h, (ux[i] * sn + uy[i] * cs) * h);
             c.d->AddImageQuad(r->GetTexRef(), q[0], q[1], q[2], q[3], ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), col);
         };
-        const ImVec2 up = m.off(p, 0, -size * 0.15f);   // (the rupee 15% of itself above the digits' middle)
+        const ImVec2 up = m.off(p, 0, -size * 0.10f);   // (the rupee a tenth of itself above the digits' middle)
         turned(m.off(up, 2.5f * m.u, 2.5f * m.u), ui::rgba(0, 0, 0, 170));
         turned(up, ui::rgba(90, 230, 90));
     }
