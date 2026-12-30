@@ -1777,6 +1777,12 @@ std::atomic<float> g_hud_moves[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 // ((Triforce) Navi has something to say, as the game's own HUD would show her (host/radial_menu_game.c, at each pad read)
 void radial_menu_navi_advice(int on) { g_navi_advice.store(on != 0, std::memory_order_relaxed); }
 int radial_menu_navi_advice_now(void) { return g_navi_advice.load(std::memory_order_relaxed); }
+int radial_menu_rupees(int *count, int *most) {
+    int32_t n = -1;
+    if (!dbg_int_get("PlayerStatus.CurrentRupee", &n) || n < 0 || n > 99999) return 0;
+    *count = n, *most = flag("IsGet.Item_Wallet_Large") ? 1000 : flag("IsGet.Item_Wallet_Medium") ? 500 : 200;
+    return 1;
+}
 void radial_menu_hud_moves(float dx, float dy, float rx, float ry) {
     const float v[4] = {dx, dy, rx, ry};
     for (int i = 0; i < 4; i++) g_hud_moves[i].store(std::isfinite(v[i]) ? v[i] : 0.0f, std::memory_order_relaxed);
