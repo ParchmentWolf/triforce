@@ -4,9 +4,9 @@
 #include <array>
 #include <cstdio>
 #include <vector>
-#include "shader_recompiler/frontend/ampere/lower_to_maxwell.h"
+#include "shader_recompiler/frontend/ampere/lower_to_maxwell_regmap.h"
 
-using Shader::Ampere::Instruction;
+using Shader::AmpereRegmap::Instruction;
 
 namespace {
 constexpr Instruction kExit{{0x794d, 0, 0x03800000, 0}};
@@ -23,7 +23,7 @@ bool check(u32 dst, u32 a, u32 b, u32 c, bool uniform) {
     if (uniform) code.push_back(Instruction{{0x7c02U, 5, 0x08000f00U, 0}}); // MOV R0, UR5
     code.push_back(fma(dst, a, b, c));
     code.push_back(kExit);
-    const auto lowered = Shader::Ampere::LowerToMaxwell(code);
+    const auto lowered = Shader::AmpereRegmap::LowerToMaxwell(code);
     if (!lowered) {
         std::fprintf(stderr, "register markers: lowering failed: %.*s\n",
                      int(lowered.error.size()), lowered.error.data());

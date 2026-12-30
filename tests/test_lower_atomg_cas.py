@@ -21,12 +21,12 @@ FIXTURE = r'''#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <vector>
-#include "shader_recompiler/frontend/ampere/lower_to_maxwell.h"
+#include "shader_recompiler/frontend/ampere/lower_to_maxwell_regmap.h"
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); std::exit(1); } } while (0)
-using Shader::Ampere::Instruction;
+using Shader::AmpereRegmap::Instruction;
 static Instruction insn(uint32_t a, uint32_t b, uint32_t c, uint32_t d) { Instruction i{}; i.words[0] = a; i.words[1] = b; i.words[2] = c; i.words[3] = d; return i; }
 static const Instruction exit_insn = insn(0x0000794d, 0, 0x03800000, 0x000fea00);   // EXIT
-static Shader::Ampere::LoweredProgram lower(Instruction i) { return Shader::Ampere::LowerToMaxwell(std::vector<Instruction>{i, exit_insn}); }
+static Shader::AmpereRegmap::LoweredProgram lower(Instruction i) { return Shader::AmpereRegmap::LowerToMaxwell(std::vector<Instruction>{i, exit_insn}); }
 // ATOMG.E.CAS.STRONG.GPU PT, Rd, [Ra + offset], Rb, Rc
 static Instruction cas(uint32_t d, uint32_t a, uint32_t b, uint32_t c, uint32_t offset = 0) {
     return insn(0x000073a9 | (d << 16) | (a << 24), b | (offset << 8), 0x001ee100 | c, 0x000ea400);
@@ -84,7 +84,8 @@ def main():
     count = sum(1 for line in opcodes.splitlines() if line.startswith("OPCODE("))
     for f in ("opcodes.cpp", "opcodes.h"):
         text = (EDEN / "frontend" / "ir" / f).read_text(encoding="utf-8")
-        if f"META_TABLE[{count}]" not in text or f"NUM_ARGS[{count}]" not in text:
+        sized = lambda name: f"{name}[{count}]" in text or f"{name}[NUM_OPCODES]" in text   # ((Triforce) or by the enum's own count
+        if not sized("META_TABLE") or not sized("NUM_ARGS"):
             raise SystemExit(f"frontend/ir/{f}: the opcode tables are not sized for the {count} opcodes")
     storage = (EDEN / "ir_opt" / "global_memory_to_storage_buffer_pass.cpp").read_text(encoding="utf-8")
     if "return IR::Opcode::StorageAtomicCompareExchange32;" not in storage:

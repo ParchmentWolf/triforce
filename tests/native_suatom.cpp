@@ -5,10 +5,10 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
-#include "shader_recompiler/frontend/ampere/lower_to_maxwell.h"
+#include "shader_recompiler/frontend/ampere/lower_to_maxwell_regmap.h"   // ((Triforce) the register-map lowering (AmpereRegmap): the fallback these rules are its
 
-using Shader::Ampere::Instruction;
-using Shader::Ampere::LoweredProgram;
+using Shader::AmpereRegmap::Instruction;
+using Shader::AmpereRegmap::LoweredProgram;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); std::exit(1); } } while (0)
 
 static void field(Instruction& i, unsigned at, unsigned count, uint32_t value) {
@@ -38,7 +38,7 @@ static Instruction exit_op() {
     auto i = op(0x94d); field(i, 87, 3, 7); return i;
 }
 static LoweredProgram lower(Instruction i) {
-    return Shader::Ampere::LowerToMaxwell(std::vector<Instruction>{i, exit_op()});
+    return Shader::AmpereRegmap::LowerToMaxwell(std::vector<Instruction>{i, exit_op()});
 }
 static uint64_t address(unsigned index) { return 0x50 + index * 8 + (index + 1) / 3 * 8; }
 
@@ -67,25 +67,25 @@ static void lowering_checks() {
     }
     auto scheduled = suatom(); field(scheduled, 105, 21, 0x155555);
     CHECK(lower(scheduled).instructions == r.instructions);
-    const auto same = Shader::Ampere::LowerToMaxwell(std::vector<Instruction>{suatom(), suatom(7), exit_op()});
+    const auto same = Shader::AmpereRegmap::LowerToMaxwell(std::vector<Instruction>{suatom(), suatom(7), exit_op()});
     CHECK(same && same.required_texture_buffer == 3);
-    const auto conflict = Shader::Ampere::LowerToMaxwell(std::vector<Instruction>{suatom(), suatom(7,9,17,2), exit_op()});
+    const auto conflict = Shader::AmpereRegmap::LowerToMaxwell(std::vector<Instruction>{suatom(), suatom(7,9,17,2), exit_op()});
     CHECK(!conflict && conflict.error == "native surface descriptor buffer conflict" && conflict.error_offset == 16);
     // The addend alone is high: it must participate in REGMAP discovery, and has scalar width.
     const auto high = lower(suatom(13, 9, 250));
     CHECK(high && high.register_map_words > 0);
-    CHECK(Shader::Ampere::RenameableFields(0x593) == 7);
-    CHECK(Shader::Ampere::FieldSpan(0x593, 0) == 1 && Shader::Ampere::FieldSpan(0x593, 1) == 1 &&
-          Shader::Ampere::FieldSpan(0x593, 2) == 1 && Shader::Ampere::FieldSpan(0x593, 3) == 0);
+    CHECK(Shader::AmpereRegmap::RenameableFields(0x593) == 7);
+    CHECK(Shader::AmpereRegmap::FieldSpan(0x593, 0) == 1 && Shader::AmpereRegmap::FieldSpan(0x593, 1) == 1 &&
+          Shader::AmpereRegmap::FieldSpan(0x593, 2) == 1 && Shader::AmpereRegmap::FieldSpan(0x593, 3) == 0);
     // A conditional BRA crosses an instruction expanded by high-register mapping.
     auto branch = op(0x947, 2); field(branch, 32, 32, 16); field(branch, 87, 3, 7);
-    const auto relocated = Shader::Ampere::LowerToMaxwell(std::vector<Instruction>{branch, suatom(250,250,250), exit_op()});
+    const auto relocated = Shader::AmpereRegmap::LowerToMaxwell(std::vector<Instruction>{branch, suatom(250,250,250), exit_op()});
     CHECK(relocated && relocated.register_map_words > 0);
     const auto delta = static_cast<int32_t>((relocated.instructions[0] >> 20 & 0xffffff) << 8) >> 8;
     CHECK(address(0) + 8 + delta == address(relocated.source_instruction_offsets[2]));
     // Explicit MEMBAR.SC.GPU remains a separate instruction; SUATOM adds no fences.
     auto barrier = op(0x992); field(barrier, 76, 3, 2);
-    const auto barriers = Shader::Ampere::LowerToMaxwell(std::vector<Instruction>{barrier, suatom(), barrier, exit_op()});
+    const auto barriers = Shader::AmpereRegmap::LowerToMaxwell(std::vector<Instruction>{barrier, suatom(), barrier, exit_op()});
     CHECK(barriers && barriers.instructions.size() == 4);
     CHECK(barriers.instructions[0] >> 48 == 0xef98 && barriers.instructions[2] == barriers.instructions[0]);
     std::puts("PASS: direct SUATOM fields, predicates, scalar REGMAP, relocation, descriptor bounds/conflicts and mode refusals");
@@ -157,7 +157,7 @@ static void module_check(const std::filesystem::path& directory, const char* nam
     // A side effect consumes the old value returned by the actual SUATOM translation.
     auto store = op(0x388); field(store,24,8,255); field(store,32,8,d); field(store,73,3,4);
     source.push_back(store); source.push_back(exit_op());
-    const auto lowered = Shader::Ampere::LowerToMaxwell(source); CHECK(lowered);
+    const auto lowered = Shader::AmpereRegmap::LowerToMaxwell(source); CHECK(lowered);
     if (d == 239) CHECK(lowered.register_map_words > 0);
     Environment env(lowered,0x90);
     Shader::ObjectPool<Shader::IR::Inst> insts;
