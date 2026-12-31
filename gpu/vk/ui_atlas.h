@@ -73,6 +73,27 @@ inline void blit(uint8_t* page, int pw, int x, int y, const uint8_t* src, int w,
     }
 }
 
+/// src (w x h RGBA8) at half its size (each side rounded down, 1 at least), each texel the four it covers averaged with their alpha
+inline std::vector<uint8_t> half(const uint8_t* src, int w, int h, int* ow, int* oh) {
+    const int W = std::max(1, w / 2), H = std::max(1, h / 2);
+    std::vector<uint8_t> out((size_t)W * H * 4, 0);
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            float c[3] = {0, 0, 0}, a = 0;
+            for (int j = 0; j < 2; j++)
+                for (int i = 0; i < 2; i++) {
+                    const uint8_t* q = src + ((size_t)std::min(2 * y + j, h - 1) * w + std::min(2 * x + i, w - 1)) * 4;
+                    const float k = q[3] / 255.0f;
+                    c[0] += q[0] * k, c[1] += q[1] * k, c[2] += q[2] * k, a += k;
+                }
+            uint8_t* o = &out[((size_t)y * W + x) * 4];
+            if (a > 0) for (int k = 0; k < 3; k++) o[k] = (uint8_t)std::lround(c[k] / a);
+            o[3] = (uint8_t)std::lround(a / 4 * 255);
+        }
+    *ow = W, *oh = H;
+    return out;
+}
+
 struct Baked {
     std::vector<uint8_t> rgba;
     int w = 0, h = 0;
@@ -100,7 +121,9 @@ inline void sample(const uint8_t* src, int w, int h, float u, float v, float out
 
 /// src turned by deg (clockwise on screen, y down), scaled by sx, sy and mirrored across, with a black copy behind it shifted
 /// by shadow (units of the half size, right and down) at shadow_alpha (0 to 1; 0 or shadow 0: none). At src's own density
-inline Baked bake(const uint8_t* src, int w, int h, float deg, float sx, float sy, bool mirror, float shadow, float shadow_alpha) {
+/// detail: its texels a unit as src's times this (0.5: half as wide and high; the baked copies are drawn small)
+inline Baked bake(const uint8_t* src, int w, int h, float deg, float sx, float sy, bool mirror, float shadow, float shadow_alpha,
+                  float detail = 1.0f) {
     Baked b;
     const float a = deg * 3.14159265f / 180.0f, cs = std::cos(a), sn = std::sin(a);
     const bool shade = shadow != 0 && shadow_alpha > 0;
@@ -114,7 +137,7 @@ inline Baked bake(const uint8_t* src, int w, int h, float deg, float sx, float s
             x0 = std::min(x0, X + o), x1 = std::max(x1, X + o), y0 = std::min(y0, Y + o), y1 = std::max(y1, Y + o);
         }
     }
-    const float density = std::max(w, h) * 0.5f;   // (texels a unit: src's own)
+    const float density = std::max(w, h) * 0.5f * std::clamp(detail, 0.125f, 1.0f);   // (texels a unit: src's own, times detail)
     b.w = std::max(1, (int)std::ceil((x1 - x0) * density)), b.h = std::max(1, (int)std::ceil((y1 - y0) * density));
     b.ex = b.w / density * 0.5f, b.ey = b.h / density * 0.5f;
     b.cx = x0 + b.ex, b.cy = y0 + b.ey;
@@ -128,14 +151,24 @@ inline Baked bake(const uint8_t* src, int w, int h, float deg, float sx, float s
     for (int py = 0; py < b.h; py++)
         for (int px = 0; px < b.w; px++) {
             const float X = x0 + (px + 0.5f) / density, Y = y0 + (py + 0.5f) / density;
-            float u, v, ic[4], sh[4] = {0, 0, 0, 0};
-            at(X, Y, &u, &v);
-            sample(src, w, h, u, v, ic);
-            if (shade) {
-                at(X - shadow, Y - shadow, &u, &v);
-                sample(src, w, h, u, v, sh);
-                sh[3] *= shadow_alpha;
-            }
+            float u, v, ic[4] = {0, 0, 0, 0}, sh[4] = {0, 0, 0, 0};
+            // (below src's own detail, a few samples across the texel, averaged with their alpha: no texel of src skipped)
+            const int k = detail < 0.99f ? 2 : 1;
+            for (int j = 0; j < k; j++)
+                for (int i = 0; i < k; i++) {
+                    const float dx = k > 1 ? ((i + 0.5f) / k - 0.5f) / density : 0, dy = k > 1 ? ((j + 0.5f) / k - 0.5f) / density : 0;
+                    float t[4];
+                    at(X + dx, Y + dy, &u, &v);
+                    sample(src, w, h, u, v, t);
+                    ic[0] += t[0] * t[3], ic[1] += t[1] * t[3], ic[2] += t[2] * t[3], ic[3] += t[3];
+                    if (shade) {
+                        at(X + dx - shadow, Y + dy - shadow, &u, &v);
+                        sample(src, w, h, u, v, t);
+                        sh[3] += t[3];
+                    }
+                }
+            if (ic[3] > 0) ic[0] /= ic[3], ic[1] /= ic[3], ic[2] /= ic[3];
+            ic[3] /= k * k, sh[3] = sh[3] / (k * k) * shadow_alpha;
             // (the icon over its shadow, as the two quads blended: straight alpha)
             const float A = ic[3] + sh[3] * (1 - ic[3]);
             uint8_t* o = &b.rgba[((size_t)py * b.w + px) * 4];

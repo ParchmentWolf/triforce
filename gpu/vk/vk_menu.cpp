@@ -8498,6 +8498,7 @@ struct Pic {
     int page = -1;                         // (the atlas page; -1: own)
     ImTextureData* own = nullptr;
     float ex = 1, ey = 1, cx = 0, cy = 0;  // (ui_atlas::Baked's half extents and middle's shift, in units of the icon's half size)
+    float k = 1;                           // (the game's picture's texels a texel here: 2 where it was halved)
     explicit operator bool() const { return w > 0; }
     ImVec2 uv(float u, float v) const { return ImVec2(uv0.x + (uv1.x - uv0.x) * u, uv0.y + (uv1.y - uv0.y) * v); }
 };
@@ -9503,6 +9504,7 @@ void draw_perf(ui::Ctx& c) {
 // and kept.
 std::vector<ImTextureData*> ui_pages;
 ui_atlas::Packer ui_packer;
+int64_t ui_placed_n = 0, ui_placed_px = 0, ui_own_n = 0, ui_own_px = 0;   // (for the log: what the pages hold, what went alone)
 bool ui_atlas_on() {
     static const bool on = [] {
         const char* e = getenv("RX_VK_UI_ATLAS");
@@ -9525,8 +9527,10 @@ Pic ui_pic_put(const uint8_t* rgba, int w, int h) {
         t->UseColors = true;
         ImGui::RegisterUserTexture(t);
         p.own = t, p.ref = t->GetTexRef();
+        ui_own_n++, ui_own_px += (int64_t)w * h;
         return p;
     }
+    ui_placed_n++, ui_placed_px += (int64_t)(w + 2 * ui_atlas::kPad) * (h + 2 * ui_atlas::kPad);
     while ((int)ui_pages.size() <= r.page) {
         ImTextureData* t = IM_NEW(ImTextureData)();
         t->Create(ImTextureFormat_RGBA32, ui_atlas::kPage, ui_atlas::kPage);
@@ -9534,7 +9538,10 @@ Pic ui_pic_put(const uint8_t* rgba, int w, int h) {
         t->UseColors = true;
         ImGui::RegisterUserTexture(t);
         ui_pages.push_back(t);
-        logf("vk: ui: atlas page %d made (%d x %d)", (int)ui_pages.size(), ui_atlas::kPage, ui_atlas::kPage);
+        logf("vk: ui: atlas page %d made (%d x %d); so far %lld pictures in pages (%.1f MB of texels, %.0f%% of the pages before this "
+             "one), %lld on their own (%.1f MB)", (int)ui_pages.size(), ui_atlas::kPage, ui_atlas::kPage, (long long)ui_placed_n,
+             ui_placed_px * 4 / 1048576.0, ui_pages.size() > 1 ? 100.0 * ui_placed_px / ((ui_pages.size() - 1) * (double)ui_atlas::kPage * ui_atlas::kPage) : 0.0,
+             (long long)ui_own_n, ui_own_px * 4 / 1048576.0);
     }
     ImTextureData* pg = ui_pages[r.page];
     ui_atlas::blit((uint8_t*)pg->GetPixels(), ui_atlas::kPage, r.x, r.y, rgba, w, h);
@@ -9687,7 +9694,16 @@ const Pic* wheel_icon(const RadialMenuTex& ic) {
     }
     if (st != 1) return nullptr;
     if (!found->pic && found->rgba) {   // ((Triforce, 12-31) into an atlas page; a picture too large for one, a texture of its own)
-        found->pic = ui_pic_put(found->rgba, (int)found->w, (int)found->h);
+        // (one of 192 texels or more a side at half its size, while the window is 1600 high or less: the N64 pages and the HUD
+        // draw icons at ~40 to 110 pixels at 1080p, the radial menus' middle scales it up. Its box, a share of it, stays)
+        const uint32_t side = std::max(found->w, found->h);
+        if (side >= 192 && side <= (uint32_t)ui_atlas::kMaxSide && ImGui::GetIO().DisplaySize.y <= 1600.0f && ui_atlas_on()) {
+            int w = 0, h = 0;
+            std::vector<uint8_t> small = ui_atlas::half(found->rgba, (int)found->w, (int)found->h, &w, &h);
+            found->pic = ui_pic_put(small.data(), w, h);
+            found->pic.k = 2;
+        } else
+            found->pic = ui_pic_put(found->rgba, (int)found->w, (int)found->h);
         free(found->rgba), found->rgba = nullptr;
     }
     return found->pic ? &found->pic : nullptr;
@@ -9713,6 +9729,7 @@ const Pic* wheel_baked(const RadialMenuTex& ic, float deg, float sx, float sy, b
     std::vector<uint8_t> px;
     Pic made;
     if (ui_pic_pixels(*src, px)) {
+        // (at the icon's own detail: it was halved already where it was large, wheel_icon)
         const ui_atlas::Baked b = ui_atlas::bake(px.data(), src->w, src->h, deg, sx, sy, mirror, shadow, shadow_alpha);
         made = ui_pic_put(b.rgba.data(), b.w, b.h);
         made.ex = b.ex, made.ey = b.ey, made.cx = b.cx, made.cy = b.cy;
@@ -10189,7 +10206,7 @@ static void n64_image(ImDrawList* d, const RadialMenuTex& tex, ImVec2 q, float s
         if (!a || !b) return;
         // (the Hover Boots' top, split four pixels above the middle so its wing's tip stays out; below it the Hover Boots' left two thirds
         // and the Iron Boots' right third; all three tinted a leather brown)
-        const float h = sz * 0.5f, split = 0.5f - 4.0f / (float)std::max(1, a->h), ys = q.y - h + split * sz;
+        const float h = sz * 0.5f, split = 0.5f - 4.0f / ((float)std::max(1, a->h) * a->k), ys = q.y - h + split * sz;
         for (int pass = shadow ? 0 : 1; pass < 2; pass++) {
             const float o = pass ? 0.0f : 0.05f * sz;
             const ImU32 col = pass ? ui::rgba(0x96, 0x76, 0x5e, 255) : ui::rgba(0, 0, 0, 255);
