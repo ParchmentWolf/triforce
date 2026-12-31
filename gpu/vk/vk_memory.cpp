@@ -45,6 +45,7 @@
 #include "wb_lazy_state.h"   // (the lazy write-back's page states)
 #include "lab_ab.h"          // (Triforce, lab: in-run A/B switches, RX_VK_LAB_AB)
 #include "mirror_budget.h"   // ((Triforce) the VRAM mirrors' budget by the card: mirror_budget)
+#include "small_card.h"      // ((Triforce, 12-31) cards of 3.5 GB or less
 #include "mirror_small.h"    // ((Triforce, 12-08) RX_VK_MIRROR_SMALL: few mirrors on AMD's Windows driver on GCN)
 #include "lock_census.h"     // ((Triforce, 11-22, THREAD-68) who holds the lock a thread waits for, RX_VK_LOCK_CENSUS)
 #include "page_marks.h"      // ((Triforce, 11-22, THREAD-25) the pages a write-back ever reached, asked without a lock: wb_pages_note)
@@ -9428,7 +9429,8 @@ bool mirror_make(Pool& pool) {
         // (hookshot: RX_VK_MIRROR_TIGHT=1, none while VRAM is 90% full. Off: 8 GB cards sit there all the time, and without their mirrors
         // the GPU read game memory over PCIe)
         // ((Triforce, 12-08) and on by default with RX_VK_MIRROR_SMALL: AMD's Windows driver on GCN, mirror_small.h)
-        static const bool tight_rule = getenv("RX_VK_MIRROR_TIGHT") != nullptr || mirror_small_on();
+        static const bool tight_rule = getenv("RX_VK_MIRROR_TIGHT") != nullptr || mirror_small_on() ||
+                                      small_card::on(getenv("RX_VK_SMALL_CARD"), device_vram_bytes());   // ((Triforce, 12-31) small_card.h)
         uint64_t used = 0, allowed = 0;
         const bool tight = tight_rule && vram_usage(&used, &allowed) && allowed && used > allowed / 100 * mirror_small::kTightPct;
         // (Triforce) in pieces: a sparse buffer with no memory yet (mirrors in pieces, above); its pieces count against the
