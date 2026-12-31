@@ -68,15 +68,10 @@ struct Texture {
     uint32_t layers = 2; struct { uint64_t layer_size = 1536; } L;
     uint64_t gpu = 0;
     bool bc1 = false;   // (kept as BC1: its bytes are read once, looked at, and that copy is staged)
-    // ((Triforce, 12-31) the first upload's look for BC1, RX_VK_TEX_BC1_LATE: off here, bc1_on below)
-    bool bc1_looked = false, bc1_no = false, gpu_written = false, bc_resized = false;
-    VkFormat format = VK_FORMAT_UNDEFINED;
 };
 struct { uint64_t offset = 0; } geo;
 auto level_geo(const Texture&, int) { return geo; }
 bool astc_ready() { return true; }
-bool bc1_on() { return false; }
-bool bc1_from_bc3(Texture&) { return false; }
 std::vector<uint8_t> guest(8192, 0x5b);
 int guest_reads = 0;
 const uint8_t* guest_bytes(uint64_t at, uint64_t n, std::vector<uint8_t>&) {

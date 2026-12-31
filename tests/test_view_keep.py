@@ -59,17 +59,13 @@ def check_source(tex, draw, header, dev):
     in_order("vk_texture.cpp bc1_retype", block(tex, "bool bc1_retype(Texture& x, const char* why) {"),
              ["x.views.clear();", "x.image = image, x.allocation = allocation;", "x.bc1 = false, x.bc1_no = true;", "views_gone.went(x.id);",
               "destroy_gen++;"])
-    in_order("vk_texture.cpp bc1_from_bc3", block(tex, "bool bc1_from_bc3(Texture& x) {"),
-             ["x.views.clear();", "x.image = image, x.allocation = allocation;", "x.bc1 = true;", "views_gone.went(x.id);",
-              "destroy_gen++;"])
     compact = block(tex, "void compact_step(uint64_t completed) {")
     in_order("vk_texture.cpp compact_step", compact,
              ["t->views.clear();", "t->image = image;", "views_gone.went(t->id);",
               "destroy_gen++;   // (what was resolved to the moved textures' views is stale)"])
     # (no other move of the generation than those and the frame's for the dummy's looks, which are looks of no texture)
     functions = {"destroy_later": block(tex, "void destroy_later(Texture& tex) {"),
-                 "bc1_retype": block(tex, "bool bc1_retype(Texture& x, const char* why) {"),
-                 "bc1_from_bc3": block(tex, "bool bc1_from_bc3(Texture& x) {"), "compact_step": compact,
+                 "bc1_retype": block(tex, "bool bc1_retype(Texture& x, const char* why) {"), "compact_step": compact,
                  "texture_frame": block(tex, "void texture_frame(uint64_t completed) {")}
     # (and the moves with no view gone: a texture pack's pictures swapped in or out, and the Rainbow colours' new dyes, which make
     # the draws look again)
