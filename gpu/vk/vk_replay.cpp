@@ -10639,8 +10639,23 @@ void vmap_changing(uint64_t gpu, uint64_t size) {
     const int n = texture_flush_to_guest(gpu, size);
     if (log_calls && logged < 300) logf("vk: vmap changing %#llx: %d written back", (unsigned long long)gpu, n);
 }
+void texels_written_job(const nvn_tex* t);   // (below enqueue)
 void write_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, const uint8_t* src,
                   uint64_t row, uint64_t img) {
+    // ((Triforce, 12-30, the idea of Longshot's #2650) With the render thread, the texels go into the game's memory
+    // at once, as the console's CPU write does: no wait for the GPU work submitted before it. The bookkeeping (the write-back
+    // diff's shadows, the page stamp, the textures' flags) is a render-thread job, in order with the submits; a submit handed
+    // over before the write and not replayed yet may load the new texels, as the console's GPU running behind the CPU reads
+    // them. A texture any of whose pages a write-back ever reached, or a GPU-drawn texture was ever listed at (or out of the
+    // marks' span), waits as before: an older copy of those pages may still be written back over the new texels.
+    // RX_VK_TEXELS_NO_WAIT=0, or without the render thread: all GPU work first, under replay_mu, as before
+    static const bool no_wait = !(getenv("RX_VK_TEXELS_NO_WAIT") && atoi(getenv("RX_VK_TEXELS_NO_WAIT")) == 0) && async_on();
+    if (no_wait && t && t->gpu && !memory_writeback_marked(host->gpu_guest(t->gpu), t->L.size) &&
+        !texture_gpu_written_marked(t->gpu, t->L.size)) {
+        // (a write that copied nothing: no bookkeeping, as before)
+        if (texture_read_texels(t, level, layer0, r, const_cast<uint8_t*>(src), row, img, true, false)) texels_written_job(t);
+        return;
+    }
     // ((Triforce, 12-08) a stuck start's two loading threads sat in this call in every dump (WriteTexels, lr 0x809e9e58) with the
     // replay thread on: a call of 50 ms or more says where its time went (the replay's queue emptied, the GPU's wait, the replay's
     // lock, the copy), 40 lines at most)
@@ -10689,7 +10704,7 @@ void do_program_released(const nvn_prog* p) {
 // wait: the game is held at that when the replay falls behind. Finalized textures and programs are queued too, in
 // order with the work that may still use them.
 enum JobKind { JOB_SUBMIT, JOB_PRESENT, JOB_TEXTURE_RELEASED, JOB_PROGRAM_RELEASED, JOB_REGISTER_TEXTURE, JOB_REGISTER_SAMPLER,
-               JOB_EVENT_SIGNAL };
+               JOB_EVENT_SIGNAL, JOB_TEXELS_WRITTEN };
 struct Job {
     JobKind kind;
     std::vector<uint64_t> handles;
@@ -10885,6 +10900,11 @@ void run_job(Job& j) {
         texture_warm_note(j.id);   // ((Triforce) tex_warm.h)
         break;
     case JOB_REGISTER_SAMPLER: register_sampler_copy(j.id, j.samp); break;
+    case JOB_TEXELS_WRITTEN: {   // ((Triforce) write_texels: a WriteTexels' bookkeeping, in order with the submits)
+        std::lock_guard lk(replay_mu);
+        texture_texels_written(&j.tex);
+        break;
+    }
     case JOB_EVENT_SIGNAL:   // (the CPU set an event: the stopped ones may go on)
         ev_values[j.ev_gpu] = j.ev_value;
         if (j.ev_capture) {   // (the CPU's writes up to its signal, for what goes on from here: see event_signal_queued)
@@ -11053,6 +11073,11 @@ void enqueue(Job&& j) {
     q_jobs.push_back(std::move(j));
     q_count.fetch_add(1, std::memory_order_release);
     q_cv.notify_one();
+}
+void texels_written_job(const nvn_tex* t) {   // ((Triforce) write_texels' bookkeeping, to the render thread)
+    Job j{JOB_TEXELS_WRITTEN};
+    j.tex = *t, j.has_tex = true;
+    enqueue(std::move(j));
 }
 
 void wait_queue_empty() {
