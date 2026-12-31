@@ -13851,6 +13851,22 @@ static int resolution_in_effect() {
 // N64 Classic's 3D pass and an engine standing off after failures leave the 3D's size as it is, not remade back and forth
 bool resolution_auto() { return resolution_in_effect() == 0; }
 bool resolution_full() { return ur::full_scale(upscaler_of(applied_dlss(), false)); }
+// ((Triforce, 12-31) The 3D drawn no larger than the window shows it: where the picture is shown smaller than it is (a
+// 1920x1080 picture in a 1280x720 window), the 3D's scale is held to the window's share of the picture, in the menu's
+// twelfths rounded up, with the game's own scaler or none (an upscaler keeps its own steps). The menu's row still says the
+// choice; maximizing the window gives it back. menu_note_present_sizes measures it at each present and takes a new size
+// once the window kept it for half a second (a drag resizes it every frame). RX_VK_RES_FIT_WINDOW=0: off
+static std::atomic<int> window_fit_twelfths{0};   // (0: none; else 4..11)
+bool res_fit_window_on() {
+    static const bool v = !(getenv("RX_VK_RES_FIT_WINDOW") && atoi(getenv("RX_VK_RES_FIT_WINDOW")) == 0);
+    return v;
+}
+int window_fitted(int scale) {
+    const int k = window_fit_twelfths.load(std::memory_order_relaxed);
+    const int up = upscaler_of(applied_dlss(), false);
+    if (!k || scale <= 0 || (up != ur::GAME && up != ur::OFF)) return scale;
+    return std::min(scale, (int)(k * 10000.0f / 12.0f + 0.5f));
+}
 int resolution_scale() {
     // ((Triforce) 11-24: the Upscaler's own step for the saved scale, set_row)
     const float s = upscaler_rows::percent(ur::snap(upscaler_of(applied_dlss(), false), resolution_in_effect())) / 100.0f;
@@ -14686,6 +14702,29 @@ int menu_take_bug_settings() {
 }
 
 void menu_note_present_sizes(uint32_t picture_w, uint32_t picture_h, uint32_t window_w, uint32_t window_h) {
+    {   // ((Triforce, 12-31) the 3D no larger than the window shows it: window_fitted above)
+        static int pending = -1, logged = -1;
+        static std::chrono::steady_clock::time_point since;
+        int fit = 0;
+        if (res_fit_window_on() && picture_w && picture_h && window_w && window_h) {
+            const PresentRect at = present_rect(picture_w, picture_h, nullptr, window_w, window_h,
+                                                PresentAspect{host && host->aspect_ratio ? host->aspect_ratio() : 0.0f});
+            const double share = std::min((double)at.w / picture_w, (double)at.h / picture_h);
+            const int k = (int)std::ceil(share * 12.0 - 1e-6);
+            fit = k >= 12 ? 0 : std::clamp(k, 4, 11);
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (fit != pending) pending = fit, since = now;
+        else if (fit != window_fit_twelfths.load(std::memory_order_relaxed) && now - since >= std::chrono::milliseconds(500)) {
+            window_fit_twelfths.store(fit, std::memory_order_relaxed);
+            if (fit != logged)
+                logf("menu: the 3D %s (the picture %ux%u in a window of %ux%u; RX_VK_RES_FIT_WINDOW=0: as chosen)",
+                     fit ? "no larger than the window shows it" : "as chosen again, the window shows the picture whole", picture_w,
+                     picture_h, window_w, window_h),
+                    logged = fit;
+            if (fit) logf("menu: the 3D's scale held to %d/12 of the picture while the window is this size", fit);
+        }
+    }
     const auto c = [](uint32_t v) { return (uint64_t)std::min(v, 0xffffu); };
     present_sizes.store(c(picture_w) << 48 | c(picture_h) << 32 | c(window_w) << 16 | c(window_h), std::memory_order_relaxed);
     // ((Triforce, options_version 7) the Window scaling filter row is gone: the picture is scaled to its place in the window by
