@@ -3811,9 +3811,12 @@ Texture* create(const Key& key, const nvn_tex* t, VkFormat vf, bool astc, int bw
         }
     }
     {   // (decoded ASTC as BC3: 2D, at most the scratch's size; from blocks of 6 x 6 texels up (2.25 bits a texel or
-        // less: BC3's 8 keep what they have) from 2 MB as RGBA8 (RX_VK_ASTC_BC_MB), the finer ones (UI, characters)
-        // only from 64 MB)
-        static const uint64_t low = (uint64_t)(getenv("RX_VK_ASTC_BC_MB") ? atoi(getenv("RX_VK_ASTC_BC_MB")) : 2) << 20;
+        // less: BC3's 8 keep what they have) at any size (RX_VK_ASTC_BC_MB=<MB as RGBA8>: from that size), the finer ones
+        // (UI, characters) only from 64 MB)
+        // ((Triforce, 12-31) any size, not from 2 MB, as Longshot ships it: on a 4 GB GTX 1650 Ti 3,480 of 3,584 ASTC uploads in a
+        // minute of the market were under 2 MB and stayed RGBA8, four times BC3's bytes. With all of them BC3, Kakariko 27.4 ->
+        // 40.5 fps, the market 33.9 -> 37.9, the textures ~1,500 -> ~830 MB, and nothing seen different)
+        static const uint64_t low = (uint64_t)(getenv("RX_VK_ASTC_BC_MB") ? atoi(getenv("RX_VK_ASTC_BC_MB")) : 0) << 20;
         // (issue 519: on a card the driver gives under 6 GB, the finer ones too. An RTX 3050 Laptop (4 GB, 3.3 allowed)
         // held 1.75 GB of decoded ASTC in Goron City, drawn every frame: 5.6 GB used of 3.3, paged, 4 fps. As BC3, a
         // quarter. Now 8 GB cards too: astc_bc_policy.h. RX_VK_ASTC_BC_ALL=1 or 0 says so on any card)
