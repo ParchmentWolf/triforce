@@ -12,7 +12,9 @@ def check_source():
     src = (ROOT / "gpu/vk/vk_memory.cpp").read_text(encoding="utf-8")
     for needle in ('#include "vram_pressure.h"', 'getenv("RX_VK_SHADOW_RAW")',
                    "vram_pressure::shadow_fits(n, used, allowed, block_free)",
-                   "vram_pressure::shadows_go(used, allowed, block_free)"):
+                   "vram_pressure::shadows_go(used, allowed, block_free)",
+                   'getenv("RX_VK_SHADOW_PARTIAL")', "vram_pressure::shadows_clear_after(freed, used, allowed, block_free)",
+                   "vram_pressure::shadow_worth(p.wb_recent, p.hi - p.lo)", "p->wb_recent += run_bytes;"):
         if needle not in src:
             raise SystemExit("vk_memory.cpp no longer has: " + needle)
 
