@@ -1398,8 +1398,8 @@ MMRESULT waveOutClose(HWAVEOUT hw) {
    is not the TSC and the CPU's counter keeps one rate (CPUID's invariant TSC), each core's offset is measured once against
    CLOCK_MONOTONIC on a thread held to that core, and a read is rdtscp (it says the core) less that core's offset: CLOCK_MONOTONIC
    to within a few microseconds whatever core. The same thread compares the two every 50 ms and moves a shared correction, so
-   NTP's slewing of the kernel's clock is followed and deadlines handed to the kernel keep their meaning. A thread's reads never
-   go back (its last kept). Until the measure is done, or where it fails (a core's samples too noisy, not every core seen):
+   NTP's slewing of the kernel's clock is followed and deadlines handed to the kernel keep their meaning. No read goes back
+   from any other thread's (the newest given kept). Until the measure is done, or where it fails (a core's samples too noisy, not every core seen):
    clock_gettime, as before. HOS_FAST_CLOCK=0: clock_gettime always. One clock for the process: the renderer's copy of this
    file asks the game's (hos_posix_clock_ns, below) */
 #include <stdarg.h>
@@ -1435,9 +1435,13 @@ static struct {
     _Atomic int64_t adjust;         /* (the shared correction, ns) */
     int ncpu;
 } fc;
+/* (the kernel's own clock_gettime: in the renderer, linked with --wrap=clock_gettime, clock_gettime is gpu/vk/clock_wrap.cpp's,
+   which may ask this file's clock again) */
+extern int __real_clock_gettime(clockid_t id, struct timespec *ts) __attribute__((weak));
 static inline int64_t fc_kernel_ns(void) {
     struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    if (__real_clock_gettime) __real_clock_gettime(CLOCK_MONOTONIC, &ts);
+    else clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 static inline int64_t fc_ticks_ns(uint64_t t) { return (int64_t)(((unsigned __int128)t * fc.mul) >> 32); }
@@ -1549,15 +1553,19 @@ int64_t hos_posix_mono_ns(void) {
         s = atomic_load_explicit(&fc.state, memory_order_acquire);
     }
     if (s != 2) return fc_kernel_ns();
-    static __thread int64_t last;
+    /* (never back for the whole process, as the kernel's clock: two cores' offsets may differ by a microsecond, and a time
+       one thread stamped and another subtracted from its own read, as unsigned, would be ~2^64 for a moment. A read under
+       the newest one any thread gave gives that one) */
+    static _Atomic int64_t newest;
     unsigned aux = 0;
     const uint64_t t = __rdtscp(&aux);
     const unsigned k = aux & 0xFFF;
     if (k >= FC_CPUS) return fc_kernel_ns();
-    int64_t v = fc_ticks_ns(t) - fc.off[k] + atomic_load_explicit(&fc.adjust, memory_order_relaxed);
-    if (v < last) v = last;
-    last = v;
-    return v;
+    const int64_t v = fc_ticks_ns(t) - fc.off[k] + atomic_load_explicit(&fc.adjust, memory_order_relaxed);
+    int64_t g = atomic_load_explicit(&newest, memory_order_relaxed);
+    while (v > g)
+        if (atomic_compare_exchange_weak_explicit(&newest, &g, v, memory_order_relaxed, memory_order_relaxed)) return v;
+    return g;
 }
 #else
 int64_t hos_posix_mono_ns(void) {
