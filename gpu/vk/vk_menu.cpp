@@ -702,6 +702,15 @@ const char* hn_aniso(int, int variant) {
     if (variant < 0) return opts.evil_hd ? evil : nullptr;
     return variant == 0 ? evil : nullptr;
 }
+/// ((Triforce, 12-31) the Menu icon detail row (opts.menu_icons): its values and what each does
+const char* tx_menu_icons(int v) {
+    static const char* const t[] = {"Automatic", "Compact", "Full"};
+    return t[(unsigned)v < 3 ? v : 0];
+}
+MENU_HINTS(hn_menu_icons, 0,
+           "Compact on screens up to 1600 pixels high, Full above.",
+           "Large icons at half size, their shadows drawn into them once: the least memory.",
+           "Every icon at full size, its shadow drawn with it each frame: the sharpest on very large screens.")
 /// The Texture detail: the value chosen; variant 1: set for this run by RX_VK_TEX_DETAIL; ((Triforce) 4: Evil HD on)
 const char* hn_tex_detail(int v, int variant) {
     static const char* const t[] = {
@@ -2662,6 +2671,10 @@ Row rows[] = {
     {TAB_GRAPHICS, "Texture detail", &opts.tex_detail, 0, 3, 1, tx_tex_detail,
      "How much texture detail is kept in video memory. Automatic picks by your graphics card. Needs a restart.",
      hn_tex_detail, true},
+    // ((Triforce, 12-31) the menus' and the HUD's icons: vk_menu.cpp ui_icons_compact, read at the first icon)
+    {TAB_GRAPHICS, "Menu icon detail", &opts.menu_icons, 0, 2, 1, tx_menu_icons,
+     "How the menus' and the HUD's icons are kept. Compact uses less memory; Full keeps them sharp on very large screens. "
+     "Needs a restart.", hn_menu_icons, true},
     // ((Triforce) 11-24) how far and how fine the scene's details go: the short grass's reach (vk_draw.cpp grass_reach) and the
     // sun's shadow maps (host/oot_shadow.c, HOS_OPT_SHADOW_RES). Both taken at once; Game's, the default, is as shipped
     {TAB_GRAPHICS, "Shadow resolution", &opts.shadow_res, 0, 2, 1, tx_shadow_res,
@@ -9244,6 +9257,17 @@ bool ui_atlas_on() {
     }();
     return on;
 }
+/// ((Triforce, 12-31) Menu icon detail, as at the first icon: Compact keeps large icons at half size and bakes their shadowed and
+/// turned copies (wheel_baked), Full keeps them whole and draws those live. Automatic: Compact while the window is 1600 high or less
+bool ui_icons_compact() {
+    static const bool v = [] {
+        const int row = opts.menu_icons;
+        const bool c = ui_atlas_on() && (row == 1 || (row != 2 && ImGui::GetIO().DisplaySize.y <= 1600.0f));
+        logf("vk: ui: menu icon detail: %s (the row's %s)", c ? "Compact" : "Full", row == 1 ? "Compact" : row == 2 ? "Full" : "Automatic");
+        return c;
+    }();
+    return v;
+}
 /// A picture (RGBA8, w x h) made drawable: into an atlas page, or a texture of its own. The render thread alone
 Pic ui_pic_put(const uint8_t* rgba, int w, int h) {
     Pic p;
@@ -9294,6 +9318,25 @@ bool ui_pic_pixels(const Pic& p, std::vector<uint8_t>& out) {
 void draw_baked(ImDrawList* d, const Pic& b, ImVec2 q, float hx, float hy, ImU32 tint = IM_COL32_WHITE) {
     const ImVec2 c(q.x + b.cx * hx, q.y + b.cy * hy);
     d->AddImage(b.ref, ImVec2(c.x - b.ex * hx, c.y - b.ey * hy), ImVec2(c.x + b.ex * hx, c.y + b.ey * hy), b.uv0, b.uv1, tint);
+}
+const Pic* wheel_icon(const RadialMenuTex& ic);
+const Pic* wheel_baked(const RadialMenuTex& ic, float deg, float sx, float sy, bool mirror, float shadow, float shadow_alpha);
+/// ((Triforce, 12-31) an icon about q, its half size hx across and hy down, turned deg and with its black shadow shifted by shadow
+/// (units of the half size) at shadow_alpha: baked (Compact) or as two quads (Full, or till it is baked)
+void wheel_shadowed(ImDrawList* d, const RadialMenuTex& ic, ImVec2 q, float hx, float hy, ImU32 tint, float deg, float shadow,
+                    float shadow_alpha) {
+    if (const Pic* b = wheel_baked(ic, deg, 1, 1, false, shadow, shadow_alpha)) return draw_baked(d, *b, q, hx, hy, tint);
+    const Pic* t = wheel_icon(ic);
+    if (!t) return;
+    const float a = deg * 3.14159265f / 180.0f, cs = std::cos(a), sn = std::sin(a);
+    const auto quad = [&](float ox, float oy, ImU32 col) {
+        static const float ux[4] = {-1, 1, 1, -1}, uy[4] = {-1, -1, 1, 1};
+        ImVec2 p[4];
+        for (int i = 0; i < 4; i++) p[i] = ImVec2(q.x + (ux[i] * cs - uy[i] * sn + ox) * hx, q.y + (ux[i] * sn + uy[i] * cs + oy) * hy);
+        d->AddImageQuad(t->ref, p[0], p[1], p[2], p[3], t->uv(0, 0), t->uv(1, 0), t->uv(1, 1), t->uv(0, 1), col);
+    };
+    quad(shadow, shadow, IM_COL32(0, 0, 0, (int)std::lround(255 * shadow_alpha)));
+    quad(0, 0, tint);
 }
 struct WheelIcon {
     std::string file, tex;
@@ -9427,7 +9470,7 @@ const Pic* wheel_icon(const RadialMenuTex& ic) {
         // (one of 192 texels or more a side at half its size, while the window is 1600 high or less: the N64 pages and the HUD
         // draw icons at ~40 to 110 pixels at 1080p, the radial menus' middle scales it up. Its box, a share of it, stays)
         const uint32_t side = std::max(found->w, found->h);
-        if (side >= 192 && side <= (uint32_t)ui_atlas::kMaxSide && ImGui::GetIO().DisplaySize.y <= 1600.0f && ui_atlas_on()) {
+        if (side >= 192 && side <= (uint32_t)ui_atlas::kMaxSide && ui_icons_compact()) {
             int w = 0, h = 0;
             std::vector<uint8_t> small = ui_atlas::half(found->rgba, (int)found->w, (int)found->h, &w, &h);
             found->pic = ui_pic_put(small.data(), w, h);
@@ -9449,6 +9492,7 @@ int wheel_icon_state(const RadialMenuTex& ic, float box[4]) {
 /// ((Triforce, 12-31) an icon turned, scaled, mirrored and with its shadow, baked once into the atlas (ui_atlas.h bake): what
 /// n64_image and the HUD drew as two quads a frame. nullptr till the icon is decoded
 const Pic* wheel_baked(const RadialMenuTex& ic, float deg, float sx, float sy, bool mirror, float shadow, float shadow_alpha) {
+    if (!ui_icons_compact()) return nullptr;   // (Full: drawn live, wheel_shadowed)
     const Pic* src = wheel_icon(ic);
     if (!src) return nullptr;
     char tail[96];
@@ -10045,10 +10089,9 @@ static void draw_n64_gear(ui::Ctx& c, const N64Geom& g, int picked) {
     const float uicon = 67.5f * u;
     for (int i = 0; i < 4; i++)
         if (radial_menu_n64_upgrade(i, &up))
-            if (const Pic* t = wheel_baked(up, 0, 1, 1, false, 0.1f, 1.0f)) {   // ((Triforce, 12-31) with its black copy behind it, down and
-                // right by a tenth of its half size, baked in)
+            {   // ((Triforce, 12-31) with its black copy behind it, down and right by a tenth of its half size: wheel_shadowed)
                 const float h = (picked == 20 + i ? 1.15f : 1.0f) * uicon * 0.5f;   // (the one the cursor is on a little larger)
-                draw_baked(d, *t, g.up_centre(i), h, h);
+                wheel_shadowed(d, up, g.up_centre(i), h, h, IM_COL32_WHITE, 0, 0.1f, 1.0f);
             }
     const float icon = std::min(g.gw, g.ch) * 0.95f, frame = 0.85f * std::min(icon * 0.56f, std::min(g.gw, g.ch) * 0.49f);   // (the worn's light gray frame, under its icon)
     int fly_dir, fly_kind = 0, fly_slot = -1, fly_layout;
@@ -10235,8 +10278,7 @@ static void draw_n64_quest(ui::Ctx& c, int picked) {
             const float is = std::min(r[2], r[3]) * u * k;
             if (i >= 4 && i <= 15) {   // (the songs: their symbols, the shadow too)
                 // ((Triforce, 12-31) the shadow, 5% of the size down and right (a tenth of the half size), baked in: wheel_baked)
-                if (const Pic* t = wheel_baked(s.main, 0, 1, 1, false, 0.1f, 1.0f))
-                    draw_baked(c.d, *t, m, is * 0.5f, is * 0.5f, i >= 10 ? warp[i - 10] : ui::rgba(250, 250, 250, 255));
+                wheel_shadowed(c.d, s.main, m, is * 0.5f, is * 0.5f, i >= 10 ? warp[i - 10] : ui::rgba(250, 250, 250, 255), 0, 0.1f, 1.0f);
             } else n64_image(c.d, s.main, m, is, 1, true, !still);
         }
     }
@@ -11312,8 +11354,8 @@ void draw_hud_rupee(ui::Ctx& c) {
     // (turned 45 degrees to the right, its shadow under it down and right by 2.5 of the HUD's pixels at 170 of 255: (Triforce, 12-31)
     // baked once, wheel_baked, one quad a frame; the shadow's 2.5 is 2.5 / 18.75 of the half size)
     const float h = size * 0.5f;
-    if (const Pic* r = wheel_baked(t, 45, 1, 1, false, 2.5f / 18.75f, 170.0f / 255.0f))
-        draw_baked(c.d, *r, m.off(p, 0, -size * 0.10f), h * m.kx, h, ui::rgba(90, 230, 90));   // (a tenth of itself above the digits' middle)
+    wheel_shadowed(c.d, t, m.off(p, 0, -size * 0.10f), h * m.kx, h, ui::rgba(90, 230, 90), 45, 2.5f / 18.75f, 170.0f / 255.0f);   // (a tenth
+    // of itself above the digits' middle)
     ImFont* font = c.f.strong ? c.f.strong : c.f.body;
     if (!font) return;
     char text[16];
