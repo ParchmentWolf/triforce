@@ -229,8 +229,9 @@ def check_source():
                    "const int64_t idle_now = linux_pressure::arena_idle_s(swap_hold_on, idle_s);",
                    "const bool stale = idle_now && (swap_hold_began || std::chrono::steady_clock::now() - it->used_at > std::chrono::seconds(idle_now));",
                    "if (swap_hold_on) memory_swap_valve(1, it->size);",
-                   "if (frame_no % linux_pressure::trim_every(swap_hold_on, 1800) == 0 && !busy.exchange(true))",
+                   "const bool due = frame_no % linux_pressure::trim_every(swap_hold_on, 1800) == 0 ||",
                    "const uint64_t trim_mb = linux_pressure::trim_mb(swap_hold_on, trim_set);",
+                   "!linux_pressure::trim_look_now(swap_hold_on, light, priv0, priv_base.load(std::memory_order_relaxed))",
                    "if (const uint64_t cut = memory_swap_cut(); cut && !vram_env && dev.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)",
                    "budget = linux_pressure::cut_budget(budget, cut);"],
              "vk_texture.cpp: the staging arenas, malloc_trim and the integrated GPU's budget do not ask the hold")

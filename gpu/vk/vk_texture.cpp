@@ -4941,6 +4941,8 @@ void texture_warm_born(const nvn_tex* t) {
     if (warm_born.size() < kBornMost || warm_born.count(t->gpu)) warm_born[t->gpu] = now;
 }
 /// Its release (any thread): forgotten
+// ((Triforce) the frame-before work the last submission saw: texture_frame's malloc look waits for a light frame)
+static std::atomic<int64_t> tex_last_frame_work{0};
 void texture_warm_gone(const nvn_tex* t) {
     if (!texture_warm_list_mode() || !t || !t->gpu) return;
     std::lock_guard lk(warm_born_mu);
@@ -4950,6 +4952,7 @@ void texture_warm_gone(const nvn_tex* t) {
 /// slots old enough are looked up as a draw's first look does (texture_get: made, and its bytes uploaded by this recording's
 /// upload command buffer), until the budget is taken. last_frame_work: the draws and dispatches of the frame before
 void texture_warm_step(int64_t last_frame_work) {
+    tex_last_frame_work.store(last_frame_work, std::memory_order_relaxed);
     if (warm_frame != frame_no) warm_frame = frame_no, warm_frame_ns = 0;
     if (!tex_warm::may_warm(texture_warm_on(), last_frame_work, frame_upload_ns.load(std::memory_order_relaxed), warm_frame_ns)) return;
     if (const int mode = texture_warm_list_mode()) return warm_step_listed(mode);   // ((Triforce, 11-22, TEX-23) by the list)
@@ -8847,15 +8850,32 @@ void texture_frame(uint64_t completed) {
             // more are free: RX_VK_MALLOC_TRIM_MB=<n>: that many, 0: never; the "vk: malloc:" line says what the arenas hold)
             // (every 1800 presents: mallinfo2 walks every free chunk of every arena with its lock held)
             // ((Triforce, 11-22, the performance audit's MEM-141) while the swap hold is on: every 600 presents, from 64 MB free
-            static std::atomic<bool> busy{false};
-            if (frame_no % linux_pressure::trim_every(swap_hold_on, 1800) == 0 && !busy.exchange(true))
-                jobs_push([swap_hold_on] {
+            // ((Triforce) RX_VK_TRIM_PRESSURE_ONLY, unset or not 0: on a busy frame with no hold the look waits for a light
+            // frame at a later 600th present, or for the private memory's growth: linux_pressure.h trim_look_now)
+            static std::atomic<bool> busy{false}, deferred{false};
+            static std::atomic<uint64_t> priv_base{0};
+            static const bool pressure_only = !(getenv("RX_VK_TRIM_PRESSURE_ONLY") && atoi(getenv("RX_VK_TRIM_PRESSURE_ONLY")) == 0);
+            const bool light = tex_last_frame_work.load(std::memory_order_relaxed) < tex_warm::kLightWork;
+            const bool due = frame_no % linux_pressure::trim_every(swap_hold_on, 1800) == 0 ||
+                             (pressure_only && light && deferred.load(std::memory_order_relaxed));
+            if (due && !busy.exchange(true))
+                jobs_push([swap_hold_on, light] {
                     static const uint64_t trim_set = getenv("RX_VK_MALLOC_TRIM_MB") ? (uint64_t)atoll(getenv("RX_VK_MALLOC_TRIM_MB")) : 192;
                     const uint64_t trim_mb = linux_pressure::trim_mb(swap_hold_on, trim_set);
-                    const struct mallinfo2 a = mallinfo2();
                     PROCESS_MEMORY_COUNTERS_EX pm0{};
                     pm0.cb = sizeof pm0;
-                    K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm0, sizeof pm0);
+                    const uint64_t priv0 = K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm0, sizeof pm0)
+                                               ? (uint64_t)pm0.PrivateUsage : 0;
+                    if (pressure_only &&
+                        !linux_pressure::trim_look_now(swap_hold_on, light, priv0, priv_base.load(std::memory_order_relaxed))) {
+                        if (!priv_base.load(std::memory_order_relaxed) || priv0 < priv_base.load(std::memory_order_relaxed))
+                            priv_base.store(priv0, std::memory_order_relaxed);
+                        deferred = true;
+                        busy = false;
+                        return;
+                    }
+                    deferred = false;
+                    const struct mallinfo2 a = mallinfo2();
                     logf("vk: malloc: %llu MB in arenas (%llu MB in use, %llu MB free, %llu MB of it at the tops), %llu MB mapped",
                          (unsigned long long)(a.arena >> 20), (unsigned long long)(a.uordblks >> 20), (unsigned long long)(a.fordblks >> 20),
                          (unsigned long long)(a.keepcost >> 20), (unsigned long long)(a.hblkhd >> 20));
@@ -8869,6 +8889,9 @@ void texture_frame(uint64_t completed) {
                              (unsigned long long)(mallinfo2().fordblks >> 20), (unsigned long long)(pm0.PrivateUsage >> 20),
                              (unsigned long long)(pm1.PrivateUsage >> 20),
                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                        if (pm1.PrivateUsage) priv_base.store(pm1.PrivateUsage, std::memory_order_relaxed);
+                    } else if (priv0) {
+                        priv_base.store(priv0, std::memory_order_relaxed);
                     }
                     busy = false;
                 });

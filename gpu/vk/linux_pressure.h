@@ -156,6 +156,14 @@ inline int64_t arena_idle_s(bool held, int64_t usual) { return held && usual > k
 inline uint64_t trim_every(bool held, uint64_t usual) { return held ? std::min(usual, kTrimEvery) : usual; }
 /// (trim_mb 0: never, held or not)
 inline uint64_t trim_mb(bool held, uint64_t usual) { return held && usual ? std::min(usual, kTrimMB) : usual; }
+/// ((Triforce) RX_VK_TRIM_PRESSURE_ONLY) Whether the periodic malloc look runs now: mallinfo2 and malloc_trim lock every
+/// arena, and the trim's page returns stall the other cores (28 to 209 ms on 4-core PCs). Always while held or on a light frame
+/// (a menu or a loading screen); else once the process's private memory grew kTrimGrowth past its last look's (or no figure)
+constexpr uint64_t kTrimGrowth = 512 * kMB;
+inline bool trim_look_now(bool held, bool light, uint64_t priv, uint64_t priv_base) {
+    if (held || light || !priv || !priv_base) return true;
+    return priv >= priv_base + kTrimGrowth;
+}
 /// An integrated GPU's texture budget less the cut: never under the floor, never more than it was
 inline uint64_t cut_budget(uint64_t budget, uint64_t cut) {
     if (!cut || budget <= kBudgetFloor) return budget;
