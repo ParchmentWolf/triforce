@@ -709,7 +709,7 @@ const char* tx_menu_icons(int v) {
 }
 MENU_HINTS(hn_menu_icons, 0,
            "Compact on screens up to 1600 pixels high, Full above.",
-           "Large icons at half size, their shadows drawn into them once: the least memory.",
+           "Large icons and the Map page's maps at half size, the icons' shadows drawn into them once: the least memory.",
            "Every icon at full size, its shadow drawn with it each frame: the sharpest on very large screens.")
 /// The Texture detail: the value chosen; variant 1: set for this run by RX_VK_TEX_DETAIL; ((Triforce) 4: Evil HD on)
 const char* hn_tex_detail(int v, int variant) {
@@ -9467,10 +9467,11 @@ const Pic* wheel_icon(const RadialMenuTex& ic) {
     }
     if (st != 1) return nullptr;
     if (!found->pic && found->rgba) {   // ((Triforce, 12-31) into an atlas page; a picture too large for one, a texture of its own)
-        // (one of 192 texels or more a side at half its size, while the window is 1600 high or less: the N64 pages and the HUD
-        // draw icons at ~40 to 110 pixels at 1080p, the radial menus' middle scales it up. Its box, a share of it, stays)
+        // (one of 192 texels or more a side at half its size with Menu icon detail at Compact: the N64 pages and the HUD draw icons
+        // at ~40 to 110 pixels at 1080p, the radial menus' middle scales it up; the Map page's world and floor maps, the staff and
+        // the fog clouds (blurred anyway) too, as their own textures. Its box, a share of it, stays)
         const uint32_t side = std::max(found->w, found->h);
-        if (side >= 192 && side <= (uint32_t)ui_atlas::kMaxSide && ui_icons_compact()) {
+        if (side >= 192 && ui_icons_compact()) {
             int w = 0, h = 0;
             std::vector<uint8_t> small = ui_atlas::half(found->rgba, (int)found->w, (int)found->h, &w, &h);
             found->pic = ui_pic_put(small.data(), w, h);
