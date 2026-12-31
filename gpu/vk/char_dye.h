@@ -49,6 +49,8 @@ inline std::atomic<uint32_t> version_now{0};   // (moves with every colour named
 struct Seen { uint64_t at; int slot; };
 inline std::vector<Seen> seen_now;   // (the palettes in use, for wearer_of: rebuilt when one changes)
 inline std::mutex mu;
+// ((Triforce, 12-31) moves when wearer_of could answer otherwise: seen_now rebuilt, a place learnt, its slot changed, one forgotten)
+inline std::atomic<uint64_t> wearer_gen{1};
 inline std::string in;
 inline std::unordered_map<uint32_t, Entry> entries;
 
@@ -124,6 +126,7 @@ inline void option(int id, int value, int byte_id, int said_id) {
                 for (int i = 0; i < kPalettes; i++)
                     if (palettes[k][i]) seen_now.push_back({palettes[k][i], k});
             palettes_any.store(!seen_now.empty(), std::memory_order_relaxed);
+            wearer_gen.fetch_add(1, std::memory_order_release);
         }
         in.clear();
     } else if (id == said_id) {
@@ -228,25 +231,40 @@ inline void learn(uint64_t a, uint64_t b, int slot) {
         if (i == learnt.size()) {
             std::erase_if(learnt, [&](const Learnt& l) { return now - l.ns > kLearntNs; });
             learnt.push_back({at, slot, now});
-        } else learnt[i].slot = slot, learnt[i].ns = now;
+            wearer_gen.fetch_add(1, std::memory_order_release);
+        } else {
+            if (learnt[i].slot != slot || now - learnt[i].ns > kLearntNs) wearer_gen.fetch_add(1, std::memory_order_release);   // (a memo said none for a forgotten one)
+            learnt[i].slot = slot, learnt[i].ns = now;
+        }
     }
 }
 
 /// the character whose skinning palette a draw reads (its vertex stage's uniform buffers a and b, their sizes), -1 none. The game keeps
 /// two palettes an instance, side by side, and draws from each in turn: the one told, or its neighbour (its size, to 256 bytes)
+// ((Triforce, 12-31) the thread's last answer kept while wearer_gen stands and the draw reads the same palettes: an answer of
+// seen_now's, or none. One of learnt's is asked again each time (its second can pass). It was a lock and often a clock read at
+// every skinned draw: 0.8% of the render thread)
 inline int wearer_of(uint64_t a, uint32_t sa, uint64_t b, uint32_t sb) {
     if (!in_use() || (!a && !b)) return -1;
+    struct Memo { uint64_t a = 0, b = 0, gen = 0; uint32_t sa = 0, sb = 0; int slot = -1; };
+    static thread_local Memo m;
+    const uint64_t gen = wearer_gen.load(std::memory_order_acquire);
+    if (m.gen == gen && m.a == a && m.b == b && m.sa == sa && m.sb == sb) return m.slot;
+    const auto keep = [&](int slot) {
+        m = Memo{a, b, gen, sa, sb, slot};
+        return slot;
+    };
     const uint64_t na = ((uint64_t)sa + 255) & ~255ull, nb = ((uint64_t)sb + 255) & ~255ull;
     std::lock_guard lk(mu);
     for (const Seen& s : seen_now)   // (its own first: two characters' palettes can lie side by side)
-        if ((a && a == s.at) || (b && b == s.at)) return s.slot;
+        if ((a && a == s.at) || (b && b == s.at)) return keep(s.slot);
     for (const Seen& s : seen_now)
-        if ((a && na && (a == s.at + na || a + na == s.at)) || (b && nb && (b == s.at + nb || b + nb == s.at))) return s.slot;
-    if (learnt.empty()) return -1;
+        if ((a && na && (a == s.at + na || a + na == s.at)) || (b && nb && (b == s.at + nb || b + nb == s.at))) return keep(s.slot);
+    if (learnt.empty()) return keep(-1);
     const int64_t now = now_ns();
     for (const Learnt& l : learnt)
         if ((l.at == a || l.at == b) && now - l.ns <= kLearntNs) return l.slot;
-    return -1;
+    return keep(-1);
 }
 /// a dyed character's dye of a part texture: its entry's id (the slot in the high half), 0 none
 inline uint32_t entry_for(int slot, uint32_t part) {

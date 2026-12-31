@@ -1433,18 +1433,24 @@ StageModule::~StageModule() {
 }
 
 bool shader_reads_exact(VkShaderModule module, uint32_t binding) {
-    // (the last module asked about, a thread: draws that follow each other mostly share their program)
-    static thread_local VkShaderModule last = VK_NULL_HANDLE;
-    static thread_local spv_exact::Bindings last_bits{};
-    static thread_local uint64_t last_gen = 0;
+    // (the modules asked about last, a thread: ((Triforce, 12-31) 16 of them by the handle's bits, not the last one alone: a
+    // frame's draws go between a few dozen programs, and each change was the lock and a search of the map)
+    struct Slot { VkShaderModule m = VK_NULL_HANDLE; spv_exact::Bindings bits{}; };
+    static thread_local Slot slots[16];
+    static thread_local uint64_t slots_gen = 0;
     const uint64_t gen = exact_gen.load(std::memory_order_acquire);   // (a new module may have taken an old one's handle)
-    if (module != last || last_gen != gen) {
+    if (slots_gen != gen) {
+        for (Slot& x : slots) x = Slot{};
+        slots_gen = gen;
+    }
+    Slot& sl = slots[((uintptr_t)module >> 4 ^ (uintptr_t)module >> 12) & 15];
+    if (sl.m != module || !module) {
         std::lock_guard lk(exact_mu);
         const auto it = exact_of.find(module);
-        last_bits = it == exact_of.end() ? spv_exact::Bindings{} : it->second;
-        last = module, last_gen = gen;
+        sl.bits = it == exact_of.end() ? spv_exact::Bindings{} : it->second;
+        sl.m = module;
     }
-    return spv_exact::has(last_bits, binding);
+    return spv_exact::has(sl.bits, binding);
 }
 // ---- (Triforce) Inside the translation stamp again ----
 
