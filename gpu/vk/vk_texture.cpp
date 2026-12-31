@@ -1713,12 +1713,6 @@ bool bc1_on() {
         // ((Triforce, 11-21, the performance audit's TEX-50) blocks with a mode a partition are looked at too: astc_opaque.h.
         // RX_VK_TEX_BC1_PARTS=0: refused unread, as before)
         astc_opaque::parts_too = !(getenv("RX_VK_TEX_BC1_PARTS") && atoi(getenv("RX_VK_TEX_BC1_PARTS")) == 0);
-        // ((Triforce, 12-31) the alpha modes read by their endpoints, suyu's reading of them (astc_opaque.h endpoints).
-        // RX_VK_TEX_BC1_ENDPOINTS=0: those blocks refused, as before)
-        if (!(getenv("RX_VK_TEX_BC1_ENDPOINTS") && atoi(getenv("RX_VK_TEX_BC1_ENDPOINTS")) == 0))
-            astc_opaque::endpoints = [](const uint8_t* b, unsigned bw, unsigned bh) {
-                return Tegra::Texture::ASTC::BlockEndpointsOpaque(std::span<const uint8_t, 16>(b, 16), bw, bh);
-            };
         const VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT |
                                           VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
         const bool can = dev.features.textureCompressionBC &&
@@ -3683,9 +3677,8 @@ bool bc1_from_bc3(Texture& x) {
     st_bc1_made++, st_bc1_saved.fetch_add(px * x.layers / 2);
     if (n <= 4 || (n & (n - 1)) == 0)
         logf("vk: texture #%u %#llx %ux%u x%u, %u levels: every block opaque at its first upload, made BC1 (%llu such so far, "
-             "%llu MB less than as BC3; %llu blocks of an alpha mode found opaque by their endpoints; RX_VK_TEX_BC1_LATE=0: kept BC3)",
-             x.id, (unsigned long long)x.gpu, x.width, x.height, x.layers, x.levels, (unsigned long long)n,
-             (unsigned long long)(saved >> 20), (unsigned long long)astc_opaque::endpoints_passed.load(std::memory_order_relaxed));
+             "%llu MB less than as BC3; RX_VK_TEX_BC1_LATE=0: kept BC3)", x.id, (unsigned long long)x.gpu, x.width, x.height,
+             x.layers, x.levels, (unsigned long long)n, (unsigned long long)(saved >> 20));
     return true;
 }
 
