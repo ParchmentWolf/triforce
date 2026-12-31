@@ -449,9 +449,36 @@ static void colours_tell(void) {   /* (the file's colours told once, then each c
     if ((told != version || told_age != age || told_tunic != tunic) && (told || tunic || ncolors[0] + ncolors[1])) colors_say(), told = version, told_age = age, told_tunic = tunic;
     ReleaseSRWLockExclusive(&lock);
 }
+static uint64_t ld64_ok(uint64_t a) { return a >= 0x10000 && hos_guest_range(a, 8) ? *(const uint64_t *)GP(a) : 0; }
+/* (our character's skinning palettes' places, told for her age's slot when they move: the textures she shares with others are dyed
+   on her model by them, as NetPlay's puppets are. One with no texture of her own (Ruto, Zelda, Revali) is known by these alone) */
+static void palettes_tell(Ctx *c, uint64_t actor, int age) {
+    static uint64_t sent[4];
+    static int sent_age;
+    if (age != sent_age) {
+        if (sent_age) {
+            uint8_t none[8] = {0};
+            hos_dye_say(0x40000000u | (unsigned)(sent_age == 1 ? SLOT_CHILD : SLOT_ADULT), none, 8);
+        }
+        memset(sent, 0, sizeof sent), sent_age = age;
+    }
+    const uint64_t model = oot_call(c, 0x80994de0ULL, actor, 0, 0, 0), parts = model ? ld64_ok(model + 0x28) : 0;
+    const int np = parts && hos_guest_range(model + 0x20, 4) ? (int)*(const uint32_t *)GP(model + 0x20) : 0;
+    for (int q = 0; q < 4 && q < np; q++) {
+        const uint64_t pk = ld64_ok(parts + (uint64_t)q * 8), inst = pk ? ld64_ok(pk) : 0;
+        const uint64_t w = inst ? ld64_ok(inst + 0x1a8) : 0, pal = w ? ld64_ok(w + 8) : 0;
+        if (!pal || pal == sent[q]) continue;
+        uint8_t say[8];
+        for (int i = 0; i < 8; i++) say[i] = (uint8_t)(pal >> (8 * i));
+        hos_dye_say(0x40000000u | (unsigned)(age == 1 ? SLOT_CHILD : SLOT_ADULT), say, 8);
+        sent[q] = pal;
+    }
+}
 void hos_oot_cosmetics_update(Ctx *c, uint64_t actor) {   /* (Link's update, host/hos_main.c) */
-    __atomic_store_n(&age_now, oot_call(c, 0x804d6db0ULL, actor, 0, 0, 0) & 1 ? 1 : 2, __ATOMIC_RELAXED);
+    const int age = oot_call(c, 0x804d6db0ULL, actor, 0, 0, 0) & 1 ? 1 : 2;
+    __atomic_store_n(&age_now, age, __ATOMIC_RELAXED);
     colours_tell();
+    palettes_tell(c, actor, age);
 }
 void hos_oot_cosmetics_menu(Ctx *c) {   /* (a game's menu's update, host/oot_menu.c) */
     (void)c;
