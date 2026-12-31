@@ -185,6 +185,7 @@ struct Pool {
     VkDeviceAddress shadow_address = 0;
     std::vector<uint64_t> shadow_known;   // (a bit a page)
     bool shadow_wanted = false;   // ((Triforce) its write-back was worth one: one given back under VRAM pressure is made again)
+    uint64_t wb_recent = 0;       // ((Triforce, 12-31) bytes written back lately, halved at each shadows_check_room: vram_pressure.h shadow_worth)
     // (Triforce) its mirror in pieces (see "mirrors in pieces" below): a sparse buffer of the pool's size with device memory only
     // under the pieces a binding has reached. res_bits: a bit a piece, set once it has memory, is filled and the page table points
     // at it (read without the lock by gpu_buffer_bind: sized once for the pool's life, never freed before the pool)
@@ -9733,19 +9734,32 @@ bool shadow_make(Pool& p) {
 // at 99%, and ((Triforce)) the shadows of the pools that had one made again once there is room. A pool's own write-backs may
 // each stay under the 256 KB a shadow is first made at, for good after a scene change, so waiting for one never gave it its
 // shadow back: its write-backs stayed whole copies for the rest of the session while the others' were made again
+bool shadow_partial_on() {   // ((Triforce, 12-31) RX_VK_SHADOW_PARTIAL=0: every shadow given back at once, made again in map order)
+    static const bool v = !(getenv("RX_VK_SHADOW_PARTIAL") && atoi(getenv("RX_VK_SHADOW_PARTIAL")) == 0);
+    return v;
+}
 void shadows_check_room() {
     static int64_t n;
     if (++n % 120) return;
+    const bool partial = shadow_partial_on();
     bool wanted = false;
-    for (const auto& [lo, p] : imported) wanted = wanted || (p.shadow_wanted && !p.shadow && p.mirror);
+    for (auto& [lo, p] : imported) {
+        wanted = wanted || (p.shadow_wanted && !p.shadow && p.mirror);
+        if (partial) p.wb_recent >>= 1;   // (a check's half-life: the worth follows what is written back now)
+    }
     if (!shadow_bytes && !wanted) return;
     uint64_t used = 0, allowed = 0, block_free = 0;
     if (!vram_usage(&used, &allowed, &block_free) || !allowed) return;
+    const auto worth = [](const Pool& p) { return vram_pressure::shadow_worth(p.wb_recent, p.hi - p.lo); };
     if (!(shadow_rules_raw() ? used > allowed / 100 * 95 : vram_pressure::shadows_go(used, allowed, block_free))) {
         int made = 0, tries = 0;
         uint64_t made_bytes = 0;   // (what this check made, not what all the shadows are)
-        for (auto& [lo, p] : imported) {
-            if (!p.mirror || p.shadow || !p.shadow_wanted) continue;   // (its mirror gone: cannot be made again, not a try)
+        std::vector<Pool*> order;
+        for (auto& [lo, p] : imported)
+            if (p.mirror && !p.shadow && p.shadow_wanted) order.push_back(&p);   // (its mirror gone: cannot be made again, not a try)
+        if (partial) std::stable_sort(order.begin(), order.end(), [&](const Pool* a, const Pool* b) { return worth(*a) > worth(*b); });
+        for (Pool* pp : order) {
+            Pool& p = *pp;
             const uint64_t bytes = p.hi - p.lo;
             if (!shadow_room(bytes)) continue;   // (too big to fit now, or past the budget: no attempt, a later check has room)
             if (tries++ == 8) break;             // (at most 8 attempts a check: each is an allocation of the pool's whole size)
@@ -9758,12 +9772,32 @@ void shadows_check_room() {
     }
     if (!shadow_bytes) return;
     const uint64_t had = shadow_bytes;
-    for (auto& [lo, p] : imported) shadow_free(p);
     for (auto& nh : retired_pools) shadow_free(nh.mapped());
+    int kept = 0, gone = 0;
+    if (partial) {
+        std::vector<Pool*> order;
+        for (auto& [lo, p] : imported)
+            if (p.shadow) order.push_back(&p);
+        std::stable_sort(order.begin(), order.end(), [&](const Pool* a, const Pool* b) { return worth(*a) < worth(*b); });
+        uint64_t freed = had - shadow_bytes;   // (the retired pools' already)
+        for (Pool* p : order) {
+            if (vram_pressure::shadows_clear_after(freed, used, allowed, block_free)) {
+                kept++;
+                continue;
+            }
+            freed += p->hi - p->lo;
+            shadow_free(*p);
+            gone++;
+        }
+    } else {
+        for (auto& [lo, p] : imported) shadow_free(p);
+    }
     static int logged;
     if (logged++ < 8)
-        logf("vk: write-back diff: VRAM %llu of %llu MB: the shadows given back (%llu MB)", (unsigned long long)(used >> 20),
-             (unsigned long long)(allowed >> 20), (unsigned long long)(had >> 20));
+        logf("vk: write-back diff: VRAM %llu of %llu MB: %llu MB of the shadows given back (%d of them, the least written back "
+             "first; %d kept, %llu MB; RX_VK_SHADOW_PARTIAL=0: all of them)", (unsigned long long)(used >> 20),
+             (unsigned long long)(allowed >> 20), (unsigned long long)((had - shadow_bytes) >> 20), gone, kept,
+             (unsigned long long)(shadow_bytes >> 20));
 }
 // (pools_mu held) a range of the pool (offsets) unknown to its shadow again
 void shadow_forget(Pool& p, uint64_t at, uint64_t len) {
@@ -10270,6 +10304,7 @@ void memory_end_submission(VkCommandBuffer cmd) {
             checkpoint_mark(cmd, p->lo, 'b');
             uint64_t run_bytes = 0;
             for (const VkBufferCopy& r : runs) run_bytes += r.size;
+            p->wb_recent += run_bytes;
             if (diff && !p->shadow && run_bytes >= (256u << 10)) {
                 // (a pool whose write-back is worth one, as VRAM allows; (Triforce) wanted stays after VRAM takes it, for
                 // shadows_check_room)
