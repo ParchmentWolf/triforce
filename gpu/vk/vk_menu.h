@@ -398,6 +398,7 @@ bool menu_backdrop_blurred();
 int menu_grass_distance();    // ((Triforce) the Grass distance row as now, for the recording threads: opts.grass_distance read atomically)
 bool resolution_auto();       // (the game's dynamic resolution: Resolution Auto, as applied)
 int resolution_scale();       // (the fixed path's scale in 1/10000: the Resolution row's as applied, as a twelfth of the output)
+int window_fitted(int scale);  // ((Triforce, 12-31) that scale held to the window's share of the picture: RX_VK_RES_FIT_WINDOW)
 void menu_option_set(int id, int value);   // (from the game's side: 7 the mouse's sensitivity, the - and = keys)
 int menu_setting(int index, MkwVkSetting* out);   // ((Triforce) the control bridge, host/control.c: the rows with a value)
 int menu_setting_set(const char* key, int value, MkwVkSetting* out);

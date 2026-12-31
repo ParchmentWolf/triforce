@@ -129,7 +129,7 @@ def renderer():
     for name, src in (("vk_temporal.cpp", temporal), ("vk_fsr3.cpp", fsr3), ("vk_draw.cpp", draw)):
         check(not re.search(r"\bopts\.dlss\b", re.sub(r"//[^\n]*", "", src)), name + " reads the Upscaler row as it is being stepped")
     replay = (VK / "vk_replay.cpp").read_text(encoding="utf-8")
-    check("id == 2 ? resolution_auto() && !resolution_full() : id == 3 ? (resolution_full() ? 10000 : resolution_scale())" in replay,
+    check("id == 2 ? resolution_auto() && !resolution_full() : id == 3 ? (resolution_full() ? 10000 : window_fitted(resolution_scale()))" in replay,
           "the host's options 2 and 3 are not the Render resolution as applied")
     check("if (id == HOS_OPT_STEADY_ROW) return menu_steady_row();" in replay, "the host is not told the Steady row")
     api = (VK / "vk_api.h").read_text(encoding="utf-8")
