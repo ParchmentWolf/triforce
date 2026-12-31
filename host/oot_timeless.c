@@ -436,9 +436,12 @@ static uint64_t first_part_class(Ctx *c, uint64_t model) {
     return plausible(inst, 0x300) ? recomp_load64(c, inst) : 0;
 }
 
-/* each shown or hidden on every part of the model (a part's instance: its find at +0xd0, its set at +0x1c8) */
+/* each shown or hidden on every part of the model (a part's instance: its find at +0xd0, its set at +0x1c8). Playable Malon's hair
+   is on young Link's feather: hers is kept */
+int hos_oot_cosmetics(int op, int which, const char *part, unsigned *rgb);   /* host/oot_cosmetics.c */
 static void own_clothes_show(Ctx *c, uint64_t model, int show) {
     if (!plausible(model, 0x30)) return;
+    const int malon = hos_oot_cosmetics(HOS_COSMETICS_HERO, 0, NULL, NULL) == 4;   /* (link_parts.h HERO_MALON) */
     const uint64_t parts = recomp_load64(c, model + 0x28), sp = (c->x[31] - 256) & ~15ULL;
     const uint32_t n = recomp_load32(c, model + 0x20);
     if (!n || n > 16 || !plausible(parts, 8ULL * n)) return;
@@ -449,6 +452,7 @@ static void own_clothes_show(Ctx *c, uint64_t model, int show) {
         const uint64_t find = recomp_load64(c, vt + 0xd0), set = recomp_load64(c, vt + 0x1c8);
         if (find < hos_image_base || find >= hos_image_end || set < hos_image_base || set >= hos_image_end) continue;
         for (unsigned i = 0; i < sizeof own_clothes / sizeof own_clothes[0]; i++) {
+            if (malon && !strcmp(own_clothes[i], "Mt_Feather")) continue;
             const size_t len = strlen(own_clothes[i]);
             for (size_t k = 0; k <= len; k++) recomp_store8_sp(c, sp + 16 + k, (uint8_t)own_clothes[i][k]);
             recomp_store64_sp(c, sp, sp + 16);
