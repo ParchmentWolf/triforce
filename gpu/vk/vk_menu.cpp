@@ -14263,7 +14263,10 @@ const std::vector<CosPart>& cos_list() {
                 if (!strcmp(p.id, "gauntlet_straps") || !strcmp(p.id, "gauntlet_metal") || !strcmp(p.id, "silver_gauntlets")) p.gear[0] = p.gear[1] = 2;
             out.push_back({"silver_gauntlets", "Metal", COS_HANDS, {4, 4}, 0xb8b6b0});
         }
-        else if (hero == HERO_ZELDA) out.assign(std::begin(cos_zelda), std::end(cos_zelda)), gear_of_link(true);
+        else if (hero == HERO_ZELDA) {   // (no bracelet on her model, as Ruto's)
+            out.assign(std::begin(cos_zelda), std::end(cos_zelda)), gear_of_link(true);
+            std::erase_if(out, [](const CosPart& p) { return !strcmp(p.id, "goron_bracelet") || !strcmp(p.id, "bracelet_gem"); });
+        }
         else if (hero == HERO_REVALI) out.assign(std::begin(cos_revali), std::end(cos_revali)), gear_of_link(true);
         else {
             out.assign(std::begin(cos_links), std::end(cos_links));
