@@ -3143,9 +3143,238 @@ void fallback_batch_before(VkCommandBuffer cmd, const nvn_op_hdr& h, const uint8
         fallback_batch_flush(cmd);
 }
 
+// ---- ((Triforce, 12-31) RX_VK_DRAW_AHEAD: the draw-ahead's walker, the state updates of replay() alone ----
+// A helper thread (to come) walks a submission ahead of the render thread with its own NvnState and prepares each draw's lookups.
+// It cannot run replay(), which mixes the state's updates with events, counters, part splits and the parallel replay's points:
+// this mirrors only the ops that write the state, as replay() writes them, and nothing else. A render condition the CPU cannot
+// read ahead takes `cond` (the helper: a guess; the check below: the same read as replay()'s). RX_VK_DRAW_AHEAD=2: the check,
+// on the render thread itself: a copy of the state each replay() starts with, walked beside it, compared with the real one at
+// every draw; a difference is counted and its field logged ("vk: draw ahead walk check")
+void ahead_walk_op(NvnState& s, const nvn_op_hdr& h, const uint8_t* a, uint32_t avail, bool read_conds) {
+    switch (h.op) {
+    case NOP_BEGIN: s.ui_tag = 0; break;
+    case NOP_UI_TAG: s.ui_tag = payload<nvn_p_ui_tag>(a, avail).tag ? 1 : 0; break;
+    case NOP_SET_RT: s.rt = payload<nvn_p_set_rt>(a, avail), s.rt_serial++; break;
+    case NOP_VIEWPORTS: {
+        const auto v = payload<nvn_p_viewports>(a, avail);
+        for (int i = 0; i < v.n && v.first + i < 16; i++) std::memcpy(s.viewport[v.first + i], v.v[i], 16);
+        break;
+    }
+    case NOP_SCISSOR: {
+        const auto c = payload<nvn_p_scissor>(a, avail);
+        s.scissor[0] = c.x, s.scissor[1] = c.y, s.scissor[2] = c.w, s.scissor[3] = c.h;
+        break;
+    }
+    case NOP_DEPTH_RANGE: {
+        const auto d = payload<nvn_p_depth_range>(a, avail);
+        s.depth_near = d.n, s.depth_far = d.f;
+        break;
+    }
+    case NOP_BIND_PROGRAM: {
+        const auto b = payload<nvn_p_bind_program>(a, avail);
+        const bool same = b.prog && s.has_prog ? std::memcmp(&s.prog, b.prog, sizeof s.prog) == 0 : !b.prog && !s.has_prog;
+        if (!same) s.bind_gen++;
+        if (b.prog) s.prog = *b.prog;
+        s.has_prog = b.prog != nullptr && b.prog->nstage > 0;
+        break;
+    }
+    case NOP_BIND_STATE: {
+        const auto b = payload<nvn_p_bind_state>(a, avail);
+        switch (b.kind) {
+        case 0: {
+            nvn_blend_st st;
+            std::memcpy(&st, b.bytes, sizeof st);
+            s.blend[st.target & 7] = st;
+            break;
+        }
+        case 1: std::memcpy(&s.color, b.bytes, sizeof s.color); break;
+        case 2: std::memcpy(&s.chmask, b.bytes, sizeof s.chmask); break;
+        case 3: std::memcpy(&s.ms, b.bytes, sizeof s.ms); break;
+        case 4: std::memcpy(&s.poly, b.bytes, sizeof s.poly); break;
+        case 5: std::memcpy(&s.ds, b.bytes, sizeof s.ds); break;
+        default: break;
+        }
+        break;
+    }
+    case NOP_BIND_VATTR: {
+        const auto v = payload<nvn_p_bind_vattr>(a, avail);
+        std::memset(s.vattr, 0, sizeof s.vattr);
+        for (int i = 0; i < v.n && i < 16; i++) s.vattr[i] = v.st[i];
+        s.nvattr = std::min(v.n, 16);
+        break;
+    }
+    case NOP_BIND_VSTREAM: {
+        const auto v = payload<nvn_p_bind_vstream>(a, avail);
+        for (int i = 0; i < v.n && i < 16; i++) s.vstream[i] = v.st[i];
+        break;
+    }
+    case NOP_BIND_VBUF: {
+        const auto v = payload<nvn_p_bind_vbuf>(a, avail);
+        for (int i = 0; i < v.n && v.first + i < 16; i++) s.vbuf[v.first + i] = v.r[i];
+        break;
+    }
+    case NOP_BIND_BUFS: {
+        auto b = payload<nvn_p_bind_bufs>(a, avail);
+        if (b.src && deferred_late()) {   // (as replay(): the array read at the replay where that switch asks)
+            const int n = std::clamp(b.n, 0, 16);
+            std::memset(b.r, 0, sizeof b.r);
+            host->gpu_read(b.src, b.r, (uint64_t)n * sizeof(NVNbufferRange));
+        }
+        for (int i = 0; i < b.n && i < 16; i++) {
+            const int index = b.first + i;
+            if (b.stage < 0 || b.stage >= kNvnStages || index < 0 || index >= 16) continue;
+            nvn_p_bind_buf& u = (b.ssbo ? s.ssbo : s.ubo)[b.stage][index];
+            if (!buf_unchanged(u.stage, u.index, u.addr, u.size, b.stage, index, b.r[i].address, b.r[i].size)) {
+                s.bind_gen++;
+                if (b.ssbo) s.ssbo_gen[b.stage] = s.bind_gen;
+            }
+            u.stage = b.stage, u.index = index, u.addr = b.r[i].address, u.size = b.r[i].size;
+        }
+        break;
+    }
+    case NOP_BIND_UBO: case NOP_BIND_SSBO: {
+        const auto b = payload<nvn_p_bind_buf>(a, avail);
+        if (b.stage >= 0 && b.stage < kNvnStages && b.index >= 0 && b.index < 16) {
+            nvn_p_bind_buf& u = (h.op == NOP_BIND_UBO ? s.ubo : s.ssbo)[b.stage][b.index];
+            if (!buf_unchanged(u.stage, u.index, u.addr, u.size, b.stage, b.index, b.addr, b.size)) {
+                s.bind_gen++;
+                if (h.op == NOP_BIND_SSBO) s.ssbo_gen[b.stage] = s.bind_gen;
+            }
+            u = b;
+        }
+        break;
+    }
+    case NOP_BIND_TEX: case NOP_BIND_SAMP: case NOP_BIND_IMG: {
+        nvn_p_bind_handles b;
+        std::memset(&b, 0, sizeof b);
+        std::memcpy(&b, a, std::min<size_t>(sizeof b, h.size - 8));
+        if (b.src && deferred_late()) {
+            const int n = std::clamp(b.n, 0, 32);
+            std::memset(b.h, 0, sizeof b.h);
+            host->gpu_read(b.src, b.h, (uint64_t)n * 8);
+        }
+        if (b.stage < 0 || b.stage >= kNvnStages || b.first < 0) break;
+        uint64_t* to = h.op == NOP_BIND_TEX ? s.tex[b.stage] : h.op == NOP_BIND_SAMP ? s.samp[b.stage] : s.img[b.stage];
+        const int lim = h.op == NOP_BIND_IMG ? 32 : 128;
+        int n = 0;
+        while (n < b.n && b.first + n < lim) n++;
+        if (!handles_unchanged(to + b.first, b.h, n)) {
+            s.bind_gen++;
+            s.tex_gen[b.stage] = s.bind_gen;
+        }
+        for (int k = 0; k < n; k++) to[b.first + k] = b.h[k];
+        break;
+    }
+    case NOP_STENCIL: {
+        const auto st = payload<nvn_p_stencil>(a, avail);
+        for (int f = 0; f < 2; f++) {
+            if (!(st.face & (1 << f))) continue;
+            if (st.which == 0) s.stencil_value_mask[f] = (uint32_t)st.value_mask;
+            else if (st.which == 1) s.stencil_mask[f] = (uint32_t)st.mask;
+            else s.stencil_ref[f] = (uint32_t)st.ref;
+        }
+        break;
+    }
+    case NOP_POLY_OFFSET: {
+        const auto o = payload<nvn_p_poly_offset>(a, avail);
+        s.poly_offset[0] = o.factor, s.poly_offset[1] = o.units, s.poly_offset[2] = o.clamp;
+        break;
+    }
+    case NOP_BLEND_COLOR: std::memcpy(s.blend_color, payload<nvn_p_blend_color>(a, avail).rgba, 16); break;
+    case NOP_PRIMITIVE_RESTART: {
+        const auto r = payload<nvn_p_restart>(a, avail);
+        s.restart = r.enable != 0, s.restart_index = (uint32_t)r.index;
+        break;
+    }
+    case NOP_DEPTH_CLAMP: s.depth_clamp = payload<nvn_p_flag>(a, avail).value != 0; break;
+    case NOP_RASTER_DISCARD: s.raster_discard = payload<nvn_p_flag>(a, avail).value != 0; break;
+    case NOP_RENDER_ENABLE: s.render_enabled = payload<nvn_p_flag>(a, avail).value != 0; break;
+    case NOP_RENDER_COND: {
+        const auto r = payload<nvn_p_render_cond>(a, avail);
+        uint64_t x = r.x, y = r.y;
+        if (!r.snapped && read_conds) {
+            host->gpu_read(r.addr, &x, 8);
+            host->gpu_read(r.addr + 16, &y, 8);
+        }
+        s.render_enabled = r.mode == 0 ? x == y : x != y;
+        break;
+    }
+    case NOP_SET_TEX_POOL: case NOP_SET_SAMP_POOL:
+        s.bind_gen++;
+        for (int k = 0; k < kNvnStages; k++) s.tex_gen[k] = s.bind_gen;
+        break;
+    case NOP_COPY_STRIDE: s.copy_stride = payload<nvn_p_copy_stride>(a, avail).stride; break;
+    case NOP_PUSH_CONST: {
+        const auto u = payload<nvn_p_push_const>(a, avail);
+        if (u.size && u.size <= avail - sizeof u && (uint64_t)u.offset + u.size <= sizeof s.cs_push) {
+            const uint8_t* src = a + sizeof u;
+            const bool same = (uint64_t)u.offset + u.size <= s.cs_push_n && std::memcmp(s.cs_push + u.offset, src, u.size) == 0;
+            std::memcpy(s.cs_push + u.offset, src, u.size);
+            s.cs_push_n = std::max<uint32_t>(s.cs_push_n, u.offset + u.size);
+            if (!same) s.bind_gen++;
+        }
+        break;
+    }
+    default: break;   // (no state: events, counters, copies, clears, uniform updates, barriers, draws, dispatches)
+    }
+}
+/// RX_VK_DRAW_AHEAD: 0 off (unset), 2 the walker's check on the render thread
+int draw_ahead_mode() {
+    static const int m = [] {
+        const char* e = getenv("RX_VK_DRAW_AHEAD");
+        const int v = e && *e ? atoi(e) : 0;
+        if (v == 2) logf("vk: draw ahead: the walker checked against the replay's state at every draw (RX_VK_DRAW_AHEAD=2)");
+        return v == 2 ? 2 : 0;
+    }();
+    return m;
+}
+/// The walker's check at a draw: the state as walked against the replay's, but for what draws and dispatches write themselves
+/// (grid, samples_passed). The first field that differs, and how often, every 600 checks and the first 20
+void ahead_walk_check(const NvnState& walked, const NvnState& real) {
+    static std::atomic<uint64_t> checks{0}, differ{0};
+    static std::atomic<int> told{0};
+    NvnState a = walked, b = real;
+    std::memset(a.grid, 0, sizeof a.grid), std::memset(b.grid, 0, sizeof b.grid);
+    a.samples_passed = b.samples_passed = 0;
+    const uint64_t n = ++checks;
+    if (std::memcmp(&a, &b, sizeof a) != 0) {
+        const uint64_t d = ++differ;
+        if (told.fetch_add(1) < 20) {
+            const auto* x = reinterpret_cast<const uint8_t*>(&a);
+            const auto* y = reinterpret_cast<const uint8_t*>(&b);
+            size_t at = 0;
+            while (at < sizeof a && x[at] == y[at]) at++;
+#define AHEAD_FIELD(f) {offsetof(NvnState, f), #f}
+            static const std::pair<size_t, const char*> fields[] = {
+                AHEAD_FIELD(prog), AHEAD_FIELD(has_prog), AHEAD_FIELD(ubo), AHEAD_FIELD(ssbo), AHEAD_FIELD(tex), AHEAD_FIELD(samp),
+                AHEAD_FIELD(img), AHEAD_FIELD(blend), AHEAD_FIELD(color), AHEAD_FIELD(chmask), AHEAD_FIELD(ms), AHEAD_FIELD(poly),
+                AHEAD_FIELD(ds), AHEAD_FIELD(vattr), AHEAD_FIELD(nvattr), AHEAD_FIELD(vstream), AHEAD_FIELD(vbuf), AHEAD_FIELD(rt),
+                AHEAD_FIELD(rt_serial), AHEAD_FIELD(bind_gen), AHEAD_FIELD(tex_gen), AHEAD_FIELD(ssbo_gen), AHEAD_FIELD(viewport),
+                AHEAD_FIELD(depth_near), AHEAD_FIELD(scissor), AHEAD_FIELD(stencil_value_mask), AHEAD_FIELD(poly_offset),
+                AHEAD_FIELD(blend_color), AHEAD_FIELD(restart), AHEAD_FIELD(restart_index), AHEAD_FIELD(depth_clamp),
+                AHEAD_FIELD(copy_stride), AHEAD_FIELD(cs_push), AHEAD_FIELD(cs_push_n), AHEAD_FIELD(ui_tag), AHEAD_FIELD(grid)};
+#undef AHEAD_FIELD
+            const char* name = "?";
+            for (const auto& f : fields)
+                if (f.first <= at) name = f.second;
+            logf("vk: draw ahead walk check: the walked state differs at byte %zu (%s) (%llu of %llu draws so far)", at, name,
+                 (unsigned long long)d, (unsigned long long)n);
+        }
+    }
+    if (n % 60000 == 0)
+        logf("vk: draw ahead walk check: %llu of %llu draws with the walked state other than the replay's",
+             (unsigned long long)differ.load(), (unsigned long long)n);
+}
 void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* end = nullptr) {
     const Mode mode = rmode;
     const bool dry = mode == Mode::Dry, worker = mode == Mode::Worker;
+    // ((Triforce, 12-31) RX_VK_DRAW_AHEAD=2: the draw-ahead walker beside this walk, from this state, checked at every draw)
+    const bool walk_check = !dry && !worker && draw_ahead_mode() == 2;
+    static thread_local NvnState* walked = nullptr;
+    if (walk_check) {
+        if (!walked) walked = new NvnState();
+        *walked = s;
+    }
     mesh_ahead::t_table.clear();   // ((Triforce) RX_VK_MESH_AHEAD: what was copied ahead holds within one walk of a command buffer)
     for (;;) {
         if (p == end) {
@@ -3186,6 +3415,8 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* 
         if (dry && dry_tail_find) dry_tail_check(p, h, a, avail, s);
         if (dry && dry_up_find) dry_up_check(p, h, s);   // ((Triforce) the early tail: par_up)
         if (mesh_ahead::t_table.n && !mesh_run_kind(h.op, p)) mesh_ahead::t_table.clear();   // ((Triforce) the run ends here)
+        if (walk_check && (h.op == NOP_DRAW || h.op == NOP_DRAW_IDX || h.op == NOP_DRAW_INDIRECT || h.op == NOP_DRAW_MESH))
+            ahead_walk_check(*walked, s);
         switch (h.op) {
         case NOP_END: return;
         case NOP_BEGIN: s.ui_tag = 0; break;   // ((Triforce) world-space UI: a recording starts untagged, as the recorder assumes)
@@ -3871,6 +4102,7 @@ void replay(VkCommandBuffer& cmd, NvnState& s, const uint8_t* p, const uint8_t* 
                 if (!worker) maybe_split(cmd);
             }
         }
+        if (walk_check) ahead_walk_op(*walked, h, a, avail, true);
         p += h.size;
     }
 }
