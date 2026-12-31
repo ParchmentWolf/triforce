@@ -116,6 +116,9 @@ struct Options {
     int aniso = 0;        // texture filtering: 0 the game's, 1 2x, 2 4x, 3 8x, 4 16x anisotropic at least (vk_draw.cpp sampler_for)
     int tex_detail = 0;   // (Triforce) Texture detail: 0 Automatic (by the card's video memory), 1 Full, 2 Reduced, 3 Low; read at the
                           // start (tex_detail.h, vk_texture.cpp texture_detail_level; RX_VK_TEX_DETAIL over it)
+    int menu_icons = 0;   // ((Triforce, 12-31) Menu icon detail: 0 Automatic (Compact up to a 1600-high window, else Full), 1 Compact (icons
+                          // at half size, their shadows and turns baked into the atlas), 2 Full (full size, shadows and turns drawn
+                          // live); read at the first icon (vk_menu.cpp ui_icons_compact)
     int tex_bc1 = 1;      // (Triforce) Opaque textures as BC1: 0 Off, 1 On (the default since options_version 5): ASTC textures the renderer keeps as BC3 are kept as BC1,
                           // half the video memory, when every block of them is opaque; read at the start (tex_bc1.h, vk_texture.cpp
                           // bc1_on; RX_VK_TEX_BC1 over it)
