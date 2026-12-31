@@ -1548,16 +1548,16 @@ HLE(_ZN2nn2os19GetCurrentStackInfoEPmS1_) {
    processor up as well, a call into the kernel each time. Source A, with the game held to 4 processors, found half of
    its six executors' CPU time inside that call and dropped it (mean frame 0.26 to 0.34 ms shorter there, nothing with
    16); Windows still takes the processor from a thread at the end of its time slice.
-   HOS_OS_YIELD=0 drops the call here. Off unless asked for: not set or 1, both answers as before. It changes how the
-   game's threads wait and was not measured here, and a thread that yields in a loop for one waiting on its processor
-   then keeps it to the end of its slice, the stall to watch with 2 to 4 processors. Without virtual cores (HOS_VCORES=0)
+   ((Triforce, 12-30) the call is dropped unless asked for, as Longshot ships it: on 4 cores in the market their job threads
+   spent 51.6 % of their time inside it against 45.5 % running. HOS_OS_YIELD=1: the processor's yield too, as before. A thread
+   that yields in a loop for one waiting on its processor keeps it to the end of its slice. Without virtual cores (HOS_VCORES=0)
    the processor's yield is the only one, so it stays whatever the switch says. SleepThread(0) (sleep_away) and the
    short sleeps' yields are not this and keep theirs. Read once */
 static int os_yield(void) {
     static int on = -1;
     if (on < 0) {
         const char *e = getenv("HOS_OS_YIELD");
-        on = e && *e ? atoi(e) != 0 : 1;
+        on = e && *e ? atoi(e) != 0 : 0;
     }
     return on;
 }
