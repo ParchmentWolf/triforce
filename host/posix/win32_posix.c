@@ -1404,17 +1404,25 @@ MMRESULT waveOutClose(HWAVEOUT hw) {
    file asks the game's (hos_posix_clock_ns, below) */
 #include <stdarg.h>
 #include <stdatomic.h>
-/* (the game's log, found as the renderer's copy finds the game's other parts) */
+/* (the game's log: hos_log in the game itself; the renderer's copy, which has none, finds the game's hos_posix_log, which the
+   game exports with its other hos_posix_ names) */
+extern void hos_log(const char *fmt, ...) __attribute__((weak));
+void hos_posix_log(const char *line) {
+    if (hos_log) hos_log("%s", line);
+}
 static void fc_log(const char *fmt, ...) {
-    static void (*log_fn)(const char *, ...);
-    if (!log_fn) log_fn = (void (*)(const char *, ...))dlsym(RTLD_DEFAULT, "hos_log");
-    if (!log_fn) return;
     char buf[512];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    log_fn("%s", buf);
+    if (hos_log) {
+        hos_log("%s", buf);
+        return;
+    }
+    static void (*fwd)(const char *);
+    if (!fwd) fwd = (void (*)(const char *))dlsym(RTLD_DEFAULT, "hos_posix_log");
+    if (fwd && fwd != hos_posix_log) fwd(buf);
 }
 #if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
