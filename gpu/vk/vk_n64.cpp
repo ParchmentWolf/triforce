@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 
 #include "vk_n64.h"
@@ -84,7 +85,21 @@ n64_rules::Look n64_look() {
         return e;
     }();
     // ((step 5) Remembered's page; (step 8) the preset shown, which changes at a switch's middle)
-    return n64_rules::with_env(n64_rules::look_of(n64_shown(), n64_rules::rows_of(opts.n64_rem)), env);
+    // ((Triforce, 12-31) the look kept by the thread while the preset shown and Remembered's rows are the ones it was made of:
+    // asked by the replay at every draw's sampler bias, it was 0.6% of the render thread made anew each time)
+    struct Memo {
+        int shown = -2;
+        decltype(opts.n64_rem) rem{};
+        n64_rules::Look look;
+    };
+    static thread_local Memo m;
+    const int shown = n64_shown();
+    if (shown != m.shown || memcmp(m.rem, opts.n64_rem, sizeof m.rem) != 0) {
+        memcpy(m.rem, opts.n64_rem, sizeof m.rem);
+        m.shown = shown;
+        m.look = n64_rules::with_env(n64_rules::look_of(n64_shown(), n64_rules::rows_of(opts.n64_rem)), env);   // (a switch since: asked again next time)
+    }
+    return m.look;
 }
 
 bool n64_3d_now() {
