@@ -829,8 +829,9 @@ Figure figure_of(const Ask& ask) {
             if (worn && !is_armour) {   // (what the tunic brings its own of)
                 static const char* const hidden[] = {"Mt_Angin", "Mt_Angin_Acs", "Mt_Angin_Acs_AlphaMask", "Mt_Vest", "Mt_Inner", "Mt_Leater_Upper", "Mt_Leather_Upper_Metal"};
                 static const char* const childs[] = {"Mt_Cloth", "Mt_Cloth_Parts", "Mt_Cloth_Parts_AlphaMask", "Mt_Feather", "Mt_ShoulderBelt", "Mt_Vest", "Mt_Metal"};
-                bool gone = zora && mat.name == "Mt_Feather";
-                if (child) for (const char* h : childs) gone |= mat.name == h && std::none_of(mat.tex.begin(), mat.tex.end(), [](const std::string& t) { return has(t, "Hair"); });   // (a mod's hair on one of his: Malon's on his feather)
+                const bool hair_on_it = std::any_of(mat.tex.begin(), mat.tex.end(), [](const std::string& t) { return has(t, "Hair"); });   // (a mod's hair on one of his: Malon's on his feather)
+                bool gone = zora && mat.name == "Mt_Feather" && !hair_on_it;
+                if (child) for (const char* h : childs) gone |= mat.name == h && !hair_on_it;
                 else for (const char* h : hidden) gone |= mat.name == h;
                 if (gone) continue;
             }
