@@ -53,6 +53,7 @@ constexpr uint64_t kPageShift = 12;
 struct Pool {
     uint64_t lo = 0, hi = 0;
     bool shadow = true;
+    uint64_t shadow_lo = 0, shadow_n = 1ull << 60;   // ((Triforce) a ranged shadow covering the whole pool)
     std::vector<uint64_t> shadow_known;
 };
 std::map<uint64_t, Pool> imported;
