@@ -12,7 +12,4 @@ void Decompress(std::span<const uint8_t> data, uint32_t width, uint32_t height, 
 void DecompressSerial(std::span<const uint8_t> data, uint32_t width, uint32_t height, uint32_t depth,
                 uint32_t block_width, uint32_t block_height, std::span<uint8_t> output);
 
-/// ((Triforce, 12-31)) Whether both colour endpoints of every partition of the block have alpha 255 (astc.cpp)
-bool BlockEndpointsOpaque(std::span<const uint8_t, 16> block, uint32_t block_width, uint32_t block_height);
-
 } // namespace Tegra::Texture::ASTC
