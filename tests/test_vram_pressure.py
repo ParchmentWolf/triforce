@@ -14,7 +14,12 @@ def check_source():
                    "vram_pressure::shadow_fits(n, used, allowed, block_free)",
                    "vram_pressure::shadows_go(used, allowed, block_free)",
                    'getenv("RX_VK_SHADOW_PARTIAL")', "vram_pressure::shadows_clear_after(freed, used, allowed, block_free)",
-                   "vram_pressure::shadow_worth(p.wb_recent, p.hi - p.lo)", "p->wb_recent += run_bytes;"):
+                   "p->wb_recent += run_bytes;",
+                   'getenv("RX_VK_SHADOW_RANGE")', "std::pair<uint64_t, uint64_t> shadow_window(const Pool& p) {",
+                   "p.shadow_lo = win_lo, p.shadow_n = n, p.shadow_regrow = false;", "shadow_bytes -= p.shadow_n;",
+                   "chunks.push_back({mirror_address + at, p->shadow_address + (at - wlo), p->address + at,",
+                   "fills.push_back({at, at - wlo, len});", "if (a < b) in_win.push_back({a, a - wlo, b - a});",
+                   "const uint64_t i = (off - p->shadow_lo) >> kPageShift;"):
         if needle not in src:
             raise SystemExit("vk_memory.cpp no longer has: " + needle)
 

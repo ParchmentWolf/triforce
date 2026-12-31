@@ -186,6 +186,10 @@ struct Pool {
     std::vector<uint64_t> shadow_known;   // (a bit a page)
     bool shadow_wanted = false;   // ((Triforce) its write-back was worth one: one given back under VRAM pressure is made again)
     uint64_t wb_recent = 0;       // ((Triforce, 12-31) bytes written back lately, halved at each shadows_check_room: vram_pressure.h shadow_worth)
+    // ((Triforce, 12-31) RX_VK_SHADOW_RANGE: the shadow covers [shadow_lo, shadow_lo + shadow_n) of the pool, the span its
+    // write-backs reached (want_lo .. want_hi, offsets, every run's), in whole MB; shadow_regrow: runs past it since)
+    uint64_t shadow_lo = 0, shadow_n = 0, want_lo = UINT64_MAX, want_hi = 0;
+    bool shadow_regrow = false;
     // (Triforce) its mirror in pieces (see "mirrors in pieces" below): a sparse buffer of the pool's size with device memory only
     // under the pieces a binding has reached. res_bits: a bit a piece, set once it has memory, is filled and the page table points
     // at it (read without the lock by gpu_buffer_bind: sized once for the pool's life, never freed before the pool)
@@ -7402,9 +7406,18 @@ bool memory_rb_refresh(VkCommandBuffer up) {
     bool shadowed = false;
     for (auto& [pp, rs] : by_pool) {
         if (!pp->shadow || !pp->mirror || rs.empty()) continue;
+        // ((Triforce, 12-31) a ranged shadow: only what lies in its range, at the range's offsets)
+        static thread_local std::vector<VkBufferCopy> in_win;
+        in_win.clear();
+        const uint64_t wlo = pp->shadow_lo, whi = pp->shadow_lo + pp->shadow_n;
+        for (const VkBufferCopy& r : rs) {
+            const uint64_t a = std::max<uint64_t>(r.srcOffset, wlo), b = std::min<uint64_t>(r.srcOffset + r.size, whi);
+            if (a < b) in_win.push_back({a, a - wlo, b - a});
+        }
+        if (in_win.empty()) continue;
         if (!shadowed) transfer_barrier(up);   // (the copies into the mirror above, before they are read)
         shadowed = true;
-        vkCmdCopyBuffer(up, pp->mirror, pp->shadow, (uint32_t)rs.size(), rs.data());
+        vkCmdCopyBuffer(up, pp->mirror, pp->shadow, (uint32_t)in_win.size(), in_win.data());
     }
     static std::atomic<int64_t> n{0};
     if (++n % 3000 == 1)
@@ -9674,7 +9687,8 @@ bool wb_diff_on() {
 void shadow_free(Pool& p) {   // (pools_mu held: destroyed once the submissions so far are done)
     if (!p.shadow) return;
     dead_shadows.push_back({p.shadow, p.shadow_alloc, std::max(mem_rec_value, p.last_value)});
-    shadow_bytes -= p.hi - p.lo;
+    shadow_bytes -= p.shadow_n;
+    p.shadow_lo = p.shadow_n = 0, p.shadow_regrow = false;
     p.shadow = VK_NULL_HANDLE, p.shadow_alloc = nullptr, p.shadow_address = 0;
     p.shadow_known.clear();
 }
@@ -9713,12 +9727,26 @@ bool shadow_room(uint64_t n) {   // (the shadows' budget, and room in VRAM: the 
     if (shadow_rules_raw()) return used + n <= allowed / 100 * 85;
     return vram_pressure::shadow_fits(n, used, allowed, block_free);
 }
+bool shadow_range_on() {   // ((Triforce, 12-31) RX_VK_SHADOW_RANGE=0: every shadow the whole pool's size, as before)
+    static const bool v = !(getenv("RX_VK_SHADOW_RANGE") && atoi(getenv("RX_VK_SHADOW_RANGE")) == 0);
+    return v;
+}
+/// ((Triforce, 12-31) The range a shadow of the pool would cover now: the span its write-backs reached, out to whole MB, or the
+/// whole pool (RX_VK_SHADOW_RANGE=0, nothing seen yet)
+std::pair<uint64_t, uint64_t> shadow_window(const Pool& p) {
+    const uint64_t pool_n = p.hi - p.lo;
+    if (!shadow_range_on() || p.want_hi <= p.want_lo || p.want_lo == UINT64_MAX) return {0, pool_n};
+    constexpr uint64_t kMB = 1ull << 20;
+    const uint64_t lo = p.want_lo / kMB * kMB, hi = std::min(pool_n, (p.want_hi + kMB - 1) / kMB * kMB);
+    return {lo, hi > lo ? hi - lo : pool_n - lo};
+}
 bool shadow_make(Pool& p) {
-    const uint64_t n = p.hi - p.lo;
-    if (!p.mirror || !shadow_room(n)) return false;
+    const auto [win_lo, n] = shadow_window(p);
+    if (!p.mirror || !n || !shadow_room(n)) return false;
     if (!create_device_buffer(n, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                      VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, p.shadow, p.shadow_alloc))
         return false;
+    p.shadow_lo = win_lo, p.shadow_n = n, p.shadow_regrow = false;
     VkBufferDeviceAddressInfo da{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
     da.buffer = p.shadow;
     p.shadow_address = vkGetBufferDeviceAddress(dev.device, &da);
@@ -9726,8 +9754,9 @@ bool shadow_make(Pool& p) {
     shadow_bytes += n;
     static int logged;
     if (logged++ < 16)
-        logf("vk: write-back diff: a shadow for pool %#llx (%llu MB; %llu MB of shadows)", (unsigned long long)p.lo,
-             (unsigned long long)(n >> 20), (unsigned long long)(shadow_bytes >> 20));
+        logf("vk: write-back diff: a shadow for pool %#llx (%llu MB of its %llu, from +%llu MB; %llu MB of shadows; RX_VK_SHADOW_RANGE=0: "
+             "the whole pool)", (unsigned long long)p.lo, (unsigned long long)(n >> 20), (unsigned long long)((p.hi - p.lo) >> 20),
+             (unsigned long long)(win_lo >> 20), (unsigned long long)(shadow_bytes >> 20));
     return true;
 }
 // (pools_mu held) every 120 write-back submissions: every shadow given back while VRAM is really 95% full, or the driver's count
@@ -9750,17 +9779,27 @@ void shadows_check_room() {
     if (!shadow_bytes && !wanted) return;
     uint64_t used = 0, allowed = 0, block_free = 0;
     if (!vram_usage(&used, &allowed, &block_free) || !allowed) return;
-    const auto worth = [](const Pool& p) { return vram_pressure::shadow_worth(p.wb_recent, p.hi - p.lo); };
+    const auto worth = [](const Pool& p) {
+        return vram_pressure::shadow_worth(p.wb_recent, p.shadow ? p.shadow_n : shadow_window(p).second);
+    };
     if (!(shadow_rules_raw() ? used > allowed / 100 * 95 : vram_pressure::shadows_go(used, allowed, block_free))) {
         int made = 0, tries = 0;
         uint64_t made_bytes = 0;   // (what this check made, not what all the shadows are)
         std::vector<Pool*> order;
-        for (auto& [lo, p] : imported)
+        for (auto& [lo, p] : imported) {
+            // ((Triforce, 12-31) a ranged shadow its write-backs outgrew: made again over the wider range where there is room
+            // for the difference; the old one goes first, so a make that fails leaves the pool wanting one, as after a give-back)
+            if (p.mirror && p.shadow && p.shadow_regrow) {
+                const uint64_t now_n = p.shadow_n, want_n = shadow_window(p).second;
+                if (want_n > now_n && shadow_room(want_n - now_n)) shadow_free(p);
+                else p.shadow_regrow = false;
+            }
             if (p.mirror && !p.shadow && p.shadow_wanted) order.push_back(&p);   // (its mirror gone: cannot be made again, not a try)
+        }
         if (partial) std::stable_sort(order.begin(), order.end(), [&](const Pool* a, const Pool* b) { return worth(*a) > worth(*b); });
         for (Pool* pp : order) {
             Pool& p = *pp;
-            const uint64_t bytes = p.hi - p.lo;
+            const uint64_t bytes = shadow_window(p).second;
             if (!shadow_room(bytes)) continue;   // (too big to fit now, or past the budget: no attempt, a later check has room)
             if (tries++ == 8) break;             // (at most 8 attempts a check: each is an allocation of the pool's whole size)
             if (shadow_make(p)) made++, made_bytes += bytes;
@@ -9785,7 +9824,7 @@ void shadows_check_room() {
                 kept++;
                 continue;
             }
-            freed += p->hi - p->lo;
+            freed += p->shadow_n;
             shadow_free(*p);
             gone++;
         }
@@ -9802,7 +9841,10 @@ void shadows_check_room() {
 // (pools_mu held) a range of the pool (offsets) unknown to its shadow again
 void shadow_forget(Pool& p, uint64_t at, uint64_t len) {
     if (!p.shadow || !len) return;
-    for (uint64_t pg = at >> kPageShift; pg <= (at + len - 1) >> kPageShift; pg++) p.shadow_known[pg >> 6] &= ~(1ull << (pg & 63));
+    const uint64_t a = std::max(at, p.shadow_lo), b = std::min(at + len, p.shadow_lo + p.shadow_n);   // ((Triforce) its range)
+    if (a >= b) return;
+    for (uint64_t pg = (a - p.shadow_lo) >> kPageShift; pg <= (b - 1 - p.shadow_lo) >> kPageShift; pg++)
+        p.shadow_known[pg >> 6] &= ~(1ull << (pg & 63));
 }
 // (pools_mu held) the pages written since: unknown to their pools' shadows
 void shadows_forget_written() {
@@ -9846,7 +9888,9 @@ void shadows_forget_written() {
                 if (!p) continue;
             }
             if (!p->shadow) continue;
-            const uint64_t i = (a - p->lo) >> kPageShift;
+            const uint64_t off = a - p->lo;   // ((Triforce) a ranged shadow knows its range's pages alone)
+            if (off < p->shadow_lo || off >= p->shadow_lo + p->shadow_n) continue;
+            const uint64_t i = (off - p->shadow_lo) >> kPageShift;
             uint64_t& bits = p->shadow_known[i >> 6];
             if (bits & (1ull << (i & 63))) known++;
             bits &= ~(1ull << (i & 63));
@@ -10305,33 +10349,60 @@ void memory_end_submission(VkCommandBuffer cmd) {
             uint64_t run_bytes = 0;
             for (const VkBufferCopy& r : runs) run_bytes += r.size;
             p->wb_recent += run_bytes;
+            for (const VkBufferCopy& r : runs)   // ((Triforce, 12-31) the span the write-backs reach: shadow_window)
+                p->want_lo = std::min<uint64_t>(p->want_lo, r.dstOffset), p->want_hi = std::max<uint64_t>(p->want_hi, r.dstOffset + r.size);
             if (diff && !p->shadow && run_bytes >= (256u << 10)) {
                 // (a pool whose write-back is worth one, as VRAM allows; (Triforce) wanted stays after VRAM takes it, for
                 // shadows_check_room)
                 p->shadow_wanted = true;
                 shadow_make(*p);
             }
-            if (diff && p->shadow && p->address && p->mirror) {
+            // ((Triforce, 12-31) a ranged shadow: the runs, or their parts, past its range copied whole as without a shadow, and
+            // the range made again wider at the next check that has room for it (shadow_regrow); the rest diffed at the range's
+            // offsets)
+            static thread_local std::vector<VkBufferCopy> past;
+            past.clear();
+            if (diff && p->shadow && p->address && p->mirror && shadow_range_on()) {
+                const uint64_t wlo = p->shadow_lo, whi = p->shadow_lo + p->shadow_n;
+                static thread_local std::vector<VkBufferCopy> in;
+                in.clear();
+                for (const VkBufferCopy& r : runs) {
+                    const uint64_t a = r.dstOffset, b = r.dstOffset + r.size;
+                    const uint64_t ia = std::max(a, wlo), ib = std::min(b, whi);
+                    if (ia < ib) in.push_back({ia, ia, ib - ia});
+                    if (a < std::min(b, wlo)) past.push_back({a, a, std::min(b, wlo) - a});
+                    if (std::max(a, whi) < b) past.push_back({std::max(a, whi), std::max(a, whi), b - std::max(a, whi)});
+                }
+                if (!past.empty()) {
+                    vkCmdCopyBuffer(cmd, p->mirror, p->buffer, (uint32_t)past.size(), past.data());
+                    uint64_t past_bytes = 0;
+                    for (const VkBufferCopy& r : past) past_bytes += r.size;
+                    st_wbw_bytes[2] += (int64_t)past_bytes, st_wbw_pools[2]++;
+                    p->shadow_regrow = true;
+                }
+                runs.swap(in);
+            }
+            if (diff && p->shadow && p->address && p->mirror && !runs.empty()) {
                 VkBufferDeviceAddressInfo mda{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
                 mda.buffer = p->mirror;
                 const VkDeviceAddress mirror_address = vkGetBufferDeviceAddress(dev.device, &mda);
+                const uint64_t wlo = p->shadow_lo, wend = p->shadow_lo + p->shadow_n;
                 // (a run not in whole words, as a copy of the game's may be: copied whole, its pages then unknown to the shadow)
                 odd.clear();
                 for (const VkBufferCopy& r : runs)
                     if ((r.dstOffset | r.size) & 3) odd.push_back(r);
-                // the pages of the runs the shadow does not know: from guest memory, whole, first
+                // the pages of the runs the shadow does not know: from guest memory, whole, first ((Triforce) at the range's offsets)
                 fills.clear();
-                const uint64_t pool_n = p->hi - p->lo;
                 for (const VkBufferCopy& r : runs)
-                    for (uint64_t pg = r.dstOffset >> kPageShift; !((r.dstOffset | r.size) & 3) && pg <= (r.dstOffset + r.size - 1) >> kPageShift; pg++) {
+                    for (uint64_t pg = (r.dstOffset - wlo) >> kPageShift; !((r.dstOffset | r.size) & 3) && pg <= (r.dstOffset + r.size - 1 - wlo) >> kPageShift; pg++) {
                         uint64_t& bits = p->shadow_known[pg >> 6];
                         if (bits & (1ull << (pg & 63))) continue;
                         bits |= 1ull << (pg & 63);
-                        const uint64_t at = pg << kPageShift, len = std::min<uint64_t>(4096, pool_n - at);
+                        const uint64_t at = wlo + (pg << kPageShift), len = std::min<uint64_t>(4096, wend - at);
                         if (!fills.empty() && fills.back().srcOffset + fills.back().size == at)
                             fills.back().size += len;
                         else
-                            fills.push_back({at, at, len});
+                            fills.push_back({at, at - wlo, len});
                         st_wbd_fill_pages++;
                     }
                 if (!fills.empty()) {
@@ -10346,17 +10417,18 @@ void memory_end_submission(VkCommandBuffer cmd) {
                 for (const VkBufferCopy& r : runs) {
                     if ((r.dstOffset | r.size) & 3) continue;
                     wbd_split(r.dstOffset, r.size, [&](uint64_t at, uint64_t len, bool vecs) {
-                        chunks.push_back({mirror_address + at, p->shadow_address + at, p->address + at,
+                        chunks.push_back({mirror_address + at, p->shadow_address + (at - wlo), p->address + at,
                                           (uint32_t)(len / (vecs ? 16 : 4)), vecs ? 1u : 0u});
                         chunk_src.push_back({p, at, len});
                     });
                 }
                 st_wbd_runs += (int64_t)runs.size(), st_wbd_bytes += (int64_t)run_bytes;
-            } else {
+            } else if (!runs.empty()) {
                 vkCmdCopyBuffer(cmd, p->mirror, p->buffer, (uint32_t)runs.size(), runs.data());
                 const int why = !diff ? 0 : run_bytes < (256u << 10) && !p->shadow ? 1 : 2;   // (Triforce: st_wbw_bytes)
                 st_wbw_bytes[why] += (int64_t)run_bytes, st_wbw_pools[why]++;
             }
+            if (!past.empty()) runs.insert(runs.end(), past.begin(), past.end());   // ((Triforce) the bookkeeping below counts every run)
             for (const VkBufferCopy& r : runs) st_wb_bytes += (int64_t)r.size, gp.bytes += r.size;
             gp.items += (int)runs.size();
             {   // (diagnostics) RX_VK_LOG_WB_RUNS=<n>: n submissions' write-back runs of at most 64 KB, after 3000 submissions

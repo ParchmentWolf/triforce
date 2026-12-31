@@ -60,6 +60,7 @@ constexpr uint64_t kLo = 0x10000000, kPages = 8, kWords = kPages * 1024, kVirtua
 struct Pool {
     uint64_t lo = kLo, hi = kLo + kPages * 4096;
     bool shadow = true;
+    uint64_t shadow_lo = 0, shadow_n = 1ull << 60;   // ((Triforce) a ranged shadow covering the whole pool)
     std::vector<uint64_t> shadow_known = std::vector<uint64_t>(1, 0);
 };
 std::map<uint64_t, Pool> imported;
