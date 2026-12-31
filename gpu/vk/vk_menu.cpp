@@ -126,6 +126,7 @@
 #include "vk_mods.h"   // (Triforce: the Mods page's engine, GameBanana's list and the installs)
 #include "vk_salesman.h"   // (Triforce: the Happy Mask Salesman beside the cards)
 #include "imgui_internal.h"   // (RegisterUserTexture: the mods' pictures)
+#include "ui_atlas.h"         // ((Triforce, 12-31) the menus' and the HUD's small pictures in shared pages
 #include "ini_merge.h"   // ((Triforce, handoff §9) the options file's lines merged by key with a change made outside the game)
 #include "file_whole.h"  // (and the file written whole: file_writers::write_whole)
 #include "reshade_menu.h"   // ((Triforce) 11-24: the Graphics tab's Post-processing group, the ReShade preset's rows and comparison)
@@ -835,6 +836,15 @@ const char* hn_aniso(int, int variant) {
     if (variant < 0) return opts.evil_hd ? evil : nullptr;
     return variant == 0 ? evil : nullptr;
 }
+/// ((Triforce, 12-31) the Menu icon detail row (opts.menu_icons): its values and what each does
+const char* tx_menu_icons(int v) {
+    static const char* const t[] = {"Automatic", "Compact", "Full"};
+    return t[(unsigned)v < 3 ? v : 0];
+}
+MENU_HINTS(hn_menu_icons, 0,
+           "Compact on screens up to 1600 pixels high, Full above.",
+           "Large icons at half size, their shadows drawn into them once: the least memory.",
+           "Every icon at full size, its shadow drawn with it each frame: the sharpest on very large screens.")
 /// The Texture detail: the value chosen; variant 1: set for this run by RX_VK_TEX_DETAIL; ((Triforce) 4: Evil HD on)
 const char* hn_tex_detail(int v, int variant) {
     static const char* const t[] = {
@@ -2948,6 +2958,10 @@ Row rows[] = {
     {TAB_GRAPHICS, "Texture detail", &opts.tex_detail, 0, 3, 1, tx_tex_detail,
      "How much texture detail is kept in video memory. Automatic picks by your graphics card. Needs a restart.",
      hn_tex_detail, true},
+    // ((Triforce, 12-31) the menus' and the HUD's icons: vk_menu.cpp ui_icons_compact, read at the first icon)
+    {TAB_GRAPHICS, "Menu icon detail", &opts.menu_icons, 0, 2, 1, tx_menu_icons,
+     "How the menus' and the HUD's icons are kept. Compact uses less memory; Full keeps them sharp on very large screens. "
+     "Needs a restart.", hn_menu_icons, true},
     // ((Triforce) 11-24) how far and how fine the scene's details go: the short grass's reach (vk_draw.cpp grass_reach) and the
     // sun's shadow maps (host/oot_shadow.c, HOS_OPT_SHADOW_RES). Both taken at once; Game's, the default, is as shipped
     {TAB_GRAPHICS, "Shadow resolution", &opts.shadow_res, 0, 2, 1, tx_shadow_res,
@@ -9410,7 +9424,20 @@ void files_heart(ui::Ctx& c, float mx, float hy, float slot_w) {
         c.d->AddCircle(ImVec2(mx + fw * 0.24f, fy - fw * 0.13f), fw * 0.29f, ui::rgba(140, 34, 22), 20, std::max(1.0f, fw * 0.06f));
     }
 }
-ImTextureData* wheel_icon(const RadialMenuTex& ic);   // ((Triforce) below: the game's item icons, a seed's hash on its card
+/// ((Triforce, 12-31) A picture the menus draw: a part of an atlas page (ui_atlas.h), or a texture of its own whole (one too large
+/// for a page, or RX_VK_UI_ATLAS=0). uv maps the picture's own 0..1 onto where it is; a baked one (wheel_baked) carries its place
+struct Pic {
+    ImTextureRef ref;
+    ImVec2 uv0{0, 0}, uv1{1, 1};
+    int w = 0, h = 0;
+    int page = -1;                         // (the atlas page; -1: own)
+    ImTextureData* own = nullptr;
+    float ex = 1, ey = 1, cx = 0, cy = 0;  // (ui_atlas::Baked's half extents and middle's shift, in units of the icon's half size)
+    float k = 1;                           // (the game's picture's texels a texel here: 2 where it was halved)
+    explicit operator bool() const { return w > 0; }
+    ImVec2 uv(float u, float v) const { return ImVec2(uv0.x + (uv1.x - uv0.x) * u, uv0.y + (uv1.y - uv0.y) * v); }
+};
+const Pic* wheel_icon(const RadialMenuTex& ic);   // ((Triforce) below: the game's item icons, a seed's hash on its card
 int wheel_icon_state(const RadialMenuTex& ic, float box[4]);
 /// ((Triforce) Save Select's Delete question (X), over the page as the Game Mode page's is: the page dimmed, the warning, Yes and
 /// No (No first). Its own buttons: the page's cards are its only choices
@@ -9552,8 +9579,8 @@ void draw_files(ui::Ctx& c) {
                 const ImVec2 a0 = P(x0 + k * (side + gap), y0), b0 = P(x0 + k * (side + gap) + side, y0 + side);
                 c.d->AddRectFilled(a0, b0, ui::rgba(10, 8, 6, 150), ui::lu(c, 6));
                 float box[4] = {0, 0, 1, 1};
-                if (ImTextureData* t = wheel_icon(ic); t && wheel_icon_state(ic, box) == 1)
-                    c.d->AddImage(t->GetTexRef(), a0, b0, ImVec2(box[0], box[1]), ImVec2(box[2], box[3]));
+                if (const Pic* t = wheel_icon(ic); t && wheel_icon_state(ic, box) == 1)
+                    c.d->AddImage(t->ref, a0, b0, t->uv(box[0], box[1]), t->uv(box[2], box[3]));
             }
         }
         // (the game's cursor round the card: its white line on the card's edge, its glow outside. ((Triforce, 11-26) As the
@@ -9974,7 +10001,7 @@ bool navi_now() {
     seen = n;
     return navi_at && prof_now() - navi_at < kNaviMs * 1000000;
 }
-ImTextureData* wheel_icon(const RadialMenuTex& ic);
+const Pic* wheel_icon(const RadialMenuTex& ic);
 /// (her balloon's rim: its glow's mask times the game's caustic noise (Abstract04_BC4A_I) scrolling two ways, purple, made each
 /// frame into a texture of ours: the bubbling round her balloon's edge)
 static ImTextureData* navi_rim() {
@@ -10027,7 +10054,7 @@ static ImTextureData* navi_rim() {
 void draw_navi_balloon(ui::Ctx& c) {
     static RadialMenuTex fill = {"UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs", "BalloonWindowNavi_00", 0},
                          glow = {"UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs", "BalloonWindowNaviGlow_01", 0};
-    ImTextureData *tf = wheel_icon(fill), *tg = wheel_icon(glow);
+    const Pic *tf = wheel_icon(fill), *tg = wheel_icon(glow);
     ImFont* f = c.f.strong ? c.f.strong : c.f.body;
     if (!tf || !f) return;
     const float ms = (float)(prof_now() - navi_at) / 1e6f, fade = std::clamp(std::min(ms / 250.0f, (kNaviMs - ms) / 400.0f), 0.0f, 1.0f);
@@ -10041,15 +10068,18 @@ void draw_navi_balloon(ui::Ctx& c) {
             at[1] < 0.98f)
             a = ImVec2(std::clamp(at[0] * c.w - side * 0.63f, 8.0f, c.w - W - 8), std::clamp(at[1] * c.h - H * 0.92f - 18 * u, 8.0f, c.h - H - 8));
     }
-    auto slices = [&](ImTextureData* t, ImU32 col, float in) {   // (in: drawn that much inside the balloon's box, each side)
+    auto slices = [&](const Pic& t, ImU32 col, float in) {   // (in: drawn that much inside the balloon's box, each side)
         const float x0 = a.x + in, x1 = a.x + W - in, y0 = a.y + in, y1 = a.y + H - in;
         const float xs[4] = {x0, x0 + side - in, x1 - side + in, x1}, us[4] = {0, 1.0f / 3, 2.0f / 3, 1};
-        for (int i = 0; i < 3; i++) c.d->AddImage(t->GetTexRef(), ImVec2(xs[i], y0), ImVec2(xs[i + 1], y1), ImVec2(us[i], 0), ImVec2(us[i + 1], 1), col);
+        for (int i = 0; i < 3; i++) c.d->AddImage(t.ref, ImVec2(xs[i], y0), ImVec2(xs[i + 1], y1), t.uv(us[i], 0), t.uv(us[i + 1], 1), col);
     };
     // (as hers: black within, three quarters see-through; purple round it)
-    slices(tf, ui::rgba(0, 0, 0, (int)(64 * fade)), 0);
-    if (ImTextureData* tr = navi_rim()) slices(tr, ui::rgba(150, 95, 255, (int)(255 * fade)), 0);   // (the bubbling rim)
-    else if (tg) slices(tg, ui::rgba(150, 95, 255, (int)(255 * fade)), 0);
+    slices(*tf, ui::rgba(0, 0, 0, (int)(64 * fade)), 0);
+    if (ImTextureData* tr = navi_rim()) {   // (the bubbling rim: a texture of its own, made anew each frame)
+        Pic rim;
+        rim.ref = tr->GetTexRef(), rim.w = tr->Width, rim.h = tr->Height;
+        slices(rim, ui::rgba(150, 95, 255, (int)(255 * fade)), 0);
+    } else if (tg) slices(*tg, ui::rgba(150, 95, 255, (int)(255 * fade)), 0);
     const ImVec2 tp(a.x + (W - ts.x) * 0.5f, a.y + H * 0.42f - ts.y * 0.5f);
     c.d->AddText(f, px, ImVec2(tp.x + 2 * u, tp.y + 2 * u), ui::rgba(0, 0, 0, (int)(160 * fade)), navi_line);
     c.d->AddText(f, px, tp, ui::rgba(255, 255, 255, (int)(255 * fade)), navi_line);
@@ -10096,7 +10126,7 @@ void draw_found(ui::Ctx& c) {
         const float ms = (float)(now - t.at) / 1e6f;
         const float in = std::clamp(ms / 300.0f, 0.0f, 1.0f), out = std::clamp((kFoundMs - ms) / 400.0f, 0.0f, 1.0f);
         const float k = std::min(1 - (1 - in) * (1 - in), out * out * (3 - 2 * out));
-        ImTextureData* tex = nullptr;
+        const Pic* tex = nullptr;
         if (!t.icon.empty()) {   // (the medallions and stones: the N64 menu's pictures of them, the Common archive's; the rest their own)
             static const char* const important[][2] = {{"Item_Stone_Forest", "DataFileImportantIcon_00"}, {"Item_Stone_Fire", "DataFileImportantIcon_01"},
                                                        {"Item_Stone_Water", "DataFileImportantIcon_02"}, {"Item_Medal_Light", "DataFileImportantIcon_03"},
@@ -10125,7 +10155,7 @@ void draw_found(ui::Ctx& c) {
         tx += ls.x;
         if (parts) {
             tx += 6 * s;
-            if (tex) c.d->AddImage(tex->GetTexRef(), ImVec2(tx, cy - ic * 0.5f), ImVec2(tx + ic, cy + ic * 0.5f));
+            if (tex) c.d->AddImage(tex->ref, ImVec2(tx, cy - ic * 0.5f), ImVec2(tx + ic, cy + ic * 0.5f), tex->uv0, tex->uv1);
             tx += ic + 1 * s;   // (the name against its picture)
             c.d->AddText(f, px, ImVec2(tx, cy - ns.y * 0.5f), t.kind == 'q' ? ui::kGoldHi : ui::kInkBright, t.name.c_str());
         }
@@ -10259,8 +10289,8 @@ void draw_ask(ui::Ctx& c) {
             const ImVec2 a0(x0 + k * (side + gap), y), b0(x0 + k * (side + gap) + side, y + side);
             c.d->AddRectFilled(a0, b0, ui::rgba(10, 8, 6, 150), ui::lu(c, 10));
             float box[4] = {0, 0, 1, 1};
-            if (ImTextureData* t = wheel_icon(ic); t && wheel_icon_state(ic, box) == 1)
-                c.d->AddImage(t->GetTexRef(), a0, b0, ImVec2(box[0], box[1]), ImVec2(box[2], box[3]));
+            if (const Pic* t = wheel_icon(ic); t && wheel_icon_state(ic, box) == 1)
+                c.d->AddImage(t->ref, a0, b0, t->uv(box[0], box[1]), t->uv(box[2], box[3]));
         }
         y += side + px * 0.3f;
     }
@@ -10880,16 +10910,118 @@ void draw_perf(ui::Ctx& c) {
 // empty when the save does not own it; the slot the stick is held toward lit, its icon large in the middle, its name under the
 // disc. The icons come from the player's game files: each decoded once on a worker, its texture made here at its first drawing
 // and kept.
+std::vector<ImTextureData*> ui_pages;
+ui_atlas::Packer ui_packer;
+int64_t ui_placed_n = 0, ui_placed_px = 0, ui_own_n = 0, ui_own_px = 0;   // (for the log: what the pages hold, what went alone)
+bool ui_atlas_on() {
+    static const bool on = [] {
+        const char* e = getenv("RX_VK_UI_ATLAS");
+        const bool v = !e || atoi(e) != 0;
+        logf("vk: ui: the menus' small pictures %s (RX_VK_UI_ATLAS=0: a texture each)", v ? "in shared atlas pages" : "a texture each");
+        return v;
+    }();
+    return on;
+}
+/// ((Triforce, 12-31) Menu icon detail, as at the first icon: Compact keeps large icons at half size and bakes their shadowed and
+/// turned copies (wheel_baked), Full keeps them whole and draws those live. Automatic: Compact while the window is 1600 high or less
+bool ui_icons_compact() {
+    static const bool v = [] {
+        const int row = opts.menu_icons;
+        const bool c = ui_atlas_on() && (row == 1 || (row != 2 && ImGui::GetIO().DisplaySize.y <= 1600.0f));
+        logf("vk: ui: menu icon detail: %s (the row's %s)", c ? "Compact" : "Full", row == 1 ? "Compact" : row == 2 ? "Full" : "Automatic");
+        return c;
+    }();
+    return v;
+}
+/// A picture (RGBA8, w x h) made drawable: into an atlas page, or a texture of its own. The render thread alone
+Pic ui_pic_put(const uint8_t* rgba, int w, int h) {
+    Pic p;
+    if (!rgba || w <= 0 || h <= 0) return p;
+    p.w = w, p.h = h;
+    const ui_atlas::Rect r = ui_atlas_on() ? ui_packer.place(w, h) : ui_atlas::Rect{};
+    if (r.page < 0) {
+        ImTextureData* t = IM_NEW(ImTextureData)();
+        t->Create(ImTextureFormat_RGBA32, w, h);
+        memcpy(t->GetPixels(), rgba, (size_t)w * h * 4);
+        t->UseColors = true;
+        ImGui::RegisterUserTexture(t);
+        p.own = t, p.ref = t->GetTexRef();
+        ui_own_n++, ui_own_px += (int64_t)w * h;
+        return p;
+    }
+    ui_placed_n++, ui_placed_px += (int64_t)(w + 2 * ui_atlas::kPad) * (h + 2 * ui_atlas::kPad);
+    while ((int)ui_pages.size() <= r.page) {
+        ImTextureData* t = IM_NEW(ImTextureData)();
+        t->Create(ImTextureFormat_RGBA32, ui_atlas::kPage, ui_atlas::kPage);
+        memset(t->GetPixels(), 0, (size_t)ui_atlas::kPage * ui_atlas::kPage * 4);
+        t->UseColors = true;
+        ImGui::RegisterUserTexture(t);
+        ui_pages.push_back(t);
+        logf("vk: ui: atlas page %d made (%d x %d); so far %lld pictures in pages (%.1f MB of texels, %.0f%% of the pages before this "
+             "one), %lld on their own (%.1f MB)", (int)ui_pages.size(), ui_atlas::kPage, ui_atlas::kPage, (long long)ui_placed_n,
+             ui_placed_px * 4 / 1048576.0, ui_pages.size() > 1 ? 100.0 * ui_placed_px / ((ui_pages.size() - 1) * (double)ui_atlas::kPage * ui_atlas::kPage) : 0.0,
+             (long long)ui_own_n, ui_own_px * 4 / 1048576.0);
+    }
+    ImTextureData* pg = ui_pages[r.page];
+    ui_atlas::blit((uint8_t*)pg->GetPixels(), ui_atlas::kPage, r.x, r.y, rgba, w, h);
+    ImTextureDataQueueUpload(pg, r.x - ui_atlas::kPad, r.y - ui_atlas::kPad, w + 2 * ui_atlas::kPad, h + 2 * ui_atlas::kPad);
+    p.page = r.page, p.ref = pg->GetTexRef();
+    const float k = 1.0f / ui_atlas::kPage;
+    p.uv0 = ImVec2(r.x * k, r.y * k), p.uv1 = ImVec2((r.x + w) * k, (r.y + h) * k);
+    return p;
+}
+/// A picture's texels again (RGBA8, w x h), from its page or its texture
+bool ui_pic_pixels(const Pic& p, std::vector<uint8_t>& out) {
+    ImTextureData* t = p.own ? p.own : p.page >= 0 && p.page < (int)ui_pages.size() ? ui_pages[p.page] : nullptr;
+    if (!t || !t->GetPixels() || !p) return false;
+    out.resize((size_t)p.w * p.h * 4);
+    const int x0 = p.own ? 0 : (int)std::lround(p.uv0.x * ui_atlas::kPage), y0 = p.own ? 0 : (int)std::lround(p.uv0.y * ui_atlas::kPage);
+    for (int y = 0; y < p.h; y++) memcpy(&out[(size_t)y * p.w * 4], t->GetPixelsAt(x0, y0 + y), (size_t)p.w * 4);
+    return true;
+}
+/// A baked picture (wheel_baked) about the icon's middle q, its half size hx across and hy down (the window's units), tinted
+void draw_baked(ImDrawList* d, const Pic& b, ImVec2 q, float hx, float hy, ImU32 tint = IM_COL32_WHITE) {
+    const ImVec2 c(q.x + b.cx * hx, q.y + b.cy * hy);
+    d->AddImage(b.ref, ImVec2(c.x - b.ex * hx, c.y - b.ey * hy), ImVec2(c.x + b.ex * hx, c.y + b.ey * hy), b.uv0, b.uv1, tint);
+}
+const Pic* wheel_icon(const RadialMenuTex& ic);
+const Pic* wheel_baked(const RadialMenuTex& ic, float deg, float sx, float sy, bool mirror, float shadow, float shadow_alpha);
+/// ((Triforce, 12-31) an icon about q, its half size hx across and hy down, turned deg and with its black shadow shifted by shadow
+/// (units of the half size) at shadow_alpha: baked (Compact) or as two quads (Full, or till it is baked)
+void wheel_shadowed(ImDrawList* d, const RadialMenuTex& ic, ImVec2 q, float hx, float hy, ImU32 tint, float deg, float shadow,
+                    float shadow_alpha) {
+    if (const Pic* b = wheel_baked(ic, deg, 1, 1, false, shadow, shadow_alpha)) return draw_baked(d, *b, q, hx, hy, tint);
+    const Pic* t = wheel_icon(ic);
+    if (!t) return;
+    const float a = deg * 3.14159265f / 180.0f, cs = std::cos(a), sn = std::sin(a);
+    const auto quad = [&](float ox, float oy, ImU32 col) {
+        static const float ux[4] = {-1, 1, 1, -1}, uy[4] = {-1, -1, 1, 1};
+        ImVec2 p[4];
+        for (int i = 0; i < 4; i++) p[i] = ImVec2(q.x + (ux[i] * cs - uy[i] * sn + ox) * hx, q.y + (ux[i] * sn + uy[i] * cs + oy) * hy);
+        d->AddImageQuad(t->ref, p[0], p[1], p[2], p[3], t->uv(0, 0), t->uv(1, 0), t->uv(1, 1), t->uv(0, 1), col);
+    };
+    quad(shadow, shadow, IM_COL32(0, 0, 0, (int)std::lround(255 * shadow_alpha)));
+    quad(0, 0, tint);
+}
 struct WheelIcon {
     std::string file, tex;
     bool gray = false;   // ((Triforce) without colour: a gear Link's age cannot wear, as the game's Equipment page shows it)
     std::atomic<int> state{0};   // (0 waiting for the worker, 1 decoded, 2 not in the files)
     uint8_t* rgba = nullptr;
     uint32_t w = 0, h = 0;
-    ImTextureData* t = nullptr;
+    ImTextureData* t = nullptr;   // (its own texture: a picture too large for the atlas' pages)
+    Pic pic;                      // ((Triforce, 12-31) where it is drawn from: an atlas page's part, or t whole
     float box[4] = {0, 0, 1, 1};   // ((Triforce) where its picture is (alpha over 8), u0 v0 u1 v1: the map page fits that alone
 };
 std::deque<WheelIcon> wheel_icons;   // (the render thread alone adds; a deque keeps each one where it is)
+// ((Triforce, 12-31) the icons by file, name and gray: wheel_icon was a walk of the deque comparing strings, for every icon
+// every frame. The render thread alone reads and adds)
+std::unordered_map<std::string, WheelIcon*> wheel_index;
+std::string wheel_key(const RadialMenuTex& ic) {
+    std::string k(ic.file);
+    k += '\n', k += ic.tex, k += ic.gray ? "\n1" : "\n0";
+    return k;
+}
 std::atomic<bool> wheel_worker{false};
 std::mutex wheel_icons_mu;   // (the worker's walk and the render thread's adds)
 
@@ -10979,17 +11111,17 @@ static int wheel_waiting = 0;   // ((Triforce) the icons asked for and not yet d
 /// An icon's texture, nullptr until it is there (or when the files do not have it)
 /// ((Triforce) an icon's state: 0 not decoded yet (asked for), 1 there (box: where its picture is), 2 not in the files
 int wheel_icon_state(const RadialMenuTex& ic, float box[4]);
-ImTextureData* wheel_icon(const RadialMenuTex& ic) {
+const Pic* wheel_icon(const RadialMenuTex& ic) {
     if (!ic.file[0] || !ic.tex[0]) return nullptr;
+    const std::string key = wheel_key(ic);
     WheelIcon* found = nullptr;
-    for (WheelIcon& w : wheel_icons)
-        if (w.file == ic.file && w.tex == ic.tex && w.gray == (ic.gray != 0)) found = &w;
+    if (const auto it = wheel_index.find(key); it != wheel_index.end()) found = it->second;
     if (!found) {
         if (wheel_icons.size() >= 256) return nullptr;
         std::lock_guard lk(wheel_icons_mu);
         WheelIcon& w = wheel_icons.emplace_back();
         w.file = ic.file, w.tex = ic.tex, w.gray = ic.gray != 0;
-        found = &w;
+        found = wheel_index[key] = &w;
     }
     const int st = found->state.load(std::memory_order_acquire);
     if (st == 0) {
@@ -10999,29 +11131,49 @@ ImTextureData* wheel_icon(const RadialMenuTex& ic) {
         return nullptr;
     }
     if (st != 1) return nullptr;
-    if (!found->t && found->rgba) {
-        ImTextureData* t = IM_NEW(ImTextureData)();
-        t->Create(ImTextureFormat_RGBA32, (int)found->w, (int)found->h);
-        memcpy(t->GetPixels(), found->rgba, (size_t)found->w * found->h * 4);
-        t->UseColors = true;
-        ImGui::RegisterUserTexture(t);
-        found->t = t;
+    if (!found->pic && found->rgba) {   // ((Triforce, 12-31) into an atlas page; a picture too large for one, a texture of its own)
+        // (one of 192 texels or more a side at half its size, while the window is 1600 high or less: the N64 pages and the HUD
+        // draw icons at ~40 to 110 pixels at 1080p, the radial menus' middle scales it up. Its box, a share of it, stays)
+        const uint32_t side = std::max(found->w, found->h);
+        if (side >= 192 && side <= (uint32_t)ui_atlas::kMaxSide && ui_icons_compact()) {
+            int w = 0, h = 0;
+            std::vector<uint8_t> small = ui_atlas::half(found->rgba, (int)found->w, (int)found->h, &w, &h);
+            found->pic = ui_pic_put(small.data(), w, h);
+            found->pic.k = 2;
+        } else
+            found->pic = ui_pic_put(found->rgba, (int)found->w, (int)found->h);
         free(found->rgba), found->rgba = nullptr;
     }
-    return found->t;
+    return found->pic ? &found->pic : nullptr;
 }
 int wheel_icon_state(const RadialMenuTex& ic, float box[4]) {
-    if (!wheel_icon(ic)) {   // (asked for, or not there)
-        for (WheelIcon& w : wheel_icons)
-            if (w.file == ic.file && w.tex == ic.tex && w.gray == (ic.gray != 0)) return w.state.load(std::memory_order_acquire) == 2 ? 2 : 0;
-        return 0;
+    const bool there = wheel_icon(ic) != nullptr;
+    const auto it = wheel_index.find(wheel_key(ic));
+    if (it == wheel_index.end()) return 0;
+    if (!there) return it->second->state.load(std::memory_order_acquire) == 2 ? 2 : 0;   // (asked for, or not there)
+    if (box) memcpy(box, it->second->box, sizeof it->second->box);
+    return 1;
+}
+/// ((Triforce, 12-31) an icon turned, scaled, mirrored and with its shadow, baked once into the atlas (ui_atlas.h bake): what
+/// n64_image and the HUD drew as two quads a frame. nullptr till the icon is decoded
+const Pic* wheel_baked(const RadialMenuTex& ic, float deg, float sx, float sy, bool mirror, float shadow, float shadow_alpha) {
+    if (!ui_icons_compact()) return nullptr;   // (Full: drawn live, wheel_shadowed)
+    const Pic* src = wheel_icon(ic);
+    if (!src) return nullptr;
+    char tail[96];
+    snprintf(tail, sizeof tail, "\n%g %g %g %d %g %g", deg, sx, sy, (int)mirror, shadow, shadow_alpha);
+    static std::unordered_map<std::string, Pic> baked;
+    const std::string key = wheel_key(ic) + tail;
+    if (const auto it = baked.find(key); it != baked.end()) return it->second ? &it->second : nullptr;
+    std::vector<uint8_t> px;
+    Pic made;
+    if (ui_pic_pixels(*src, px)) {
+        // (at the icon's own detail: it was halved already where it was large, wheel_icon)
+        const ui_atlas::Baked b = ui_atlas::bake(px.data(), src->w, src->h, deg, sx, sy, mirror, shadow, shadow_alpha);
+        made = ui_pic_put(b.rgba.data(), b.w, b.h);
+        made.ex = b.ex, made.ey = b.ey, made.cx = b.cx, made.cy = b.cy;
     }
-    for (WheelIcon& w : wheel_icons)
-        if (w.file == ic.file && w.tex == ic.tex && w.gray == (ic.gray != 0)) {
-            if (box) memcpy(box, w.box, sizeof w.box);
-            return 1;
-        }
-    return 0;
+    return (baked[key] = made) ? &baked[key] : nullptr;
 }
 
 /// a count, size high, centred on c or (corner) with its bottom right at c, outlined so it reads over any icon: green full
@@ -11052,7 +11204,7 @@ static void wheel_image(ImDrawList* d, const RadialMenuTex& tex, ImVec2 p, float
         if (!strncmp(tex.tex, "Item_Ocarina_", 13)) p.x += size * 0.1f;
         return n64_image(d, tex, p, size, 1, false, true);
     }
-    if (ImTextureData* t = wheel_icon(tex)) d->AddImage(t->GetTexRef(), ImVec2(p.x - size * 0.5f, p.y - size * 0.5f), ImVec2(p.x + size * 0.5f, p.y + size * 0.5f));
+    if (const Pic* t = wheel_icon(tex)) d->AddImage(t->ref, ImVec2(p.x - size * 0.5f, p.y - size * 0.5f), ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), t->uv0, t->uv1);
 }
 void wheel_slot_icon(ui::Ctx& c, const RadialMenuSlot& s, ImVec2 p, float size) {
     const float h = size * 0.5f;
@@ -11494,26 +11646,30 @@ static void n64_image(ImDrawList* d, const RadialMenuTex& tex, ImVec2 q, float s
         RadialMenuTex top{}, bottom{};
         snprintf(top.file, sizeof top.file, "UI/Tex/Icon/Armor_Adult_HoverBoot.bntx.zs"), snprintf(top.tex, sizeof top.tex, "Armor_Adult_HoverBoot");
         snprintf(bottom.file, sizeof bottom.file, "UI/Tex/Icon/Armor_Adult_HeavyBoot.bntx.zs"), snprintf(bottom.tex, sizeof bottom.tex, "Armor_Adult_HeavyBoot");
-        ImTextureData *a = wheel_icon(top), *b = wheel_icon(bottom);
+        const Pic *a = wheel_icon(top), *b = wheel_icon(bottom);
         if (!a || !b) return;
         // (the Hover Boots' top, split four pixels above the middle so its wing's tip stays out; below it the Hover Boots' left two thirds
         // and the Iron Boots' right third; all three tinted a leather brown)
-        const float h = sz * 0.5f, split = 0.5f - 4.0f / (float)std::max(1, a->Height), ys = q.y - h + split * sz;
+        const float h = sz * 0.5f, split = 0.5f - 4.0f / ((float)std::max(1, a->h) * a->k), ys = q.y - h + split * sz;
         for (int pass = shadow ? 0 : 1; pass < 2; pass++) {
             const float o = pass ? 0.0f : 0.05f * sz;
             const ImU32 col = pass ? ui::rgba(0x96, 0x76, 0x5e, 255) : ui::rgba(0, 0, 0, 255);
             const float x0 = q.x - h * kx + o * kx, x1 = q.x + h * kx + o * kx, xm = x0 + (x1 - x0) * (2.0f / 3.0f);
-            d->AddImage(a->GetTexRef(), ImVec2(x0, q.y - h + o), ImVec2(x1, ys + o), ImVec2(0, 0), ImVec2(1, split), col);
-            d->AddImage(a->GetTexRef(), ImVec2(x0, ys + o), ImVec2(xm, q.y + h + o), ImVec2(0, split), ImVec2(2.0f / 3.0f, 1), col);
-            d->AddImage(b->GetTexRef(), ImVec2(xm, ys + o), ImVec2(x1, q.y + h + o), ImVec2(2.0f / 3.0f, split), ImVec2(1, 1), col);
+            d->AddImage(a->ref, ImVec2(x0, q.y - h + o), ImVec2(x1, ys + o), a->uv(0, 0), a->uv(1, split), col);
+            d->AddImage(a->ref, ImVec2(x0, ys + o), ImVec2(xm, q.y + h + o), a->uv(0, split), a->uv(2.0f / 3.0f, 1), col);
+            d->AddImage(b->ref, ImVec2(xm, ys + o), ImVec2(x1, q.y + h + o), b->uv(2.0f / 3.0f, split), b->uv(1, 1), col);
         }
         return;
     }
-    ImTextureData* t = wheel_icon(tex);
+    const Pic* t = wheel_icon(tex);
     if (!t) return;
     const N64Look l = n64_look(tex.tex);
     if (moved) q.x += l.ox * sz * kx, q.y += l.oy * sz;   // (the pages' own placing: not the radial's, D-Pad's or C buttons')
     const float a = l.deg * 3.14159265f / 180.0f, h = l.k * sz * 0.5f, cs = std::cos(a) * h, sn = std::sin(a) * h;
+    // ((Triforce, 12-31) with its shadow black and the icon opaque: the two quads baked into one (wheel_baked). Its 5% of the size
+    // down and right is 0.1 / k of the half size)
+    if (shadow && shade == IM_COL32_BLACK && (tint >> IM_COL32_A_SHIFT & 0xFF) == 0xFF)
+        if (const Pic* b = wheel_baked(tex, l.deg, l.sx, l.sy, l.mirror, 0.1f / l.k, 1.0f)) return draw_baked(d, *b, q, h * kx, h, tint);
     const auto corner = [&](float x, float y) {
         x *= l.sx, y *= l.sy;
         return ImVec2(q.x + (x * cs - y * sn) * kx, q.y + x * sn + y * cs);
@@ -11522,11 +11678,10 @@ static void n64_image(ImDrawList* d, const RadialMenuTex& tex, ImVec2 q, float s
     if (shadow) {   // (the pages': a black copy behind it, down and right by 5% of its size)
         const ImVec2 o(0.05f * sz * kx, 0.05f * sz);
         const auto sc = [&](float x, float y) { const ImVec2 v = corner(x, y); return ImVec2(v.x + o.x, v.y + o.y); };
-        d->AddImageQuad(t->GetTexRef(), sc(-1, -1), sc(1, -1), sc(1, 1), sc(-1, 1), ImVec2(u0, 0), ImVec2(u1, 0), ImVec2(u1, 1),
-                        ImVec2(u0, 1), shade);
+        d->AddImageQuad(t->ref, sc(-1, -1), sc(1, -1), sc(1, 1), sc(-1, 1), t->uv(u0, 0), t->uv(u1, 0), t->uv(u1, 1), t->uv(u0, 1), shade);
     }
-    d->AddImageQuad(t->GetTexRef(), corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), ImVec2(u0, 0), ImVec2(u1, 0),
-                    ImVec2(u1, 1), ImVec2(u0, 1), tint);
+    d->AddImageQuad(t->ref, corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), t->uv(u0, 0), t->uv(u1, 0), t->uv(u1, 1),
+                    t->uv(u0, 1), tint);
 }
 static void n64_icons(ui::Ctx& c, const RadialMenuSlot& s, ImVec2 p, float icon, int slot) {
     const ImVec2 mp(p.x + icon * 0.40f, p.y + icon * 0.36f);
@@ -11604,12 +11759,9 @@ static void draw_n64_gear(ui::Ctx& c, const N64Geom& g, int picked) {
     const float uicon = 67.5f * u;
     for (int i = 0; i < 4; i++)
         if (radial_menu_n64_upgrade(i, &up))
-            if (ImTextureData* t = wheel_icon(up)) {
-                const ImVec2 p = g.up_centre(i);
+            {   // ((Triforce, 12-31) with its black copy behind it, down and right by a tenth of its half size: wheel_shadowed)
                 const float h = (picked == 20 + i ? 1.15f : 1.0f) * uicon * 0.5f;   // (the one the cursor is on a little larger)
-                const float o = 0.05f * h * 2;   // (its black copy behind it, down and right)
-                d->AddImage(t->GetTexRef(), ImVec2(p.x - h + o, p.y - h + o), ImVec2(p.x + h + o, p.y + h + o), ImVec2(0, 0), ImVec2(1, 1), ui::rgba(0, 0, 0, 255));
-                d->AddImage(t->GetTexRef(), ImVec2(p.x - h, p.y - h), ImVec2(p.x + h, p.y + h));
+                wheel_shadowed(d, up, g.up_centre(i), h, h, IM_COL32_WHITE, 0, 0.1f, 1.0f);
             }
     const float icon = std::min(g.gw, g.ch) * 0.95f, frame = 0.85f * std::min(icon * 0.56f, std::min(g.gw, g.ch) * 0.49f);   // (the worn's light gray frame, under its icon)
     int fly_dir, fly_kind = 0, fly_slot = -1, fly_layout;
@@ -11737,12 +11889,12 @@ static void draw_n64_quest(ui::Ctx& c, int picked) {
     {   // ((Triforce) the staff under the songs: the game's, its frame cut off, dark gray with its shadow
         RadialMenuTex st;
         radial_menu_n64_staff(&st);
-        if (ImTextureData* t = wheel_icon(st)) {
-            const ImVec2 a = P(30.3f, 322.0f), b = P(327.7f, 401.7f), uv0(178.0f / 1253, 145.0f / 533), uv1(1074.0f / 1253, 406.0f / 533);
+        if (const Pic* t = wheel_icon(st)) {
+            const ImVec2 a = P(30.3f, 322.0f), b = P(327.7f, 401.7f), uv0 = t->uv(178.0f / 1253, 145.0f / 533), uv1 = t->uv(1074.0f / 1253, 406.0f / 533);
             const float o = 0.01f * (b.y - a.y);
             // (meshed, as every large picture on a page: a side page's slant bends it whole)
-            grid_image(c.d, t->GetTexRef(), ImVec2(a.x + o, a.y + o), ImVec2(b.x + o, b.y + o), uv0, uv1, 12, 4, false, ui::rgba(0, 0, 0, 255));
-            grid_image(c.d, t->GetTexRef(), a, b, uv0, uv1, 12, 4, false, ui::rgba(28, 28, 28, 255));
+            grid_image(c.d, t->ref, ImVec2(a.x + o, a.y + o), ImVec2(b.x + o, b.y + o), uv0, uv1, 12, 4, false, ui::rgba(0, 0, 0, 255));
+            grid_image(c.d, t->ref, a, b, uv0, uv1, 12, 4, false, ui::rgba(28, 28, 28, 255));
         }
     }
     for (int i = 0; i < RADIAL_MENU_N64_QUEST; i++) {
@@ -11755,10 +11907,10 @@ static void draw_n64_quest(ui::Ctx& c, int picked) {
             const ImVec2 m = P(r[0], r[1]);
             const float is = std::min(r[2], r[3]) * u;
             if (i >= 16) n64_image(c.d, gt, m, is, 1, true, true, ui::rgba(222, 212, 150, 102), ui::rgba(0, 0, 0, 102));
-            else if (ImTextureData* t = wheel_icon(gt)) {
+            else if (const Pic* t = wheel_icon(gt)) {   // (its faint copy and shadow differ in alpha: two quads, not baked)
                 const float o = 0.05f * is;
-                c.d->AddImage(t->GetTexRef(), ImVec2(m.x - is * 0.5f + o, m.y - is * 0.5f + o), ImVec2(m.x + is * 0.5f + o, m.y + is * 0.5f + o), ImVec2(0, 0), ImVec2(1, 1), ui::rgba(0, 0, 0, 102));
-                c.d->AddImage(t->GetTexRef(), ImVec2(m.x - is * 0.5f, m.y - is * 0.5f), ImVec2(m.x + is * 0.5f, m.y + is * 0.5f), ImVec2(0, 0), ImVec2(1, 1), ui::rgba(28, 28, 28, 153));
+                c.d->AddImage(t->ref, ImVec2(m.x - is * 0.5f + o, m.y - is * 0.5f + o), ImVec2(m.x + is * 0.5f + o, m.y + is * 0.5f + o), t->uv0, t->uv1, ui::rgba(0, 0, 0, 102));
+                c.d->AddImage(t->ref, ImVec2(m.x - is * 0.5f, m.y - is * 0.5f), ImVec2(m.x + is * 0.5f, m.y + is * 0.5f), t->uv0, t->uv1, ui::rgba(28, 28, 28, 153));
             }
             continue;
         }
@@ -11784,22 +11936,19 @@ static void draw_n64_quest(ui::Ctx& c, int picked) {
             }
         } else if (i == 3) {   // (the heart pieces: the lit heart's quarters got, top left, bottom left, bottom right; none at 0 (the frame's)
             const float hs = std::min(r[2], r[3]) * u * k;
-            if (ImTextureData* t = wheel_icon(s.main)) {
+            if (const Pic* t = wheel_icon(s.main)) {
                 const float su = 149.0f / 300, sv = 133.0f / 267, x0 = m.x - hs * 0.5f, y0 = m.y - hs * 0.5f, xm = x0 + su * hs, ym = y0 + sv * hs;
                 const ImVec2 q[3][4] = {{ImVec2(x0, y0), ImVec2(xm, ym), ImVec2(0, 0), ImVec2(su, sv)},
                                         {ImVec2(x0, ym), ImVec2(xm, y0 + hs), ImVec2(0, sv), ImVec2(su, 1)},
                                         {ImVec2(xm, ym), ImVec2(x0 + hs, y0 + hs), ImVec2(su, sv), ImVec2(1, 1)}};
-                for (int k3 = 0; k3 < s.count && k3 < 3; k3++) c.d->AddImage(t->GetTexRef(), q[k3][0], q[k3][1], q[k3][2], q[k3][3]);
+                for (int k3 = 0; k3 < s.count && k3 < 3; k3++)
+                    c.d->AddImage(t->ref, q[k3][0], q[k3][1], t->uv(q[k3][2].x, q[k3][2].y), t->uv(q[k3][3].x, q[k3][3].y));
             }
         } else {
             const float is = std::min(r[2], r[3]) * u * k;
             if (i >= 4 && i <= 15) {   // (the songs: their symbols, the shadow too)
-                if (ImTextureData* t = wheel_icon(s.main)) {
-                    const ImU32 col = i >= 10 ? warp[i - 10] : ui::rgba(250, 250, 250, 255);
-                    const float o = 0.05f * is;
-                    c.d->AddImage(t->GetTexRef(), ImVec2(m.x - is * 0.5f + o, m.y - is * 0.5f + o), ImVec2(m.x + is * 0.5f + o, m.y + is * 0.5f + o), ImVec2(0, 0), ImVec2(1, 1), ui::rgba(0, 0, 0, 255));
-                    c.d->AddImage(t->GetTexRef(), ImVec2(m.x - is * 0.5f, m.y - is * 0.5f), ImVec2(m.x + is * 0.5f, m.y + is * 0.5f), ImVec2(0, 0), ImVec2(1, 1), col);
-                }
+                // ((Triforce, 12-31) the shadow, 5% of the size down and right (a tenth of the half size), baked in: wheel_baked)
+                wheel_shadowed(c.d, s.main, m, is * 0.5f, is * 0.5f, i >= 10 ? warp[i - 10] : ui::rgba(250, 250, 250, 255), 0, 0.1f, 1.0f);
             } else n64_image(c.d, s.main, m, is, 1, true, !still);
         }
     }
@@ -11926,28 +12075,25 @@ static int map_level_of(const MapDungeon* md, float y) {
 }
 /// ((Triforce) the Map page's arrows: the game's red one (MapIconPlayer_01: the last way in, the N64's) and it yellow (Link: the
 /// N64's), its red turned yellow, its pale rim kept; nullptr till the game's is decoded
-static ImTextureData* map_arrow(bool yellow) {
+static const Pic* map_arrow(bool yellow) {
     static const RadialMenuTex red = {"UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs", "MapIconPlayer_01", 0};
-    ImTextureData* t = wheel_icon(red);
+    const Pic* t = wheel_icon(red);
     if (!yellow || !t) return t;
-    static ImTextureData* gold = nullptr;
-    if (!gold && t->Status == ImTextureStatus_OK && t->GetPixels()) {
-        gold = IM_NEW(ImTextureData)();
-        gold->Create(ImTextureFormat_RGBA32, t->Width, t->Height);
-        gold->UseColors = true;
-        const uint8_t* from = (const uint8_t*)t->GetPixels();
-        uint8_t* to = (uint8_t*)gold->GetPixels();
-        for (size_t i = 0, n = (size_t)t->Width * t->Height; i < n; i++) {
-            const uint8_t* q = from + 4 * i;
-            uint8_t* o = to + 4 * i;
+    static Pic gold;
+    static bool tried = false;
+    std::vector<uint8_t> px;
+    if (!tried && ui_pic_pixels(*t, px)) {   // ((Triforce, 12-31) made once, into the atlas too)
+        tried = true;
+        for (size_t i = 0, n = (size_t)t->w * t->h; i < n; i++) {
+            uint8_t* q = &px[4 * i];
             const float w = std::clamp((q[0] - q[1] - 30) / 60.0f, 0.0f, 1.0f);   // (how red: the rim's cream none)
-            o[0] = (uint8_t)(q[0] + w * (std::min(255.0f, q[0] * 1.15f + 30) - q[0]));
-            o[1] = (uint8_t)(q[1] + w * (std::min(255.0f, q[0] * 1.1f + 10) - q[1]));
-            o[2] = q[2], o[3] = q[3];
+            const uint8_t r = q[0], g = q[1];
+            q[0] = (uint8_t)(r + w * (std::min(255.0f, r * 1.15f + 30) - r));
+            q[1] = (uint8_t)(g + w * (std::min(255.0f, r * 1.1f + 10) - g));
         }
-        ImGui::RegisterUserTexture(gold);
+        gold = ui_pic_put(px.data(), t->w, t->h);
     }
-    return gold;
+    return gold ? &gold : nullptr;
 }
 /// ((Triforce) other players on the Map page (host->map_query HOS_MAP_OTHERS): each their own colour, by their number; Link's is the
 /// yellow one, the way in the red
@@ -11957,24 +12103,22 @@ static ImU32 other_color(int id) {
     const uint8_t* k = kOtherRgb[(unsigned)(id - 1) % 8];
     return ui::rgba(k[0], k[1], k[2], 255);
 }
-static ImTextureData* other_arrow(int id) {   // (the red arrow's picture, its red made theirs)
-    static ImTextureData* made[8] = {};
+static const Pic* other_arrow(int id) {   // (the red arrow's picture, its red made theirs)
+    static Pic made[8];
+    static bool tried[8] = {};
     const unsigned at = (unsigned)(id - 1) % 8;
-    ImTextureData* t = made[at] ? nullptr : map_arrow(false);
-    if (made[at] || !t || t->Status != ImTextureStatus_OK || !t->GetPixels()) return made[at];
-    ImTextureData* m = made[at] = IM_NEW(ImTextureData)();
-    m->Create(ImTextureFormat_RGBA32, t->Width, t->Height);
-    m->UseColors = true;
-    const uint8_t* from = (const uint8_t*)t->GetPixels();
-    uint8_t* to = (uint8_t*)m->GetPixels();
-    for (size_t i = 0, n = (size_t)t->Width * t->Height; i < n; i++) {
-        const uint8_t* q = from + 4 * i;
+    if (made[at] || tried[at]) return made[at] ? &made[at] : nullptr;
+    const Pic* t = map_arrow(false);
+    std::vector<uint8_t> px;
+    if (!t || !ui_pic_pixels(*t, px)) return nullptr;
+    tried[at] = true;
+    for (size_t i = 0, n = (size_t)t->w * t->h; i < n; i++) {
+        uint8_t* q = &px[4 * i];
         const float w = std::clamp((q[0] - q[1] - 30) / 60.0f, 0.0f, 1.0f), l = std::min(1.0f, q[0] / 225.0f);   // (how red; its light)
-        for (int k = 0; k < 3; k++) to[4 * i + k] = (uint8_t)(q[k] + w * (kOtherRgb[at][k] * l - q[k]));
-        to[4 * i + 3] = q[3];
+        for (int k = 0; k < 3; k++) q[k] = (uint8_t)(q[k] + w * (kOtherRgb[at][k] * l - q[k]));
     }
-    ImGui::RegisterUserTexture(m);
-    return m;
+    made[at] = ui_pic_put(px.data(), t->w, t->h);
+    return made[at] ? &made[at] : nullptr;
 }
 struct MapOther {
     int id = 0;
@@ -12088,20 +12232,19 @@ static ImTextureData* map_floor_button(bool blue) {
 }
 /// ((Triforce) a world map fog cloud (MapTexWorldCloud_<n>: white on black, opaque, dithered) as a mask: its light the alpha,
 /// softened (a box blur twice) and thickened, white; nullptr till the game's is decoded
-static ImTextureData* map_cloud(int n) {
-    static ImTextureData* made[100];
+static const Pic* map_cloud(int n) {
+    static Pic made[100];
     if (n < 0 || n >= 100) return nullptr;
-    if (made[n]) return made[n];
+    if (made[n]) return &made[n];
     RadialMenuTex t{};
     snprintf(t.file, sizeof t.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs"), snprintf(t.tex, sizeof t.tex, "MapTexWorldCloud_%02d", n);
-    ImTextureData* src = wheel_icon(t);
-    if (!src || src->Status != ImTextureStatus_OK || !src->GetPixels()) return nullptr;
-    ImTextureData* m = IM_NEW(ImTextureData)();
-    m->Create(ImTextureFormat_RGBA32, src->Width, src->Height);
-    m->UseColors = true;
-    const uint8_t* from = (const uint8_t*)src->GetPixels();
-    uint8_t* to = (uint8_t*)m->GetPixels();
-    const int w = src->Width, h = src->Height, r = std::max(2, w / 160);
+    const Pic* src = wheel_icon(t);
+    std::vector<uint8_t> px;
+    if (!src || !ui_pic_pixels(*src, px)) return nullptr;
+    const uint8_t* from = px.data();
+    std::vector<uint8_t> out(px.size());
+    uint8_t* to = out.data();
+    const int w = src->w, h = src->h, r = std::max(2, w / 160);
     std::vector<float> a((size_t)w * h), b((size_t)w * h);
     for (size_t i = 0; i < a.size(); i++) a[i] = from[4 * i + 3] < 255 ? from[4 * i + 3] : from[4 * i];
     for (int pass = 0; pass < 2; pass++) {   // (across, then down)
@@ -12124,16 +12267,16 @@ static ImTextureData* map_cloud(int n) {
     }
     for (size_t i = 0; i < a.size(); i++)
         to[4 * i] = to[4 * i + 1] = to[4 * i + 2] = 255, to[4 * i + 3] = (uint8_t)std::min(255.0f, a[i] * 1.7f);
-    ImGui::RegisterUserTexture(m);
-    return made[n] = m;
+    made[n] = ui_pic_put(out.data(), w, h);
+    return made[n] ? &made[n] : nullptr;
 }
 /// ((Triforce) an arrow centred on p, h its half size, turned to face (fx, fz) on the map (up is -z)
-static void map_arrow_at(ImDrawList* d, ImTextureData* t, ImVec2 p, float h, float fx, float fz) {
+static void map_arrow_at(ImDrawList* d, const Pic* t, ImVec2 p, float h, float fx, float fz) {
     const float len = sqrtf(fx * fx + fz * fz);
     if (!t || len < 0.01f) return;
     const float ax = fx / len * h, ay = fz / len * h, rx = -ay, ry = ax;
-    d->AddImageQuad(t->GetTexRef(), ImVec2(p.x - rx + ax, p.y - ry + ay), ImVec2(p.x + rx + ax, p.y + ry + ay), ImVec2(p.x + rx - ax, p.y + ry - ay),
-                    ImVec2(p.x - rx - ax, p.y - ry - ay));
+    d->AddImageQuad(t->ref, ImVec2(p.x - rx + ax, p.y - ry + ay), ImVec2(p.x + rx + ax, p.y + ry + ay), ImVec2(p.x + rx - ax, p.y + ry - ay),
+                    ImVec2(p.x - rx - ax, p.y - ry - ay), t->uv(0, 0), t->uv(1, 0), t->uv(1, 1), t->uv(0, 1));
 }
 /// ((Triforce) the Map page: where Link is (host->map_query HOS_MAP_WHERE), the game's own map of it (UI/CustomTex/Map:
 /// Field/<map>_00, a dungeon's floors Dungeon/<map>_<floor>_State00_Main or _Main, else its _Back), fitted to the page's field
@@ -12242,13 +12385,13 @@ static void draw_n64_map(ui::Ctx& c, int picked) {
     ImVec2 fitted_a(0, 0), fitted_b(0, 0);   // (where the floor's map went, and its box: the markers placed by them)
     float fitted_box[4] = {0, 0, 1, 1};
     const auto fit = [&](const RadialMenuTex& t, const float* box, bool shown = true) {   // (the picture's box fitted to the field, its shape kept; not shown: placed alone)
-        ImTextureData* tex = wheel_icon(t);
-        if (!tex || tex->Width <= 0) return;
-        const float bw = (box[2] - box[0]) * tex->Width, bh = (box[3] - box[1]) * tex->Height;
+        const Pic* tex = wheel_icon(t);
+        if (!tex || tex->w <= 0) return;
+        const float bw = (box[2] - box[0]) * tex->w, bh = (box[3] - box[1]) * tex->h;
         if (bw <= 0 || bh <= 0) return;
         const float k = std::min((f1.x - f0.x) / bw, (f1.y - f0.y) / bh), w = bw * k, h = bh * k;
         const ImVec2 a((f0.x + f1.x - w) * 0.5f, (f0.y + f1.y - h) * 0.5f);
-        if (shown) grid_image(c.d, tex->GetTexRef(), a, ImVec2(a.x + w, a.y + h), ImVec2(box[0], box[1]), ImVec2(box[2], box[3]), 12, 10);
+        if (shown) grid_image(c.d, tex->ref, a, ImVec2(a.x + w, a.y + h), tex->uv(box[0], box[1]), tex->uv(box[2], box[3]), 12, 10);
         fitted_a = a, fitted_b = ImVec2(a.x + w, a.y + h), memcpy(fitted_box, box, sizeof fitted_box);
     };
     const auto tex_of = [](const std::string& sub, const std::string& name) {
@@ -12286,7 +12429,7 @@ static void draw_n64_map(ui::Ctx& c, int picked) {
     if (age && floors.empty() && !bare_dungeon) {
         RadialMenuTex t{};
         snprintf(t.file, sizeof t.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs"), snprintf(t.tex, sizeof t.tex, "MapTexWorldAll_00");
-        ImTextureData* tex = wheel_icon(t);
+        const Pic* tex = wheel_icon(t);
         const std::string here_key = place.substr(0, place.rfind('_') == std::string::npos ? place.size() : place.rfind('_'));
         static bool seen[kPlaces];
         static int64_t seen_at = 0;
@@ -12330,11 +12473,11 @@ static void draw_n64_map(ui::Ctx& c, int picked) {
             if (best >= 0) cursor = best;
             else if (move == 2 || move == 4) radial_menu_n64_map_exit(move == 4 ? 1 : 2);
         }
-        if (tex && tex->Width > 0) {   // (stretched to the opening, its parchment a little cut off above and below: the frame's edge
+        if (tex && tex->w > 0) {   // (stretched to the opening, its parchment a little cut off above and below: the frame's edge
                                         // over its top no more)
             const float v0 = 0.06f, v1 = 0.95f, w = f1.x - f0.x, h = (f1.y - f0.y) / (v1 - v0);
             const ImVec2 a(f0.x, f0.y - v0 * h);
-            grid_image(c.d, tex->GetTexRef(), f0, f1, ImVec2(0, v0), ImVec2(1, v1), 16, 10);
+            grid_image(c.d, tex->ref, f0, f1, tex->uv(0, v0), tex->uv(1, v1), 16, 10);
             // ((Triforce) the game's fog (MapTexWorldCloud_<n>, masks over the whole map): each over the places it covers while none
             // of them is visited; a cloud of several thickens an unexplored region. Kokiri Forest, where Link begins, has none)
             struct Cloud {
@@ -12361,15 +12504,15 @@ static void draw_n64_map(ui::Ctx& c, int picked) {
                     open = seen[i] && at && (at[n] == ' ' || !at[n]);
                 }
                 if (open) continue;
-                if (ImTextureData* ctx = map_cloud(cl.n)) grid_image(c.d, ctx->GetTexRef(), f0, f1, ImVec2(0, v0), ImVec2(1, v1), 16, 10, false, ui::rgba(236, 228, 210, 255));
+                if (const Pic* ctx = map_cloud(cl.n)) grid_image(c.d, ctx->ref, f0, f1, ctx->uv(0, v0), ctx->uv(1, v1), 16, 10, false, ui::rgba(236, 228, 210, 255));
             }
             bool rim_open = true;   // (the map's edge, till every place at its rim is visited)
             for (const char* rim : {"DesertColossus", "HountedWasteland", "GerudoValley", "LakeHylia", "SacredForestMeadow", "ZoraFountain",
                                     "Graveyard", "GoronCity", "DeathMountainCrater", "HyruleCastle"})
                 for (int i = 0; i < kPlaces; i++)
                     if (!strcmp(places[i].key, rim) && !seen[i]) rim_open = false;
-            if (ImTextureData* edge = rim_open ? nullptr : map_cloud(99))
-                grid_image(c.d, edge->GetTexRef(), f0, f1, ImVec2(0, v0), ImVec2(1, v1), 16, 10, false, ui::rgba(236, 228, 210, 255));
+            if (const Pic* edge = rim_open ? nullptr : map_cloud(99))
+                grid_image(c.d, edge->ref, f0, f1, edge->uv(0, v0), edge->uv(1, v1), 16, 10, false, ui::rgba(236, 228, 210, 255));
             const float pulse = 0.5f + 0.5f * std::sin(prof_now() / 1e9f * 6.0f);
             std::vector<const MapOther*> in[kPlaces];   // ((Triforce) the other players in each place or its dungeon)
             for (const MapOther& o : others) {
@@ -12456,7 +12599,7 @@ static void draw_n64_map(ui::Ctx& c, int picked) {
                 snprintf(t.file, sizeof t.file, "UI/Tex/Icon/%s.bntx.zs", icons[i]), snprintf(t.tex, sizeof t.tex, "%s", icons[i]);
                 const ImVec2 m = P(562, cy[i]);
                 const float is = 46 * u;
-                if (ImTextureData* tex = wheel_icon(t)) c.d->AddImage(tex->GetTexRef(), ImVec2(m.x - is * 0.5f, m.y - is * 0.5f), ImVec2(m.x + is * 0.5f, m.y + is * 0.5f));
+                if (const Pic* tex = wheel_icon(t)) c.d->AddImage(tex->ref, ImVec2(m.x - is * 0.5f, m.y - is * 0.5f), ImVec2(m.x + is * 0.5f, m.y + is * 0.5f), tex->uv0, tex->uv1);
                 if (in_field && map_col == 1 && map_item == i) n64_cursor(c, m, 30 * u, 28 * u, u), n64_name(c, g, named[i], true);
                 if (i == 3) if (ImFont* kf = c.f.strong ? c.f.strong : c.f.body) {
                     char n[8];
@@ -12490,7 +12633,7 @@ static void draw_n64_map(ui::Ctx& c, int picked) {
             const auto icon = [&](const char* name, ImVec2 p, float size, ImU32 tint) {
                 RadialMenuTex t{};
                 snprintf(t.file, sizeof t.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs"), snprintf(t.tex, sizeof t.tex, "%s", name);
-                if (ImTextureData* tx = wheel_icon(t)) c.d->AddImage(tx->GetTexRef(), ImVec2(p.x - size * 0.5f, p.y - size * 0.5f), ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), ImVec2(0, 0), ImVec2(1, 1), tint);
+                if (const Pic* tx = wheel_icon(t)) c.d->AddImage(tx->ref, ImVec2(p.x - size * 0.5f, p.y - size * 0.5f), ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), tx->uv0, tx->uv1, tint);
             };
             if (md && k && (map_have >> 1 & 1)) {
                 for (const MapMark& m : md->boss) {   // (the game's mark, its door, set off towards the room so it sits beside the way in)
@@ -12516,7 +12659,7 @@ static void draw_n64_map(ui::Ctx& c, int picked) {
                 for (const MapOther& o : others) {   // ((Triforce) the other players on this floor, under Link's own)
                     if (!o.seen || map_level_of(md, o.at[1]) != level) continue;
                     const ImVec2 p = at(o.at[0], o.at[2]);
-                    if (ImTextureData* t = other_arrow(o.id)) map_arrow_at(c.d, t, p, 14 * u, o.at[3], o.at[4]);
+                    if (const Pic* t = other_arrow(o.id)) map_arrow_at(c.d, t, p, 14 * u, o.at[3], o.at[4]);
                     if (mouse_on && std::hypot(mouse.x - p.x, mouse.y - p.y) < 13 * u) under.push_back(&o);
                 }
             if (k && link_level == level) map_arrow_at(c.d, map_arrow(true), at(link[0], link[2]), 14 * u, link[3], link[4]);
@@ -12551,7 +12694,7 @@ static void draw_n64_map(ui::Ctx& c, int picked) {
                         if (m.level == lv) {
                             RadialMenuTex t{};
                             snprintf(t.file, sizeof t.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs"), snprintf(t.tex, sizeof t.tex, "MapIconBoss_01");
-                            if (ImTextureData* tx = wheel_icon(t)) c.d->AddImage(tx->GetTexRef(), ImVec2(x + 22 * u, my - 36 * u), ImVec2(x + 94 * u, my + 36 * u));
+                            if (const Pic* tx = wheel_icon(t)) c.d->AddImage(tx->ref, ImVec2(x + 22 * u, my - 36 * u), ImVec2(x + 94 * u, my + 36 * u), tx->uv0, tx->uv1);
                             break;
                         }
                 c.d->AddText(font, px, at, ui::rgba(0, 0, 0, 255), floors[k].c_str());
@@ -12926,8 +13069,8 @@ struct HudMap {
         if (kx == 1.0f) d->AddCircle(p, r, col, seg, th);
         else d->AddEllipse(p, ImVec2(r * kx, r), col, 0.0f, seg, th);
     }
-    void image(ImDrawList* d, ImTextureRef t, ImVec2 p, float size) const {
-        d->AddImage(t, off(p, -size * 0.5f, -size * 0.5f), off(p, size * 0.5f, size * 0.5f));
+    void image(ImDrawList* d, const Pic& t, ImVec2 p, float size, ImU32 col = IM_COL32_WHITE) const {
+        d->AddImage(t.ref, off(p, -size * 0.5f, -size * 0.5f), off(p, size * 0.5f, size * 0.5f), t.uv0, t.uv1, col);
     }
 };
 HudMap hud_map(const ui::Ctx& c) {
@@ -12992,7 +13135,7 @@ void draw_radial_dpad_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx
             at = ImVec2(from.x + (p.x - from.x) * e, from.y + (p.y - from.y) * e), sz = from_size + (size - from_size) * e;
         }
         if (n64) n64_image(c.d, tex, at, sz, m.kx, false, true);
-        else if (ImTextureData* t = wheel_icon(tex)) m.image(c.d, t->GetTexRef(), at, sz);
+        else if (const Pic* t = wheel_icon(tex)) m.image(c.d, *t, at, sz);
         if (d != fly_dir) wheel_count(c, count, max, m.off(p, (n64 ? -0.5f : 0.5f) * size, size * 0.5f), size * 0.36f, n64 ? 2 : 1);
     }
 }
@@ -13019,17 +13162,17 @@ void draw_hud_navi(ui::Ctx& c, const HudMap& m, ImVec2 p, float size) {
     };
     const bool advice = radial_menu_navi_advice_now() != 0;
     const double t = (double)prof_now() / 1e9;
-    if (ImTextureData* sh = tex("HUDNaviIcon_BodySh_00")) m.image(c.d, sh->GetTexRef(), m.off(p, 0, size * 0.04f), size);
+    if (const Pic* sh = tex("HUDNaviIcon_BodySh_00")) m.image(c.d, *sh, m.off(p, 0, size * 0.04f), size);
     if (advice) {
         static const char* const flare[4] = {"HUDNaviIcon_Flare_00", "HUDNaviIcon_Flare_01", "HUDNaviIcon_Flare_02", "HUDNaviIcon_Flare_03"};
         const float pulse = 0.5f + 0.5f * (float)std::sin(t * 6.0);
-        if (ImTextureData* f = tex(flare[(int)(t * 10.0) & 3])) {
+        if (const Pic* f = tex(flare[(int)(t * 10.0) & 3])) {
             const float fs = size * (1.25f + 0.15f * pulse);
-            c.d->AddImage(f->GetTexRef(), m.off(p, -fs * 0.5f, -fs * 0.5f), m.off(p, fs * 0.5f, fs * 0.5f), ImVec2(0, 0), ImVec2(1, 1),
+            c.d->AddImage(f->ref, m.off(p, -fs * 0.5f, -fs * 0.5f), m.off(p, fs * 0.5f, fs * 0.5f), f->uv0, f->uv1,
                           ui::rgba(255, 255, 255, (int)(150 + 105 * pulse)));
         }
     }
-    if (ImTextureData* b = tex("HUDNaviIcon_Body_00")) m.image(c.d, b->GetTexRef(), p, size);
+    if (const Pic* b = tex("HUDNaviIcon_Body_00")) m.image(c.d, *b, p, size);
 }
 
 /// ((Triforce) 1998 Features' HUD Rupee Indicator, the N64's: the game's rupee (Nt_RupeeIconNew_00) green at the HUD's bottom
@@ -13047,18 +13190,11 @@ void draw_hud_rupee(ui::Ctx& c) {
     RadialMenuTex t{};
     snprintf(t.file, sizeof t.file, "UI/Layout2Archive/Common.Product.100.Nin_Ounce_NVN2.bntx.zs");
     snprintf(t.tex, sizeof t.tex, "Nt_RupeeIconNew_00");
-    if (ImTextureData* r = wheel_icon(t)) {   // (turned 45 degrees to the right, its shadow under it down and right)
-        auto turned = [&](ImVec2 at, ImU32 col) {
-            const float h = size * 0.5f, cs = 0.70710678f, sn = 0.70710678f;
-            static const float ux[4] = {-1, 1, 1, -1}, uy[4] = {-1, -1, 1, 1};
-            ImVec2 q[4];
-            for (int i = 0; i < 4; i++) q[i] = m.off(at, (ux[i] * cs - uy[i] * sn) * h, (ux[i] * sn + uy[i] * cs) * h);
-            c.d->AddImageQuad(r->GetTexRef(), q[0], q[1], q[2], q[3], ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), col);
-        };
-        const ImVec2 up = m.off(p, 0, -size * 0.10f);   // (the rupee a tenth of itself above the digits' middle)
-        turned(m.off(up, 2.5f * m.u, 2.5f * m.u), ui::rgba(0, 0, 0, 170));
-        turned(up, ui::rgba(90, 230, 90));
-    }
+    // (turned 45 degrees to the right, its shadow under it down and right by 2.5 of the HUD's pixels at 170 of 255: (Triforce, 12-31)
+    // baked once, wheel_baked, one quad a frame; the shadow's 2.5 is 2.5 / 18.75 of the half size)
+    const float h = size * 0.5f;
+    wheel_shadowed(c.d, t, m.off(p, 0, -size * 0.10f), h * m.kx, h, ui::rgba(90, 230, 90), 45, 2.5f / 18.75f, 170.0f / 255.0f);   // (a tenth
+    // of itself above the digits' middle)
     ImFont* font = c.f.strong ? c.f.strong : c.f.body;
     if (!font) return;
     char text[16];
@@ -13137,7 +13273,7 @@ void draw_c_buttons_at(ui::Ctx& c, const HudMap& m, float x, float y, float mx, 
                 at = ImVec2(from.x + (p.x - from.x) * e, from.y + (p.y - from.y) * e), sz = from_size + (size - from_size) * e;
             }
             if (n64) n64_image(c.d, tex, at, sz, m.kx, false, true);
-            else if (ImTextureData* t = wheel_icon(tex)) m.image(c.d, t->GetTexRef(), at, sz);
+            else if (const Pic* t = wheel_icon(tex)) m.image(c.d, *t, at, sz);
             if (dir != fly_dir) wheel_count(c, count, max, m.off(p, (n64 ? -0.5f : 0.5f) * size, size * 0.5f), size * 0.36f, n64 ? 2 : 1);
             continue;
         }
