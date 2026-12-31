@@ -1435,9 +1435,13 @@ static struct {
     _Atomic int64_t adjust;         /* (the shared correction, ns) */
     int ncpu;
 } fc;
+/* (the kernel's own clock_gettime: in the renderer, linked with --wrap=clock_gettime, clock_gettime is gpu/vk/clock_wrap.cpp's,
+   which may ask this file's clock again) */
+extern int __real_clock_gettime(clockid_t id, struct timespec *ts) __attribute__((weak));
 static inline int64_t fc_kernel_ns(void) {
     struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    if (__real_clock_gettime) __real_clock_gettime(CLOCK_MONOTONIC, &ts);
+    else clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 static inline int64_t fc_ticks_ns(uint64_t t) { return (int64_t)(((unsigned __int128)t * fc.mul) >> 32); }
