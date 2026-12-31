@@ -62,7 +62,6 @@ struct Texture {
     uint32_t dye_part = 0;     // ((Triforce) a character's part texture (its mark's id, char_dye.h kPartMin up): drawn as it is, a
                               // character's draws given its dyed copy (texture_variant)
     bool bc1_no = false;      // (Triforce) it was BC1 and had to become BC3 (content with alpha, a copy on the GPU): it stays BC3
-    bool bc1_looked = false;  // ((Triforce, 12-31) made BC3, its first upload looked at for BC1 once: upload_astc_gpu, bc1_from_bc3)
     int block_w = 1, block_h = 1, bpb = 0;   // the storage's blocks
     // the game's texture
     uint64_t gpu = 0, guest = 0, guest_size = 0;   // storage (GPU address, guest address, bytes)
