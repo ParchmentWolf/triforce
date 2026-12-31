@@ -22,6 +22,7 @@
 #define HOOKSHOT_PAUSE() _mm_pause()
 #elif defined(__x86_64__) || defined(__i386__)
 #include <x86intrin.h>
+#include <cpuid.h>   // ((Triforce) prof_span_clock: the invariant TSC's bit)
 #define HOOKSHOT_RDTSC() ((uint64_t)__rdtsc())
 #define HOOKSHOT_PAUSE() _mm_pause()
 #endif
@@ -775,19 +776,80 @@ inline int prof_pick(ProfThread& t) {   // (the weight: 8 one time in eight, els
     t.rng ^= t.rng << 13, t.rng ^= t.rng >> 17, t.rng ^= t.rng << 5;
     return t.rng >> 29 ? 0 : 8;   // (the top bits: xorshift's low ones are its weakest)
 }
+// ((Triforce, 12-31) The per-draw timers' spans where the kernel gave the cores' counter up (prof_now above: a laptop whose
+// firmware starts the cores' TSCs seconds apart). Its own clock there is HPET: 1,170 ns a read on a Ryzen 7 4800H, against
+// ~20 with the TSC, thousands of reads a frame on the replay thread. A span is one thread's, mostly on one core: rdtscp says
+// which, and a span that began and ended on the same core is exact whatever the cores' offsets, as long as the counter's
+// rate is constant (CPUID's invariant TSC). A span that moved cores is not counted (the hot timers are a sample anyway).
+// Linux on x86 only; elsewhere, or with the kernel on the TSC, prof_now as before. RX_VK_PROF_TSC_SPANS=0: prof_now always)
+#if defined(HOOKSHOT_RDTSC) && !defined(_WIN32) && !defined(_MSC_VER)
+struct ProfSpanClock { double ns_per; bool on; };
+inline const ProfSpanClock& prof_span_clock() {
+    static const ProfSpanClock c = [] {
+        ProfSpanClock r{0.0, false};
+        if (const char* e = getenv("RX_VK_PROF_TSC_SPANS"); e && *e && atoi(e) == 0) return r;
+        char src[16] = "";
+        if (FILE* f = fopen("/sys/devices/system/clocksource/clocksource0/current_clocksource", "r")) {
+            if (!fgets(src, sizeof src, f)) src[0] = 0;
+            fclose(f);
+        }
+        if (!strncmp(src, "tsc", 3)) return r;   // (prof_now reads the TSC itself there)
+        unsigned a = 0, b = 0, cx = 0, d = 0;
+        if (__get_cpuid_max(0x80000000u, nullptr) < 0x80000007u) return r;
+        __get_cpuid(0x80000007u, &a, &b, &cx, &d);
+        if (!(d & (1u << 8))) return r;   // (no invariant TSC: its rate follows the clock)
+        for (int tries = 0; tries < 8 && !r.on; tries++) {   // (calibrated on one core: both reads' cores the same)
+            unsigned c0 = 0, c1 = 0;
+            LARGE_INTEGER f, qa, qb;
+            QueryPerformanceFrequency(&f);
+            QueryPerformanceCounter(&qa);
+            const uint64_t t0 = __rdtscp(&c0);
+            volatile int sink = 0;
+            for (int i = 0; i < 400000; i++) { HOOKSHOT_PAUSE(); sink += 1; }
+            const uint64_t t1 = __rdtscp(&c1);
+            QueryPerformanceCounter(&qb);
+            const int64_t dns = perf_ticks_to_ns(qb.QuadPart - qa.QuadPart, f.QuadPart);
+            if (c0 == c1 && t1 > t0 && dns > 0 && sink > 0) r.ns_per = (double)dns / (double)(t1 - t0), r.on = true;
+        }
+        return r;
+    }();
+    return c;
+}
+#endif
 struct ProfScopeHot {
     int phase, k;
     int64_t t0, x0;
+    unsigned core = 0;
     explicit ProfScopeHot(int p) : phase(p) {
         ProfThread& t = prof_t;
         if (!t.open++) t.k = prof_pick(t);
-        k = t.k, x0 = t.exact, t0 = k ? prof_now() : 0;
+        k = t.k, x0 = t.exact, t0 = 0;
+        if (!k) return;
+#if defined(HOOKSHOT_RDTSC) && !defined(_WIN32) && !defined(_MSC_VER)
+        if (prof_span_clock().on) { t0 = (int64_t)__rdtscp(&core); return; }
+#endif
+        t0 = prof_now();
     }
     ~ProfScopeHot() {
         ProfThread& t = prof_t;
         const int64_t x = t.exact - x0;   // (timed exactly inside: once, as it is)
-        if (k) prof_ns[phase] += (prof_now() - t0 - x) * k + x;
-        else if (x) prof_ns[phase] += x;
+        if (k) {
+            int64_t dt = 0;
+            bool counted = true;
+#if defined(HOOKSHOT_RDTSC) && !defined(_WIN32) && !defined(_MSC_VER)
+            if (const ProfSpanClock& c = prof_span_clock(); c.on) {
+                unsigned now_core = 0;
+                const uint64_t t1 = __rdtscp(&now_core);
+                counted = now_core == core && t1 >= (uint64_t)t0;
+                dt = counted ? (int64_t)((double)(t1 - (uint64_t)t0) * c.ns_per) : 0;
+            } else
+#endif
+                dt = prof_now() - t0;
+            if (counted) prof_ns[phase] += (dt - x) * k + x;
+            else if (x) prof_ns[phase] += x;
+        } else if (x) {
+            prof_ns[phase] += x;
+        }
         t.open--;
     }
 };
