@@ -67,6 +67,11 @@ int main() {
     CHECK(px(b, 8, 8)[3] == 0);
     b = bake(icon.data(), 8, 8, 45, 1, 1, false, 0, 0);
     CHECK(b.ex > 1.4f && b.ex <= 1.5f && b.w >= 11);
+    int hw = 0, hh = 0;   // (halved: the red quarter 2 x 2, opaque; a texel half covered averaged with its alpha)
+    std::vector<uint8_t> hv = half(icon.data(), 8, 8, &hw, &hh);
+    CHECK(hw == 4 && hh == 4 && hv[0] == 255 && hv[3] == 255 && hv[(1 * 4 + 1) * 4 + 3] == 255 && hv[(3 * 4 + 3) * 4 + 3] == 0);
+    b = bake(icon.data(), 8, 8, 0, 1, 1, false, 0, 0, 0.5f);   // (half the detail: half as wide, the red quarter averaged in)
+    CHECK(b.w == 4 && b.h == 4 && b.ex == 1 && px(b, 0, 0)[0] == 255 && px(b, 0, 0)[3] == 255 && px(b, 3, 3)[3] == 0);
     return 0;
 }
 '''
