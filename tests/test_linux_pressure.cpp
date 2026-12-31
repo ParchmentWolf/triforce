@@ -18,6 +18,12 @@ static Sample at(long long avail_mb, long long swap_mb) {   // (swap_mb < 0: the
 
 int main() {
     const uint64_t R = kSourceReserve;   // (2560 MB)
+    // (the periodic malloc look: always held, light or with no figure; else from kTrimGrowth past the last look's)
+    CHECK(kTrimGrowth == 512 * kMB);
+    CHECK(trim_look_now(true, false, 4000 * kMB, 1000 * kMB) && trim_look_now(false, true, 1000 * kMB, 1000 * kMB));
+    CHECK(trim_look_now(false, false, 0, 1000 * kMB) && trim_look_now(false, false, 1000 * kMB, 0));
+    CHECK(!trim_look_now(false, false, 1000 * kMB, 1000 * kMB) && !trim_look_now(false, false, 1511 * kMB, 1000 * kMB));
+    CHECK(trim_look_now(false, false, 1512 * kMB, 1000 * kMB) && !trim_look_now(false, false, 900 * kMB, 1000 * kMB));
     CHECK(R == 2560 * kMB && kAvailLine == 1536 * kMB && kClear == 256 * kMB && kSampleEvery == 30);
 
     // --- the switch ---

@@ -4941,6 +4941,8 @@ void texture_warm_born(const nvn_tex* t) {
     if (warm_born.size() < kBornMost || warm_born.count(t->gpu)) warm_born[t->gpu] = now;
 }
 /// Its release (any thread): forgotten
+// ((Triforce) the frame-before work the last submission saw: texture_frame's malloc look waits for a light frame)
+static std::atomic<int64_t> tex_last_frame_work{0};
 void texture_warm_gone(const nvn_tex* t) {
     if (!texture_warm_list_mode() || !t || !t->gpu) return;
     std::lock_guard lk(warm_born_mu);
@@ -4950,6 +4952,7 @@ void texture_warm_gone(const nvn_tex* t) {
 /// slots old enough are looked up as a draw's first look does (texture_get: made, and its bytes uploaded by this recording's
 /// upload command buffer), until the budget is taken. last_frame_work: the draws and dispatches of the frame before
 void texture_warm_step(int64_t last_frame_work) {
+    tex_last_frame_work.store(last_frame_work, std::memory_order_relaxed);
     if (warm_frame != frame_no) warm_frame = frame_no, warm_frame_ns = 0;
     if (!tex_warm::may_warm(texture_warm_on(), last_frame_work, frame_upload_ns.load(std::memory_order_relaxed), warm_frame_ns)) return;
     if (const int mode = texture_warm_list_mode()) return warm_step_listed(mode);   // ((Triforce, 11-22, TEX-23) by the list)
@@ -8847,15 +8850,32 @@ void texture_frame(uint64_t completed) {
             // more are free: RX_VK_MALLOC_TRIM_MB=<n>: that many, 0: never; the "vk: malloc:" line says what the arenas hold)
             // (every 1800 presents: mallinfo2 walks every free chunk of every arena with its lock held)
             // ((Triforce, 11-22, the performance audit's MEM-141) while the swap hold is on: every 600 presents, from 64 MB free
-            static std::atomic<bool> busy{false};
-            if (frame_no % linux_pressure::trim_every(swap_hold_on, 1800) == 0 && !busy.exchange(true))
-                jobs_push([swap_hold_on] {
+            // ((Triforce) RX_VK_TRIM_PRESSURE_ONLY, unset or not 0: on a busy frame with no hold the look waits for a light
+            // frame at a later 600th present, or for the private memory's growth: linux_pressure.h trim_look_now)
+            static std::atomic<bool> busy{false}, deferred{false};
+            static std::atomic<uint64_t> priv_base{0};
+            static const bool pressure_only = !(getenv("RX_VK_TRIM_PRESSURE_ONLY") && atoi(getenv("RX_VK_TRIM_PRESSURE_ONLY")) == 0);
+            const bool light = tex_last_frame_work.load(std::memory_order_relaxed) < tex_warm::kLightWork;
+            const bool due = frame_no % linux_pressure::trim_every(swap_hold_on, 1800) == 0 ||
+                             (pressure_only && light && deferred.load(std::memory_order_relaxed));
+            if (due && !busy.exchange(true))
+                jobs_push([swap_hold_on, light] {
                     static const uint64_t trim_set = getenv("RX_VK_MALLOC_TRIM_MB") ? (uint64_t)atoll(getenv("RX_VK_MALLOC_TRIM_MB")) : 192;
                     const uint64_t trim_mb = linux_pressure::trim_mb(swap_hold_on, trim_set);
-                    const struct mallinfo2 a = mallinfo2();
                     PROCESS_MEMORY_COUNTERS_EX pm0{};
                     pm0.cb = sizeof pm0;
-                    K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm0, sizeof pm0);
+                    const uint64_t priv0 = K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm0, sizeof pm0)
+                                               ? (uint64_t)pm0.PrivateUsage : 0;
+                    if (pressure_only &&
+                        !linux_pressure::trim_look_now(swap_hold_on, light, priv0, priv_base.load(std::memory_order_relaxed))) {
+                        if (!priv_base.load(std::memory_order_relaxed) || priv0 < priv_base.load(std::memory_order_relaxed))
+                            priv_base.store(priv0, std::memory_order_relaxed);
+                        deferred = true;
+                        busy = false;
+                        return;
+                    }
+                    deferred = false;
+                    const struct mallinfo2 a = mallinfo2();
                     logf("vk: malloc: %llu MB in arenas (%llu MB in use, %llu MB free, %llu MB of it at the tops), %llu MB mapped",
                          (unsigned long long)(a.arena >> 20), (unsigned long long)(a.uordblks >> 20), (unsigned long long)(a.fordblks >> 20),
                          (unsigned long long)(a.keepcost >> 20), (unsigned long long)(a.hblkhd >> 20));
@@ -8869,6 +8889,9 @@ void texture_frame(uint64_t completed) {
                              (unsigned long long)(mallinfo2().fordblks >> 20), (unsigned long long)(pm0.PrivateUsage >> 20),
                              (unsigned long long)(pm1.PrivateUsage >> 20),
                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                        if (pm1.PrivateUsage) priv_base.store(pm1.PrivateUsage, std::memory_order_relaxed);
+                    } else if (priv0) {
+                        priv_base.store(priv0, std::memory_order_relaxed);
                     }
                     busy = false;
                 });
@@ -9911,25 +9934,26 @@ bool texels_fit(const nvn_tex* t, const NVNcopyRegion* r, uint64_t row, uint64_t
 
 /// ReadTexels / WriteTexels: the CPU's copy of a region in guest memory (block linear, the Switch 2 GOB swizzle).
 /// A write also stamps the pages, so the image is uploaded again; a texture the GPU wrote is read from guest memory
-/// as it is (its newest texels are in the image: not yet read back).
-void texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, uint8_t* data,
-                         uint64_t row, uint64_t img, bool write) {
-    if (!t || !t->gpu || !r) return;
+/// as it is (its newest texels are in the image: not yet read back). False: nothing copied (no texture, region or block size)
+bool texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, const NVNcopyRegion* r, uint8_t* data,
+                         uint64_t row, uint64_t img, bool write, bool bookkeeping) {
+    if (!t || !t->gpu || !r) return false;
     {   // (RX_VK_WATCH_RANGE: ReadTexels / WriteTexels of textures overlapping it, 400 lines)
         static const std::pair<uint64_t, uint64_t> range = [] {
             unsigned long long a = 0, b = 0;
             if (const char* e = getenv("RX_VK_WATCH_RANGE")) sscanf(e, "%llx:%llx", &a, &b);
             return std::pair<uint64_t, uint64_t>{a, b};
         }();
-        static int logged;
-        if (range.second && t->gpu < range.second && t->gpu + std::max<uint64_t>(t->L.size, 1) > range.first && logged++ < 400)
+        static std::atomic<int> logged{0};
+        if (range.second && t->gpu < range.second && t->gpu + std::max<uint64_t>(t->L.size, 1) > range.first &&
+            logged.fetch_add(1, std::memory_order_relaxed) < 400)
             logf("vk: watch range %s %#llx %ux%u NVN %#x level %u layer %u region (%d,%d %dx%d) mapped %s", write ? "WriteTexels" : "ReadTexels",
                  (unsigned long long)t->gpu, t->d.width, t->d.height, t->d.format, level, layer0, r->xoffset, r->yoffset,
                  r->width, r->height, host->gpu_guest(t->gpu + host->tex_level_offset(&t->d, level)) ? "(level start yes)" : "(level start no)");
     }
     int bw = 1, bh = 1;
     const int bpb = nvn_block_size(t->d.format, &bw, &bh);
-    if (bpb <= 0) return;
+    if (bpb <= 0) return false;
     const nvn_texdesc& d = t->d;
     const uint32_t lw = (std::max(1u, d.width >> level) + bw - 1) / bw;
     const uint32_t lh = d.target == NVN_TEXTURE_TARGET_1D || d.target == NVN_TEXTURE_TARGET_1D_ARRAY
@@ -9974,13 +9998,15 @@ void texture_read_texels(const nvn_tex* t, unsigned level, unsigned layer0, cons
             }
         }
     }
-    if (write) {
-        guest_cpu_wrote(t->gpu, t->L.size);   // (the write-back diff's shadows: one report for the 16-byte runs above)
-        const uint64_t guest = host->gpu_guest(t->gpu);
-        if (guest) memory_stamp(guest, t->L.size);
-        auto [a, b] = by_gpu.equal_range(t->gpu);
-        for (auto it = a; it != b; ++it) it->second->gpu_written = false, it->second->checked_epoch = 0;
-    }
+    if (write && bookkeeping) texture_texels_written(t);
+    return true;
+}
+void texture_texels_written(const nvn_tex* t) {
+    guest_cpu_wrote(t->gpu, t->L.size);   // (the write-back diff's shadows: one report for the 16-byte runs above)
+    const uint64_t guest = host->gpu_guest(t->gpu);
+    if (guest) memory_stamp(guest, t->L.size);
+    auto [a, b] = by_gpu.equal_range(t->gpu);
+    for (auto it = a; it != b; ++it) it->second->gpu_written = false, it->second->checked_epoch = 0;
 }
 
 /// ((Triforce) RX_VK_TEX_PIPES_AHEAD) The texture converters' pipelines made now, before the game, on the caller's thread (their
