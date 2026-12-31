@@ -37,4 +37,19 @@ inline bool shadow_fits(uint64_t n, uint64_t used, uint64_t allowed, uint64_t bl
     return allocated(used, block_free) + n <= allowed / 100 * 90 && used + n <= allowed / 100 * 97;
 }
 
+/// ((Triforce, 12-31) RX_VK_SHADOW_PARTIAL) A shadow's worth: the bytes its pool wrote back lately (decayed) for each MB it
+/// takes. Past shadows_go the least worth go first, one by one, until what is left fits shadow_fits' lines with n = 0 (the
+/// counts less what was given back): on a 4 GB card all of them went at once ~8 times in five minutes and were made again a
+/// moment later, each a copy of its whole pool, the write-backs whole copies in between
+inline uint64_t shadow_worth(uint64_t wb_recent, uint64_t shadow_bytes) {
+    const uint64_t mb = std::max<uint64_t>(1, shadow_bytes >> 20);
+    return wb_recent / mb;
+}
+inline bool shadows_clear_after(uint64_t freed, uint64_t used, uint64_t allowed, uint64_t block_free) {
+    if (!allowed) return true;
+    const uint64_t u = used > freed ? used - freed : 0;
+    const uint64_t a = allocated(used, block_free);
+    return (a > freed ? a - freed : 0) <= allowed / 100 * 90 && u <= allowed / 100 * 97;
+}
+
 } // namespace mkwvk::vram_pressure

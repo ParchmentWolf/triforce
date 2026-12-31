@@ -8,11 +8,24 @@
 
 using mkwvk::vram_pressure::allocated;
 using mkwvk::vram_pressure::shadow_fits;
+using mkwvk::vram_pressure::shadow_worth;
+using mkwvk::vram_pressure::shadows_clear_after;
 using mkwvk::vram_pressure::shadows_go;
 
 int main() {
     const uint64_t MB = 1 << 20;
     CHECK(allocated(10462 * MB, 3472 * MB) == 6990 * MB);
+    // ((Triforce, 12-31) a shadow's worth: bytes written back lately per MB of it; at least 1 MB counted)
+    CHECK(shadow_worth(64 * MB, 16 * MB) == 4 * MB && shadow_worth(64 * MB, 128 * MB) == MB / 2);
+    CHECK(shadow_worth(1000, 4096) == 1000 && shadow_worth(0, 64 * MB) == 0);
+    // (the give-back stops once what is left is under the make lines: 90% really allocated, 97% counted. A 4 GB card: 3748 of
+    // 3600 MB counted, 300 MB free in the blocks)
+    CHECK(!shadows_clear_after(0, 3748 * MB, 3600 * MB, 300 * MB));
+    CHECK(!shadows_clear_after(100 * MB, 3748 * MB, 3600 * MB, 300 * MB));   // (3648 counted: past 97%)
+    CHECK(shadows_clear_after(260 * MB, 3748 * MB, 3600 * MB, 300 * MB));    // (3488 counted, 3188 allocated: under both)
+    CHECK(!shadows_clear_after(260 * MB, 3748 * MB, 3600 * MB, 0));          // (3488 allocated: past 90%)
+    CHECK(shadows_clear_after(5000 * MB, 3748 * MB, 3600 * MB, 300 * MB));   // (never below nothing)
+    CHECK(shadows_clear_after(0, 3748 * MB, 0, 0));                           // (no allowance known: nothing more to free)
     CHECK(allocated(100 * MB, 300 * MB) == 0);                // (never below nothing)
     CHECK(allocated(500 * MB, 0) == 500 * MB);
     // (a player's log, an RTX 4070 SUPER with the texture cache full: 10,462 of 10,732 MB used, 97.5% by the count)
