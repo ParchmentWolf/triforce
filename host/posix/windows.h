@@ -182,16 +182,16 @@ void WakeByAddressAll(void *addr);
 
 /* ---- time ---- */
 static inline BOOL QueryPerformanceFrequency(LARGE_INTEGER *f) { f->QuadPart = 1000000000LL; return TRUE; }
+/* ((Triforce, 12-31) CLOCK_MONOTONIC in ns, by the cores' own counter where the kernel gave it up (win32_posix.c
+   hos_posix_clock_ns: a laptop whose firmware starts the cores' TSCs seconds apart reads HPET at 1.2 us a read, the game
+   ~1 million reads a second); else clock_gettime, as before. HOS_FAST_CLOCK=0: clock_gettime always) */
+int64_t hos_posix_clock_ns(void);
 static inline BOOL QueryPerformanceCounter(LARGE_INTEGER *c) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    c->QuadPart = (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+    c->QuadPart = hos_posix_clock_ns();
     return TRUE;
 }
 static inline ULONGLONG GetTickCount64(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (ULONGLONG)ts.tv_sec * 1000 + (ULONGLONG)ts.tv_nsec / 1000000;
+    return (ULONGLONG)(hos_posix_clock_ns() / 1000000);
 }
 static inline DWORD GetTickCount(void) { return (DWORD)GetTickCount64(); }
 void Sleep(DWORD ms);
