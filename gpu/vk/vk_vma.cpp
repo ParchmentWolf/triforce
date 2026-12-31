@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "small_card.h"
 #include "vk_work.h"   // (last: RX_VK_RECORDER=defer drains before the destructions and the invalidate below)
 
 namespace mkwvk {
@@ -110,7 +111,17 @@ VmaPool image_pool = VK_NULL_HANDLE;
 bool image_pool_tried = false;
 // (RX_VK_IMAGE_BLOCK_MB=<n>, 16 and up: the block's size. VMA keeps one block empty for the next image, 128 MB of VRAM that a 64 MB block
 // would halve, at twice the memory objects: the driver allows ~4096, the imported pools take ~2400)
-const uint64_t kImageBlock = (getenv("RX_VK_IMAGE_BLOCK_MB") ? (uint64_t)std::max(16, atoi(getenv("RX_VK_IMAGE_BLOCK_MB"))) : 128u) << 20;
+// ((Triforce, 12-31) 32 MB on a card of 3.5 GB or less: small_card.h)
+uint64_t image_block_bytes() {
+    static const uint64_t b = [] {
+        const bool small = small_card::on(getenv("RX_VK_SMALL_CARD"), device_vram_bytes());
+        const uint64_t v = small_card::image_block(getenv("RX_VK_IMAGE_BLOCK_MB") ? atoi(getenv("RX_VK_IMAGE_BLOCK_MB")) : 0, small);
+        if (small) logf("vk: a card of 3.5 GB or less: image blocks of %llu MB (small_card.h; RX_VK_SMALL_CARD=0: as on larger cards)",
+                        (unsigned long long)(v >> 20));
+        return v;
+    }();
+    return b;
+}
 
 // (hookshot) and the render targets' images in blocks of their own (texture_get's for a target: OoT's transient ones, made and let go
 // all the time). In the same blocks as the textures that stay, each one gone left a hole beside a texture that kept its block: the
@@ -123,7 +134,7 @@ size_t target_floor_blocks = 0;
 // (Triforce, 11-12) RX_VK_TARGET_BLOCK_MB=<n>, 16 and up: the size of the render targets' blocks alone (the textures' and the
 // other images' stay at RX_VK_IMAGE_BLOCK_MB)
 uint64_t target_block() {
-    static const uint64_t b = getenv("RX_VK_TARGET_BLOCK_MB") ? (uint64_t)std::max(16, atoi(getenv("RX_VK_TARGET_BLOCK_MB"))) << 20 : kImageBlock;
+    static const uint64_t b = getenv("RX_VK_TARGET_BLOCK_MB") ? (uint64_t)std::max(16, atoi(getenv("RX_VK_TARGET_BLOCK_MB"))) << 20 : image_block_bytes();
     return b;
 }
 bool target_floor_kept() { return target_floor_blocks != 0; }
@@ -232,7 +243,7 @@ VmaPool images_pool() {
     VmaPoolCreateInfo pi{};
     pi.priority = prio(PrioKind::Other);   // ((Triforce, 11-22, TEX-47) the other images: the driver's own 0.5)
     pi.memoryTypeIndex = type;
-    pi.blockSize = kImageBlock;
+    pi.blockSize = image_block_bytes();
     {   // ((Triforce) RX_VK_IMAGE_PREALLOC, off unless set: part of the pool's blocks made now, at the start, and kept, not when the
         // game first needs them. Each is a vkAllocateMemory of the block's size, measured elsewhere at ~170 ms on AMD's driver (RX
         // 7800 XT) on the replay thread: ~70 of them in a walk across Hyrule Field, the frame rate in the low 40s whenever new
@@ -244,7 +255,7 @@ VmaPool images_pool() {
             uint64_t heap = 0;
             for (uint32_t h = 0; h < dev.memory.memoryHeapCount; h++)
                 if (dev.memory.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) heap = std::max<uint64_t>(heap, dev.memory.memoryHeaps[h].size);
-            n = std::clamp<uint64_t>(heap / 100 * 15 / kImageBlock, 2, 24);
+            n = std::clamp<uint64_t>(heap / 100 * 15 / image_block_bytes(), 2, 24);
         }
         pi.minBlockCount = (size_t)n;
         if (n && vmaCreatePool(vma, &pi, &image_pool) != VK_SUCCESS) {   // (no room for them: as before, made as needed)
@@ -254,7 +265,7 @@ VmaPool images_pool() {
     }
     if (!image_pool && vmaCreatePool(vma, &pi, &image_pool) != VK_SUCCESS) image_pool = VK_NULL_HANDLE;
     logf("vk: images from a pool of %llu MB blocks (memory type %u), %zu made at the start (RX_VK_IMAGE_PREALLOC)%s",
-         (unsigned long long)(kImageBlock >> 20), type, (size_t)pi.minBlockCount, image_pool ? "" : ": not made");
+         (unsigned long long)(image_block_bytes() >> 20), type, (size_t)pi.minBlockCount, image_pool ? "" : ": not made");
     return image_pool;
 }
 
@@ -286,9 +297,9 @@ VmaPool textures_pool() {
     VmaPoolCreateInfo pi{};
     pi.priority = prio(PrioKind::Texture);   // ((Triforce, 11-22, TEX-47) the sampled textures: moved out first)
     pi.memoryTypeIndex = type;
-    pi.blockSize = kImageBlock;
+    pi.blockSize = image_block_bytes();
     if (vmaCreatePool(vma, &pi, &texture_pool) != VK_SUCCESS) texture_pool = VK_NULL_HANDLE;
-    logf("vk: textures from a pool of their own, %llu MB blocks (RX_VK_COMPACT)%s", (unsigned long long)(kImageBlock >> 20),
+    logf("vk: textures from a pool of their own, %llu MB blocks (RX_VK_COMPACT)%s", (unsigned long long)(image_block_bytes() >> 20),
          texture_pool ? "" : ": not made");
     if (!texture_pool) memory_trial_refused(MEMTRIAL_COMPACT);   // (Triforce: the memory trial does not wait for the compaction)
     return texture_pool;
@@ -510,7 +521,7 @@ Ahead* ahead_of(VmaPool pool) {
     if (!ahead_on() || !pool) return nullptr;
     Ahead* a = pool == texture_pool ? &ahead_textures : pool == target_image_pool ? &ahead_targets : pool == image_pool ? &ahead_images : nullptr;
     if (a && !a->block)
-        a->block = a == &ahead_targets ? target_block() : kImageBlock, a->what = a == &ahead_textures ? "the textures" : a == &ahead_targets ? "the render targets" : "the other images";
+        a->block = a == &ahead_targets ? target_block() : image_block_bytes(), a->what = a == &ahead_textures ? "the textures" : a == &ahead_targets ? "the render targets" : "the other images";
     return a;
 }
 }   // namespace

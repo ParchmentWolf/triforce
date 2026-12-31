@@ -102,6 +102,7 @@
 #include "lab_ab.h"   // ((Triforce, lab) in-run A/B switches, RX_VK_LAB_AB: the texture budget's noexcess)
 #include "guest_holes.h"   // ((Triforce) the all-zero check reads the guest memfd's data only: upload_all_zero)
 #include "bc_scratch.h"   // ((Triforce, 11-21, TEX-10) the BC3 scratch's layers: a run's, not 8)
+#include "small_card.h"    // ((Triforce, 12-31) cards of 3.5 GB or less
 #include "target_pool.h"   // ((Triforce, 11-21, TEX-29) the render targets' pool: its bound, its order and its tiers)
 #include "gpu_write_history.h"   // ((Triforce) RX_VK_GPU_WRITE_HISTORY=1: gpu_wrote_hist)
 #include "wrote_regions.h"   // ((Triforce, 11-21, TEX-02) the regions a GPU write ever reached: "not written" without the lock)
@@ -406,7 +407,9 @@ uint64_t pool_cap() {
         if (const char* e = getenv("RX_VK_TARGET_POOL_MB")) return (uint64_t)std::max(0, atoi(e));
         uint64_t used = 0, allowed = 0;
         const bool known = vram_usage(&used, &allowed) && allowed;
-        const uint64_t v = target_pool::default_mb(known ? allowed : 0);
+        uint64_t v = target_pool::default_mb(known ? allowed : 0);
+        // ((Triforce, 12-31) a twelfth down to 96 MB on a card of 3.5 GB or less: small_card.h)
+        v = small_card::target_pool_mb(small_card::on(getenv("RX_VK_SMALL_CARD"), device_vram_bytes()), known ? allowed : 0, v);
         logf("vk: the render targets' pool holds up to %llu MB (a twelfth of the %llu MB allowed, 256 to 768; "
              "RX_VK_TARGET_POOL_MB=<MB>, 0: no pool)", (unsigned long long)v, (unsigned long long)(known ? allowed >> 20 : 0));
         return v;
