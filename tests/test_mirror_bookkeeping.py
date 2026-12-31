@@ -83,7 +83,7 @@ def main():
     begin = block(mem, "void memory_begin_submission() {")
     check("if (!mirror_on()) return;" in begin and begin.index("if (!mirror_on()) return;") < begin.index("for (Pool* p : mirror_wanted) mirror_make(*p);"),
           "memory_begin_submission makes mirrors before its return without mirrors")
-    check("if (!p.mirror || !shadow_room(n)) return false;" in block(mem, "bool shadow_make(Pool& p) {"), "a shadow is made for a pool without a mirror")
+    check("if (!p.mirror || !n || !shadow_room(n)) return false;" in block(mem, "bool shadow_make(Pool& p) {"), "a shadow is made for a pool without a mirror")
     on = block(mem, "bool mirror_on() {")
     check("static const int on = [] {" in on and 'getenv("RX_VK_MIRROR")' in on, "mirror_on() is not fixed for the run")
 
