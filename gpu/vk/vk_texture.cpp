@@ -1763,6 +1763,7 @@ bool astc_storage_opaque(const Texture& tex) {
     return true;
 }
 bool bc1_retype(Texture& x, const char* why);   // (below: a BC1 texture's image made again as BC3)
+bool bc1_from_bc3(Texture& x);                 // ((Triforce, 12-31) below: a BC3 texture, empty yet, made BC1 at its first upload)
 // ((Triforce, 11-16) below: a checked re-upload's copy, upload_same.h. upload_astc_gpu's two reads of a layer read it where it is
 // under way, so that what is staged is what the check hashed; any read it does not cover marks it short and the hashes go)
 const uint8_t* same_snap_read(const Texture& tex, uint64_t off, uint64_t n);
@@ -1790,8 +1791,17 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
     // at and that copy is staged, so the game writing its memory meanwhile cannot put other blocks into the image than the
     // ones found opaque. A block that is not (or a layer the storage does not hold whole: its missing bytes are zero
     // here, an error block to the decoder): the texture is BC3 from now on, and all of it is encoded again
+    // ((Triforce, 12-31) RX_VK_TEX_BC1_LATE) The game announces a texture before it fills its storage (most of them seconds
+    // before), so create() mostly found blocks it could not call opaque and made the image BC3. At its first whole upload,
+    // nothing drawn into it, the BC1 path's own copy below is read for it too: every block opaque, the image is made BC1 and
+    // staged from that same copy; else the copy is let go and it stays BC3, as before. Not one the GPU drew into, nor one
+    // that was BC1 and became BC3, nor a trimmed one
+    static const bool late_bc1 = !(getenv("RX_VK_TEX_BC1_LATE") && atoi(getenv("RX_VK_TEX_BC1_LATE")) == 0);
+    const bool late_try = late_bc1 && every && !tex.bc1 && !tex.bc1_looked && !tex.bc1_no && !tex.gpu_written &&
+                          !tex.bc_resized && tex.format == VK_FORMAT_BC3_UNORM_BLOCK && tex.type == VK_IMAGE_TYPE_2D && bc1_on();
+    if (late_try) tex.bc1_looked = true;
     std::vector<uint8_t> own;
-    if (tex.bc1) {
+    if (tex.bc1 || late_try) {
         own.resize(tail * layers.size());
         const uint64_t level_align = std::max<uint64_t>(dev.props.limits.minStorageBufferOffsetAlignment, 4);   // (align, below)
         bool opaque = true;
@@ -1806,7 +1816,9 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
             }
             opaque = opaque && astc_levels_opaque(tex, own.data() + k * tail, tail0, tail, level_align);
         }
-        if (!opaque) {
+        if (late_try) {
+            if (!opaque || !bc1_from_bc3(tex)) own.clear();   // (BC3 as it was: staged from guest memory below)
+        } else if (!opaque) {
             if (!bc1_retype(tex, "its memory holds blocks with alpha now")) {
                 astc_fail = "no memory for its BC3 image";
                 return false;
@@ -3605,6 +3617,68 @@ bool bc1_retype(Texture& x, const char* why) {
     if (n <= 8 || (n & (n - 1)) == 0)
         logf("vk: texture #%u %#llx %ux%u x%u kept as BC1 is BC3 from now on: %s (%llu such so far)", x.id,
              (unsigned long long)x.gpu, x.width, x.height, x.layers, why, (unsigned long long)n);
+    return true;
+}
+
+/// ((Triforce, 12-31) The other way: a BC3 texture whose first upload holds only opaque blocks gets a BC1 image in its place,
+/// empty (the upload fills it); its BC3 image and views go as bc1_retype's do. False, and nothing changed, when the image
+/// could not be made
+bool bc1_from_bc3(Texture& x) {
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ci.flags = x.create_flags;
+    ci.imageType = x.type;
+    ci.format = VK_FORMAT_BC1_RGB_UNORM_BLOCK;
+    ci.extent = {x.width, x.height, x.depth};
+    ci.mipLevels = x.levels;
+    ci.arrayLayers = x.layers;
+    ci.samples = x.samples;
+    ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ci.usage = x.usage;
+    ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImage image = VK_NULL_HANDLE;
+    VmaAllocation allocation = nullptr;
+    if (!((compact_on() || dev.memory_priority) && create_image(ci, image, allocation, false, false, true)) &&
+        !create_image(ci, image, allocation))
+        return false;
+    Dead d{std::max(x.last_value, rec_value), x.image, x.allocation, {}, {}};
+    for (auto& kv : x.views)
+        if (kv.second) d.views.push_back(kv.second);
+    x.views.clear();
+    dead.push_back(std::move(d));
+    total_bytes -= std::min(total_bytes, x.bytes + x.pad);
+    x.image = image, x.allocation = allocation;
+    x.format = VK_FORMAT_BC1_RGB_UNORM_BLOCK;
+    x.bc1 = true;
+    views_gone.went(x.id);
+    destroy_gen++;
+    uint64_t px = 0;
+    for (uint32_t l = 0; l < x.levels; l++) px += (uint64_t)std::max(1u, x.width >> l) * std::max(1u, x.height >> l);
+    x.bytes = px * x.layers / 2;   // (half a byte a texel)
+    static const bool by_estimate = getenv("RX_VK_COUNT_BY_ESTIMATE") != nullptr;
+    x.pad = by_estimate ? 0 : std::max(x.bytes, allocation_size(x.allocation)) - x.bytes;
+    total_bytes += x.bytes + x.pad;
+    {   // (its first layout change, in queue order for a parallel replay's worker, as a new image's)
+        InitRedirect redirect;
+        VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+        b.srcStageMask = b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = x.image;
+        b.subresourceRange = {x.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+        VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        di.imageMemoryBarrierCount = 1;
+        di.pImageMemoryBarriers = &b;
+        vkCmdPipelineBarrier2(upload_cmd(), &di);
+    }
+    static std::atomic<uint64_t> n_late{0}, saved_late{0};
+    const uint64_t n = ++n_late, saved = saved_late.fetch_add(px * x.layers / 2) + px * x.layers / 2;
+    st_bc1_made++, st_bc1_saved.fetch_add(px * x.layers / 2);
+    if (n <= 4 || (n & (n - 1)) == 0)
+        logf("vk: texture #%u %#llx %ux%u x%u, %u levels: every block opaque at its first upload, made BC1 (%llu such so far, "
+             "%llu MB less than as BC3; RX_VK_TEX_BC1_LATE=0: kept BC3)", x.id, (unsigned long long)x.gpu, x.width, x.height,
+             x.layers, x.levels, (unsigned long long)n, (unsigned long long)(saved >> 20));
     return true;
 }
 
