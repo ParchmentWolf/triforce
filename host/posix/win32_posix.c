@@ -1390,3 +1390,188 @@ MMRESULT waveOutClose(HWAVEOUT hw) {
     free(w);
     return MMSYSERR_NOERROR;
 }
+
+/* ---- ((Triforce, 12-31) the monotonic clock by the cores' own counter where the kernel gave it up ----
+   A laptop's firmware can start the cores' TSCs seconds apart ("TSC warp between CPUs, turning off TSC clock"): the kernel's
+   clock is then HPET, 1,170 ns a read on a Ryzen 7 4800H against ~20, and the game reads it ~1 million times a second in
+   play (QueryPerformanceCounter: hos_now_ns, the game's ticks, the waits), more than a core's time. Where the kernel's clock
+   is not the TSC and the CPU's counter keeps one rate (CPUID's invariant TSC), each core's offset is measured once against
+   CLOCK_MONOTONIC on a thread held to that core, and a read is rdtscp (it says the core) less that core's offset: CLOCK_MONOTONIC
+   to within a few microseconds whatever core. The same thread compares the two every 50 ms and moves a shared correction, so
+   NTP's slewing of the kernel's clock is followed and deadlines handed to the kernel keep their meaning. A thread's reads never
+   go back (its last kept). Until the measure is done, or where it fails (a core's samples too noisy, not every core seen):
+   clock_gettime, as before. HOS_FAST_CLOCK=0: clock_gettime always. One clock for the process: the renderer's copy of this
+   file asks the game's (hos_posix_clock_ns, below) */
+#include <stdarg.h>
+#include <stdatomic.h>
+/* (the game's log: hos_log in the game itself; the renderer's copy, which has none, finds the game's hos_posix_log, which the
+   game exports with its other hos_posix_ names) */
+extern void hos_log(const char *fmt, ...) __attribute__((weak));
+void hos_posix_log(const char *line) {
+    if (hos_log) hos_log("%s", line);
+}
+static void fc_log(const char *fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (hos_log) {
+        hos_log("%s", buf);
+        return;
+    }
+    static void (*fwd)(const char *);
+    if (!fwd) fwd = (void (*)(const char *))dlsym(RTLD_DEFAULT, "hos_posix_log");
+    if (fwd && fwd != hos_posix_log) fwd(buf);
+}
+#if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
+#include <x86intrin.h>
+#define FC_CPUS 512
+static struct {
+    _Atomic int state;              /* (0 not asked, 1 measuring, 2 in use, -1 off) */
+    uint64_t mul;                   /* (ns per tick in 32.32 fixed point) */
+    int64_t off[FC_CPUS];           /* (each core's: its ticks' ns less CLOCK_MONOTONIC's) */
+    _Atomic int64_t adjust;         /* (the shared correction, ns) */
+    int ncpu;
+} fc;
+static inline int64_t fc_kernel_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+static inline int64_t fc_ticks_ns(uint64_t t) { return (int64_t)(((unsigned __int128)t * fc.mul) >> 32); }
+/* (the least-latency of n pairs: the kernel's clock read around one rdtscp; its middle, the ticks, the core) */
+static int fc_sample(int n, int64_t *mid, uint64_t *ticks, unsigned *core) {
+    int64_t best = INT64_MAX;
+    for (int i = 0; i < n; i++) {
+        unsigned aux = 0;
+        const int64_t a = fc_kernel_ns();
+        const uint64_t t = __rdtscp(&aux);
+        const int64_t b = fc_kernel_ns();
+        if (b - a < best) best = b - a, *mid = a + (b - a) / 2, *ticks = t, *core = aux & 0xFFF;
+    }
+    return (int)best;
+}
+static void *fc_measure(void *arg) {
+    (void)arg;
+    pthread_setname_np(pthread_self(), "hos fast clock");
+    cpu_set_t all;
+    CPU_ZERO(&all);
+    if (sched_getaffinity(0, sizeof all, &all) != 0) { fc.state = -1; return 0; }
+    /* (the rate: two samples 200 ms apart on one core) */
+    cpu_set_t one;
+    int first = -1;
+    for (int c = 0; c < FC_CPUS && first < 0; c++) if (CPU_ISSET(c, &all)) first = c;
+    if (first < 0) { fc.state = -1; return 0; }
+    CPU_ZERO(&one);
+    CPU_SET(first, &one);
+    pthread_setaffinity_np(pthread_self(), sizeof one, &one);
+    int64_t m0, m1;
+    uint64_t t0, t1;
+    unsigned k0, k1;
+    fc_sample(64, &m0, &t0, &k0);
+    usleep(200000);
+    fc_sample(64, &m1, &t1, &k1);
+    if (k0 != k1 || t1 <= t0 || m1 <= m0) { fc.state = -1; return 0; }
+    fc.mul = (uint64_t)(((unsigned __int128)(m1 - m0) << 32) / (t1 - t0));
+    /* (each core's offset, on a thread held to it) */
+    int seen = 0, noisy = 0;
+    for (int c = 0; c < FC_CPUS; c++) {
+        if (!CPU_ISSET(c, &all)) continue;
+        CPU_ZERO(&one);
+        CPU_SET(c, &one);
+        if (pthread_setaffinity_np(pthread_self(), sizeof one, &one) != 0) continue;
+        int64_t m;
+        uint64_t t;
+        unsigned k;
+        const int lat = fc_sample(64, &m, &t, &k);
+        if ((int)k != c || k >= FC_CPUS) { noisy++; continue; }
+        if (lat > 20000) noisy++;
+        fc.off[k] = fc_ticks_ns(t) - m;
+        seen++;
+    }
+    pthread_setaffinity_np(pthread_self(), sizeof all, &all);
+    if (!seen || noisy) {
+        fc_log("posix: fast clock: not used (%d cores measured, %d not or too noisy): clock_gettime, as before", seen, noisy);
+        fc.state = -1;
+        return 0;
+    }
+    fc.ncpu = seen;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    fc.state = 2;
+    fc_log("posix: fast clock: the kernel's clock is not the TSC here; reads by rdtscp less each of %d cores' offset (%.4f ns a "
+            "tick; HOS_FAST_CLOCK=0: clock_gettime)", seen, (double)fc.mul / 4294967296.0);
+    /* (followed: every 50 ms, the correction moved by what the kernel's clock says now; logged now and then) */
+    for (int64_t n = 0;; n++) {
+        usleep(50000);
+        int64_t m;
+        uint64_t t;
+        unsigned k;
+        fc_sample(8, &m, &t, &k);
+        if (k >= FC_CPUS) continue;
+        const int64_t mine = fc_ticks_ns(t) - fc.off[k] + fc.adjust;
+        const int64_t err = mine - m;
+        if (err > 50000000 || err < -50000000) {   /* (50 ms off: something else is wrong; the kernel's clock from now on) */
+            fc_log("posix: fast clock: %lld us off the kernel's clock: clock_gettime from now on", (long long)(err / 1000));
+            fc.state = -1;
+            return 0;
+        }
+        atomic_fetch_sub(&fc.adjust, err);
+        if (n % 1200 == 0) fc_log("posix: fast clock: %lld ns off the kernel's clock before this correction", (long long)err);
+    }
+    return 0;
+}
+static int fc_wanted(void) {
+    const char *e = getenv("HOS_FAST_CLOCK");
+    if (e && *e && atoi(e) == 0) return 0;
+    char src[32] = "";
+    FILE *f = fopen("/sys/devices/system/clocksource/clocksource0/current_clocksource", "r");
+    if (f) {
+        if (!fgets(src, sizeof src, f)) src[0] = 0;
+        fclose(f);
+    }
+    if (!strncmp(src, "tsc", 3) || !src[0]) return 0;   /* (the kernel's clock is the TSC already, or not known) */
+    unsigned a = 0, b = 0, c = 0, d = 0;
+    if (__get_cpuid_max(0x80000000u, 0) < 0x80000007u) return 0;
+    __get_cpuid(0x80000007u, &a, &b, &c, &d);
+    return (d >> 8) & 1;
+}
+int64_t hos_posix_mono_ns(void) {
+    int s = atomic_load_explicit(&fc.state, memory_order_acquire);
+    if (s == 0) {
+        int z = 0;
+        if (atomic_compare_exchange_strong(&fc.state, &z, 1)) {
+            pthread_t th;
+            if (!fc_wanted() || pthread_create(&th, 0, fc_measure, 0) != 0) fc.state = -1;
+            else pthread_detach(th);
+        }
+        s = atomic_load_explicit(&fc.state, memory_order_acquire);
+    }
+    if (s != 2) return fc_kernel_ns();
+    static __thread int64_t last;
+    unsigned aux = 0;
+    const uint64_t t = __rdtscp(&aux);
+    const unsigned k = aux & 0xFFF;
+    if (k >= FC_CPUS) return fc_kernel_ns();
+    int64_t v = fc_ticks_ns(t) - fc.off[k] + atomic_load_explicit(&fc.adjust, memory_order_relaxed);
+    if (v < last) v = last;
+    last = v;
+    return v;
+}
+#else
+int64_t hos_posix_mono_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+#endif
+/* (the game's copy where it exports one, so the renderer's reads and the game's are one clock; else this module's) */
+int64_t hos_posix_clock_ns(void) {
+    static int64_t (*fn)(void);
+    if (!fn) {
+        int64_t (*f)(void) = (int64_t (*)(void))dlsym(RTLD_DEFAULT, "hos_posix_mono_ns");
+        fn = f ? f : hos_posix_mono_ns;
+    }
+    return fn();
+}
