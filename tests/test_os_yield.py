@@ -3,12 +3,12 @@ HLE; no game).
 
 (Triforce, 11-22, the performance audit's THREAD-41, after Source A's.) A yield of the game's is answered twice: the
 virtual core is handed to a waiting game thread of equal or better priority, and then the processor is given up too
-(SwitchToThread, a call into the kernel thousands of times a second). HOS_OS_YIELD=0 drops the second; off unless set.
+(SwitchToThread, a call into the kernel thousands of times a second). The second is dropped unless HOS_OS_YIELD=1 (12-30).
 
 Two fixtures, both of code cut out of hos_thread.c unchanged:
 
-- os_yield, the HLE and sleep_away over counting stand-ins, a process a case (the switch is read once): not set, 1 and
-  any other number both answers, as before; 0 only the virtual core's; 0 with HOS_VCORES=0 both (the processor's yield
+- os_yield, the HLE and sleep_away over counting stand-ins, a process a case (the switch is read once): 1 and
+  any other number both answers; not set, empty or 0 only the virtual core's; with HOS_VCORES=0 both (the processor's yield
   is then the only one); SleepThread(0) keeps both whatever the switch says.
 - the wait a yield loop is: the HLE over the real virtual cores (vc_lock to hos_vcore_yield, with tests/
   vcore_spin_test.c's stand-ins for Windows' lock and condition variable) on real threads. A yielder holds the only
@@ -84,10 +84,10 @@ int main(int argc, char **argv) {
 
 # (HOS_OS_YIELD, virtual cores on) -> "the virtual core's yields, the processor's" of five YieldThread calls
 COUNT_CASES = [
-    (None, 1, "5 5"),    # not set: both, as before
+    (None, 1, "5 0"),    # not set: the virtual core's only (12-30)
     ("1", 1, "5 5"),
     ("2", 1, "5 5"),
-    ("", 1, "5 5"),      # (set to nothing: as not set)
+    ("", 1, "5 0"),      # (set to nothing: as not set)
     ("0", 1, "5 0"),     # the virtual core's only
     ("0", 0, "5 5"),     # no virtual cores: the processor's yield is the only one, kept
     (None, 0, "5 5"),
@@ -165,7 +165,7 @@ static void run(int waker_prio, uint64_t waker_mask) {
 }
 int main(int argc, char **argv) {
     const char *c = argc > 1 ? argv[1] : "";
-    const int os = getenv("HOS_OS_YIELD") ? atoi(getenv("HOS_OS_YIELD")) != 0 : 1;
+    const int os = getenv("HOS_OS_YIELD") && *getenv("HOS_OS_YIELD") ? atoi(getenv("HOS_OS_YIELD")) != 0 : 0;
     {
         pthread_t dog;
         pthread_create(&dog, NULL, watchdog, NULL);
@@ -209,7 +209,7 @@ THREAD_CASES = {
 
 def read_source(thread, dev):
     oy = block(thread, "static int os_yield(void) {")
-    if 'const char *e = getenv("HOS_OS_YIELD");' not in oy or "on = e && *e ? atoi(e) != 0 : 1;" not in oy or "static int on = -1;" not in oy:
+    if 'const char *e = getenv("HOS_OS_YIELD");' not in oy or "on = e && *e ? atoi(e) != 0 : 0;" not in oy or "static int on = -1;" not in oy:
         fail("os_yield is not HOS_OS_YIELD read once, on unless it is 0")
     hle = block(thread, HLE_MARK)
     if "hos_vcore_yield();" not in hle or "if (os_yield() || !hos_vcores_on()) SwitchToThread();" not in hle or \
@@ -218,7 +218,7 @@ def read_source(thread, dev):
     away = block(thread, "static void sleep_away(int64_t ns, int guest) {")
     if "hos_vcore_yield();\n        SwitchToThread();" not in away or "os_yield" in away:
         fail("SleepThread(0) no longer gives the processor up: only YieldThread is behind the switch")
-    if "| `HOS_OS_YIELD=0` |" not in dev:
+    if "| `HOS_OS_YIELD=1` |" not in dev:
         fail("docs/development.md: HOS_OS_YIELD is not in the switches table")
 
 
