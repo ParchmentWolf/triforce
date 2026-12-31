@@ -14,6 +14,7 @@
 namespace Tegra::Texture::ASTC {
 void DecompressSerial(std::span<const uint8_t> data, uint32_t width, uint32_t height, uint32_t depth, uint32_t block_width,
                       uint32_t block_height, std::span<uint8_t> output);
+bool BlockEndpointsOpaque(std::span<const uint8_t, 16> block, uint32_t block_width, uint32_t block_height);
 }
 #endif
 
@@ -322,6 +323,55 @@ static void test_astc_cpu_decoder() {
     CHECK(passed > total / 50 && with_alpha > total / 50);
     std::printf("astc_opaque against the CPU decoder: %ld blocks, %ld passed as opaque, %ld decode with alpha\n", total, passed, with_alpha);
 }
+/// ((Triforce, 12-31) With the endpoints asked (astc_opaque::endpoints, as vk_texture.cpp sets it): a block of an alpha mode
+/// that passes decodes with alpha 255 in every texel too. The blocks forced to the alpha modes, their colour data often all
+/// ones (endpoints at 255), so both answers come up in number)
+static void test_astc_endpoints() {
+    static const unsigned sizes[][2] = {{4, 4}, {5, 5}, {6, 6}, {8, 5}, {8, 8}, {10, 10}, {12, 12}};
+    static const unsigned alpha_modes[] = {4, 5, 10, 12, 13};
+    astc_opaque::endpoints = [](const uint8_t* b, unsigned bw, unsigned bh) {
+        return Tegra::Texture::ASTC::BlockEndpointsOpaque(std::span<const uint8_t, 16>(b, 16), bw, bh);
+    };
+    long passed = 0, with_alpha = 0, total = 0;
+    const uint64_t before = astc_opaque::endpoints_passed.load();
+    std::vector<uint8_t> out(12 * 12 * 4);
+    for (const auto& sz : sizes)
+        for (int i = 0; i < 60000; i++, total++) {
+            Block k;
+            for (int j = 0; j < 16; j++) k.b[j] = (uint8_t)rng();
+            k.set(0, 11, 0x42 | (rng() & 0x7B0));
+            const unsigned cem = alpha_modes[rng() % 5];
+            if (i % 3) {
+                k.set(11, 2, 0), k.set(13, 4, cem);                       // (one partition)
+                if (i % 2) for (int j = 2; j < 10; j++) k.b[j] |= (uint8_t)(j == 2 ? 0xFE : 0xFF), k.set(13, 4, cem);
+            } else {
+                k.set(11, 2, 1 + rng() % 3), k.set(23, 2, 0), k.set(25, 4, cem);   // (several, one mode)
+                if (i % 2) for (int j = 4; j < 10; j++) k.b[j] = 0xFF;
+            }
+            const bool opaque = astc_opaque::block(k.b, sz[0], sz[1]);
+            std::memset(out.data(), 0x5A, out.size());
+            Tegra::Texture::ASTC::DecompressSerial(std::span<const uint8_t>(k.b, 16), sz[0], sz[1], 1, sz[0], sz[1],
+                                                   std::span<uint8_t>(out.data(), (size_t)sz[0] * sz[1] * 4));
+            bool all255 = true;
+            for (unsigned t = 0; t < sz[0] * sz[1]; t++) all255 = all255 && out[t * 4 + 3] == 255;
+            passed += opaque, with_alpha += !all255;
+            if (opaque && !all255) {
+                std::printf("FAIL: a block of an alpha mode passed by its endpoints decodes with alpha under 255 (%ux%u):", sz[0], sz[1]);
+                for (int j = 0; j < 16; j++) std::printf(" %02x", k.b[j]);
+                std::printf("\n");
+                failures++;
+                if (failures > 20) break;
+            }
+        }
+    const uint64_t by_endpoints = astc_opaque::endpoints_passed.load() - before;
+    CHECK(by_endpoints > (uint64_t)total / 100 && with_alpha > total / 50);
+    // (and the key cache gives no alpha-mode block another's answer: such blocks have no key with the endpoints asked)
+    { Block k; for (int j = 0; j < 16; j++) k.b[j] = 0; k.set(0, 11, 0x42), k.set(11, 2, 0), k.set(13, 4, 12); CHECK(astc_opaque::key_of(k.b) == 0); }
+    astc_opaque::endpoints = nullptr;
+    { Block k; for (int j = 0; j < 16; j++) k.b[j] = 0; k.set(0, 11, 0x42), k.set(11, 2, 0), k.set(13, 4, 12); CHECK(astc_opaque::key_of(k.b) != 0); }
+    std::printf("astc_opaque with the endpoints asked: %ld blocks, %ld passed as opaque (%llu by their endpoints), %ld decode with alpha\n",
+                total, passed, (unsigned long long)by_endpoints, with_alpha);
+}
 #endif
 
 int main() {
@@ -330,6 +380,7 @@ int main() {
     test_astc_authored();
 #ifdef TEX_BC1_CPU_DECODER
     test_astc_cpu_decoder();
+    test_astc_endpoints();
 #endif
     if (failures) return 1;
     std::puts("tex_bc1: all checks passed");

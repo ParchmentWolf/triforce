@@ -39,6 +39,18 @@ inline std::atomic<uint64_t> parts_passed{0};
 
 /// Whether the decoder gives both endpoints of a colour endpoint mode the alpha 255: the modes without alpha, low dynamic range
 constexpr bool opaque_mode(unsigned cem) { return cem == 0 || cem == 1 || cem == 6 || cem == 8 || cem == 9; }
+/// ((Triforce, 12-31) The low dynamic range modes that carry alpha (4, 5, 10, 12, 13): opaque when both endpoints' alpha is 255,
+/// which the header does not say. Asked of `endpoints` (set by vk_texture.cpp: suyu's astc.cpp BlockEndpointsOpaque, the
+/// decoder's own reading of the colour data) for a block whose header passes every check below; none set: no, as before
+constexpr bool alpha_mode(unsigned cem) { return cem == 4 || cem == 5 || cem == 10 || cem == 12 || cem == 13; }
+inline bool (*endpoints)(const uint8_t* block, unsigned bw, unsigned bh) = nullptr;
+/// How many blocks of an alpha mode were found opaque by their endpoints (the log's)
+inline std::atomic<uint64_t> endpoints_passed{0};
+inline bool by_endpoints(const uint8_t* b, unsigned bw, unsigned bh) {
+    if (!endpoints || !endpoints(b, bw, bh)) return false;
+    endpoints_passed.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
 
 /// `n` bits (16 at most) of a block from bit `at`, the lowest first, as the decoder's StreamBits reads them
 inline uint32_t bits(const uint8_t* b, unsigned at, unsigned n) {
@@ -121,13 +133,18 @@ inline bool block(const uint8_t b[16], unsigned bw, unsigned bh) {
     // (the decoder's last error, its count of the remaining bits wrapping. With one shared mode it cannot: 96 + 29 + 2. With a
     // mode a partition it can: 96 + 29 + 8)
     if (wbits + read + extra + (dual ? 2u : 0u) > 128) return false;
-    if (!extra) return opaque_mode(cem);
+    if (!extra) return opaque_mode(cem) || (alpha_mode(cem) && by_endpoints(b, bw, bh));
     // (the decoder's own order: (extra << 6 | base) >> 2 is a class bit a partition, then two bits a partition)
     const uint32_t all = ((bits(b, 128 - wbits - extra, extra) << 6) | base) >> 2;
+    bool ask = false;   // ((Triforce, 12-31) a partition of an alpha mode: the endpoints decide)
     for (unsigned i = 0; i < parts; i++) {
         const unsigned cls = (base & 3) - 1 + ((all >> i) & 1);
-        if (!opaque_mode((cls << 2) | ((all >> (parts + 2 * i)) & 3))) return false;
+        const unsigned m = (cls << 2) | ((all >> (parts + 2 * i)) & 3);
+        if (opaque_mode(m)) continue;
+        if (!alpha_mode(m)) return false;
+        ask = true;
     }
+    if (ask && !by_endpoints(b, bw, bh)) return false;
     parts_passed.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
@@ -139,8 +156,10 @@ inline bool block(const uint8_t b[16], unsigned bw, unsigned bh) {
 inline uint32_t key_of(const uint8_t b[16]) {
     const uint32_t lo = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
     if ((lo & 0x1FF) == 0x1FC || !(lo & 0xF)) return 0;
-    if (!((lo >> 11) & 3)) return lo & 0x1FFFF;
+    // ((Triforce, 12-31) an alpha mode with endpoints asked: the colour data decides, not these bits: no key)
+    if (!((lo >> 11) & 3)) return endpoints && alpha_mode((lo >> 13) & 0xF) ? 0 : lo & 0x1FFFF;
     if ((lo >> 23) & 3) return 0;
+    if (endpoints && alpha_mode((lo >> 25) & 0xF)) return 0;
     return (lo & 0x1FFF) | (lo & (0x3Fu << 23));
 }
 
