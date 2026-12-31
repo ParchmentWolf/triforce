@@ -10,13 +10,17 @@
 #include <time.h>
 
 extern "C" int __real_clock_gettime(clockid_t id, struct timespec* ts);
+extern "C" int64_t hos_posix_mono_ns(void);   // (this library's own copy of host/posix/win32_posix.c's: never this one)
 
 extern "C" int __wrap_clock_gettime(clockid_t id, struct timespec* ts) {
     if (id == CLOCK_MONOTONIC && ts) {
         static int64_t (*game_clock)(void) = nullptr;
         static int looked = 0;
         if (!__atomic_load_n(&looked, __ATOMIC_ACQUIRE)) {
+            // (the game's; not this library's own copy, whose kernel read is a clock_gettime, wrapped to here again: a load
+            // outside the game found that one, and the two called each other until the stack ran out)
             game_clock = (int64_t (*)(void))dlsym(RTLD_DEFAULT, "hos_posix_mono_ns");
+            if (game_clock == &hos_posix_mono_ns) game_clock = nullptr;
             __atomic_store_n(&looked, 1, __ATOMIC_RELEASE);
         }
         if (game_clock) {
