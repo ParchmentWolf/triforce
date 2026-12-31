@@ -59,7 +59,7 @@ def main():
           "if (fsr3_wanted_of(choice, now)) return fsr3_native_of(choice, now) ? ur::FSR3_AA : ur::FSR3;" in menu_src,
           "resolution_full does not hold the 3D at full scale for FSR 3.1's Native AA")
     replay = (vk / "vk_replay.cpp").read_text(encoding="utf-8")
-    check("id == 2 ? resolution_auto() && !resolution_full()" in replay and "id == 3 ? (resolution_full() ? 10000 : resolution_scale())" in replay,
+    check("id == 2 ? resolution_auto() && !resolution_full()" in replay and "id == 3 ? (resolution_full() ? 10000 : window_fitted(resolution_scale()))" in replay,
           "the renderer no longer answers the host's scale (options 2 and 3) with the full scale of a native AA")
     # at full scale the game's upscale is its full-size pass, one of the two the stand-ins know by key: FSR 3.1 is offered it,
     # and takes an input as large as the output (it refuses only a smaller output)
