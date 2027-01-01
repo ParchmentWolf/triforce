@@ -6027,7 +6027,6 @@ int64_t wait_hold_pause_ns() {
     return v;
 }
 double st_stopped_max_ms;
-extern int64_t st_present_waits, st_present_waits_out;
 bool event_waits_on() {
     static const bool v = !getenv("RX_VK_EVENT_WAITS") || atoi(getenv("RX_VK_EVENT_WAITS")) != 0;
     return v;
@@ -6206,9 +6205,6 @@ void log_order_stats() {
         logf("vk: the order's wakes (RX_VK_ORDER_WAKE): %lld CPU signals woke the order thread while a queue was stopped; %lld looks "
              "after a wake or from a waiting thread, %lld of them let stopped work on", (long long)st_wake_sets.load(std::memory_order_relaxed),
              (long long)st_wake_looks, (long long)st_wake_resumes);
-    if (st_present_waits)
-        logf("vk: presents that waited for their frame's signal: %lld (%lld in vain)", (long long)st_present_waits,
-             (long long)st_present_waits_out);
     if (hold_stats.holds.load(std::memory_order_relaxed)) {   // ((Triforce, THREAD-11) wait_hold.h)
         char line[512];
         wait_hold::describe(hold_stats, wait_hold_pause_ns(), line, sizeof line);
@@ -11045,7 +11041,6 @@ bool async_on() {
     return on;
 }
 
-int64_t st_present_waits, st_present_waits_out;   // (Triforce-dev: presents that waited for their frame's signal; in vain)
 /// One job of the replay thread
 void run_job(Job& j) {
     switch (j.kind) {
@@ -11080,7 +11075,6 @@ void run_job(Job& j) {
             static int64_t resumed_at_present = -1;
             if (wait_ms && blocked_n.load() && st_resumed == resumed_at_present) {
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
-                st_present_waits++;
                 while (blocked_n.load() && st_resumed == resumed_at_present) {
                     Job k;
                     {
@@ -11094,7 +11088,6 @@ void run_job(Job& j) {
                     run_job(k);
                     update_blocked();
                 }
-                if (st_resumed == resumed_at_present) st_present_waits_out++;
             }
             drain_stale();
             resumed_at_present = st_resumed;

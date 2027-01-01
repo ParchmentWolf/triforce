@@ -9754,11 +9754,6 @@ bool shadow_make(Pool& p) {
     p.shadow_address = vkGetBufferDeviceAddress(dev.device, &da);
     p.shadow_known.assign((size_t)((n >> kPageShift) + 63) / 64, 0);
     shadow_bytes += n;
-    static int logged;
-    if (logged++ < 16)
-        logf("vk: write-back diff: a shadow for pool %#llx (%llu MB of its %llu, from +%llu MB; %llu MB of shadows; RX_VK_SHADOW_RANGE=0: "
-             "the whole pool)", (unsigned long long)p.lo, (unsigned long long)(n >> 20), (unsigned long long)((p.hi - p.lo) >> 20),
-             (unsigned long long)(win_lo >> 20), (unsigned long long)(shadow_bytes >> 20));
     return true;
 }
 // (pools_mu held) every 120 write-back submissions: every shadow given back while VRAM is really 95% full, or the driver's count
@@ -9785,8 +9780,7 @@ void shadows_check_room() {
         return vram_pressure::shadow_worth(p.wb_recent, p.shadow ? p.shadow_n : shadow_window(p).second);
     };
     if (!(shadow_rules_raw() ? used > allowed / 100 * 95 : vram_pressure::shadows_go(used, allowed, block_free))) {
-        int made = 0, tries = 0;
-        uint64_t made_bytes = 0;   // (what this check made, not what all the shadows are)
+        int tries = 0;
         std::vector<Pool*> order;
         for (auto& [lo, p] : imported) {
             // ((Triforce, 12-31) a ranged shadow its write-backs outgrew: made again over the wider range where there is room
@@ -9804,11 +9798,8 @@ void shadows_check_room() {
             const uint64_t bytes = shadow_window(p).second;
             if (!shadow_room(bytes)) continue;   // (too big to fit now, or past the budget: no attempt, a later check has room)
             if (tries++ == 8) break;             // (at most 8 attempts a check: each is an allocation of the pool's whole size)
-            if (shadow_make(p)) made++, made_bytes += bytes;
+            shadow_make(p);
         }
-        static int made_logged;
-        if (made && made_logged++ < 8)
-            logf("vk: write-back diff: %d shadows made again (%llu MB)", made, (unsigned long long)(made_bytes >> 20));
         return;
     }
     if (!shadow_bytes) return;

@@ -9247,7 +9247,6 @@ struct Pic {
 };
 std::vector<ImTextureData*> ui_pages;
 ui_atlas::Packer ui_packer;
-int64_t ui_placed_n = 0, ui_placed_px = 0, ui_own_n = 0, ui_own_px = 0;   // (for the log: what the pages hold, what went alone)
 bool ui_atlas_on() {
     static const bool on = [] {
         const char* e = getenv("RX_VK_UI_ATLAS");
@@ -9281,10 +9280,8 @@ Pic ui_pic_put(const uint8_t* rgba, int w, int h) {
         t->UseColors = true;
         ImGui::RegisterUserTexture(t);
         p.own = t, p.ref = t->GetTexRef();
-        ui_own_n++, ui_own_px += (int64_t)w * h;
         return p;
     }
-    ui_placed_n++, ui_placed_px += (int64_t)(w + 2 * ui_atlas::kPad) * (h + 2 * ui_atlas::kPad);
     while ((int)ui_pages.size() <= r.page) {
         ImTextureData* t = IM_NEW(ImTextureData)();
         t->Create(ImTextureFormat_RGBA32, ui_atlas::kPage, ui_atlas::kPage);
@@ -9292,10 +9289,6 @@ Pic ui_pic_put(const uint8_t* rgba, int w, int h) {
         t->UseColors = true;
         ImGui::RegisterUserTexture(t);
         ui_pages.push_back(t);
-        logf("vk: ui: atlas page %d made (%d x %d); so far %lld pictures in pages (%.1f MB of texels, %.0f%% of the pages before this "
-             "one), %lld on their own (%.1f MB)", (int)ui_pages.size(), ui_atlas::kPage, ui_atlas::kPage, (long long)ui_placed_n,
-             ui_placed_px * 4 / 1048576.0, ui_pages.size() > 1 ? 100.0 * ui_placed_px / ((ui_pages.size() - 1) * (double)ui_atlas::kPage * ui_atlas::kPage) : 0.0,
-             (long long)ui_own_n, ui_own_px * 4 / 1048576.0);
     }
     ImTextureData* pg = ui_pages[r.page];
     ui_atlas::blit((uint8_t*)pg->GetPixels(), ui_atlas::kPage, r.x, r.y, rgba, w, h);
