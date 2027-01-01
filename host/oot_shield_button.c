@@ -185,10 +185,8 @@ void hos_oot_agony_place(Ctx *c) {
     const MkwVkRadialMenu *w = rx_radial_menu();
     if (w && w->hud_moves) w->hud_moves(side[0], side[1], side[2], side[3]);
     {   /* ((Triforce) Navi's glow, for the renderer's Navi (gpu/vk/vk_menu.cpp draw_hud_navi) */
-        static int told = -1;
         const int advice = readable(g_navi_node + 0x334, 4) && *(const float *)GP(g_navi_node + 0x334) > 0.5f;   /* (her glow, as hos_navi_has_advice) */
         if (w && w->navi_advice) w->navi_advice(advice);
-        if (advice != told) told = advice, hos_log("shield button: Navi %s", advice ? "has something to say" : "has nothing to say");
     }
     static int log_moves = -1;
     if (log_moves < 0) log_moves = getenv("HOS_SHIELD_BUTTON_LOG") != NULL;
