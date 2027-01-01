@@ -1506,8 +1506,8 @@ static void *fc_measure(void *arg) {
     fc.state = 2;
     fc_log("posix: fast clock: the kernel's clock is not the TSC here; reads by rdtscp less each of %d cores' offset (%.4f ns a "
             "tick; HOS_FAST_CLOCK=0: clock_gettime)", seen, (double)fc.mul / 4294967296.0);
-    /* (followed: every 50 ms, the correction moved by what the kernel's clock says now; logged now and then) */
-    for (int64_t n = 0;; n++) {
+    /* (followed: every 50 ms, the correction moved by what the kernel's clock says now) */
+    for (;;) {
         usleep(50000);
         int64_t m;
         uint64_t t;
@@ -1522,7 +1522,6 @@ static void *fc_measure(void *arg) {
             return 0;
         }
         atomic_fetch_sub(&fc.adjust, err);
-        if (n % 1200 == 0) fc_log("posix: fast clock: %lld ns off the kernel's clock before this correction", (long long)err);
     }
     return 0;
 }
