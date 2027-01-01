@@ -84,7 +84,8 @@ static struct {
     uint32_t *bools;
     uint64_t *keys;
     int32_t *at;   /* (each flag's entry in the game data, -1 none; nb + nk) */
-    uint8_t *cls;  /* (each flag's class: 0 shared, 1 once, 2 own, 3 down) */
+    uint8_t *cls;  /* (each flag's class: 0 shared, 1 once, 2 own, 3 down; 5 had, IsGet's: held as 0, list.had) */
+    uint32_t *had, n_had;   /* (IsGet's: what the player has had, the player's own in a randomizer lobby) */
     uint32_t *once, n_once;   /* (the once flags' places) */
     uint32_t *down, n_down, *start, n_start;   /* (the down flags' places; the start flags') */
     uint32_t ne, *ename, *en, *efirst, *evals;   /* (the quests: name hash, values, first in evals) */
@@ -123,6 +124,7 @@ static uint8_t ld8(uint64_t a) { return ok(a, 1) ? *(const uint8_t *)GP(a) : 0; 
 
 #define BIT(a, g) (((a)[(g) >> 8][((g) >> 3) & 31] >> ((g) & 7)) & 1)
 #define SET(a, g) ((a)[(g) >> 8][((g) >> 3) & 31] |= (uint8_t)(1u << ((g) & 7)))
+#define CLR(a, g) ((a)[(g) >> 8][((g) >> 3) & 31] &= (uint8_t)~(1u << ((g) & 7)))
 
 static void game_file(char *path, size_t cap, const char *name) {
     hos_game_path_a(path, MAX_PATH);
@@ -228,7 +230,7 @@ static void load(void) {
     list.nb = head[2], list.nk = head[3], list.ne = ne, list.nv = nv;
     const uint32_t total = list.nb + list.nk;
     list.bools = take(4ULL * list.nb), list.keys = take(8ULL * list.nk), list.at = take(4ULL * total), list.cls = take(total);
-    list.once = take(4ULL * total), list.down = take(4ULL * total), list.start = take(4ULL * n_start);
+    list.once = take(4ULL * total), list.down = take(4ULL * total), list.had = take(4ULL * total), list.start = take(4ULL * n_start);
     list.ename = take(4ULL * ne), list.en = take(4ULL * ne), list.efirst = take(4ULL * ne), list.evals = take(4ULL * nvals);
     list.eat = take(4ULL * ne), elevel = take(4ULL * ne), estep = take(4ULL * ne), etold = take(4ULL * ne), ehold = take(4ULL * ne);
     list.vname = take(4ULL * nv), list.vtype = take(nv), list.vcls = take(nv), list.vat = take(4ULL * nv);
@@ -236,7 +238,7 @@ static void load(void) {
     for (uint32_t i = 0; vrefused && i < nv; i++) vrefused[i] = INT32_MIN;
     vread = take(nv), vhas = take(nv), vpend = take(nv), vpend_at = take(8ULL * nv);
     vhandle = take(8ULL * nv), vhandle_at = take(8ULL * nv);
-    if (!list.bools || !list.keys || !list.at || !list.cls || !list.once || !list.down || !list.start || !list.ename || !list.en ||
+    if (!list.bools || !list.keys || !list.at || !list.cls || !list.once || !list.down || !list.had || !list.start || !list.ename || !list.en ||
         !list.efirst || !list.evals || !list.eat || !elevel || !estep || !etold || !ehold || !list.vname || !list.vtype || !list.vcls ||
         !list.vat || !vlocal || !vlobby || !vlast || !vtarget || !vhold || !vread || !vhas || !vpend || !vpend_at || !vhandle ||
         !vhandle_at) {
@@ -263,11 +265,12 @@ static void load(void) {
     for (uint32_t g = 0; g < total; g++) {
         if (list.cls[g] == 1 && list.n_once < sizeof once_was) list.once[list.n_once++] = g;
         if (list.cls[g] == 3) list.down[list.n_down++] = g;
+        if (list.cls[g] == 5) list.had[list.n_had++] = g, list.cls[g] = 0;
         if (list.cls[g]) SET(own, g), n_own += list.cls[g] == 2;
     }
     list.pages = (int)((total + 255) / 256), list.ok = 1;
     hos_log("netplay: the save's shared flags: %u flags, %u keys, %u quests, %u values; %u one-off, %u the player's own, %u going "
-            "down", list.nb, list.nk, list.ne, list.nv, list.n_once, n_own, list.n_down);
+            "down, %u had (the player's own in a randomizer lobby)", list.nb, list.nk, list.ne, list.nv, list.n_once, n_own, list.n_down, list.n_had);
     lowered_load();
 }
 
@@ -641,6 +644,15 @@ void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
     if (!session) return;
     heard();
     hos_netplay_save_rules(session, &rules);
+    {   /* (what each has had: the player's own in a randomizer lobby, its items only its own seed's gets) */
+        int hos_netplay_coop_owns(int key, uint64_t v);
+        const int rando = rules.type == NP_LOBBY_RANDOMIZER;
+        for (uint32_t k = 0; k < list.n_had; k++) {
+            const uint32_t g = list.had[k];
+            if (rando) SET(own, g);
+            else if (!hos_netplay_coop_owns(g >= list.nb, g < list.nb ? list.bools[g] : list.keys[g - list.nb])) CLR(own, g);
+        }
+    }
     static uint8_t offer[MAX_PAGES][PAGE];
     for (int p = 0; p < list.pages; p++)
         for (int i = 0; i < PAGE; i++) offer[p][i] = local[p][i] & (uint8_t)~own[p][i];
