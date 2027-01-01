@@ -9,7 +9,8 @@ side he came into a map from), but
 each bottle's owned flag and the Stone of Agony's got
 (progress_in_status). IsGet's (what has been had once) are progress.
 The flags the game lowers again itself (lowered_flags.txt) keep their place with a class: 1 once (a one-off, sent to the
-same map), 2 own (never shared), 3 down (progress that goes down: the lowering shared); 0 is shared progress. Its start
+same map), 2 own (never shared), 3 down (progress that goes down: the lowering shared); 0 is shared progress; 5 what has
+been had (IsGet's members: shared progress in a vanilla lobby, each player's own in a randomizer's). Its start
 flags (on in every save past the intro) gate the down flags.
 Quest steps: the saved Enums whose first value is NotReady (a quest's chain, its RawValues in the order it goes), but the
 minigames' (Step_MiniGame_*, Step_Minigame_*: their names' hashes) and any with a state of being played (PLAYING): one
@@ -37,6 +38,7 @@ import ctrlguide  # noqa: E402
 LIST = "GameData/GameDataList.Product.110.byml.zs"
 VERSION = 5
 CLASSES = {"once": 1, "own": 2, "down": 3, "start": 4}
+HAD = 5   # (IsGet's members)
 OWN_STRUCTS = ("PlayerStatus",)
 VALUE_OWNED, VALUE_COUNT, VALUE_AMMO, VALUE_MASK, VALUE_RUPEES, VALUE_BOTTLE, VALUE_TRADE, VALUE_MOST = 1, 2, 3, 4, 5, 6, 7, 8
 # (the trade sequences' items, each giving way to the next: owned as the others are in a vanilla lobby, the player's own in a
@@ -288,7 +290,8 @@ def main():
                    if e.get("SaveFileIndex") == 0 and not e.get("ResetTypeValue", 0) & 3 and int(e["Hash"]) not in own)
     keys = sorted(int(e["Hash"]) for e in data["Bool64bitKey"] if e.get("SaveFileIndex") == 0 and e.get("ResetTypeValue") == 24)
     cls, starts = lowered(os.path.join(HERE, "lowered_flags.txt"))
-    classes = bytes(cls.get((False, b), 0) for b in bools) + bytes(cls.get((True, k), 0) for k in keys)
+    had = members(structs, "IsGet")
+    classes = bytes(cls.get((False, b), HAD if b in had else 0) for b in bools) + bytes(cls.get((True, k), 0) for k in keys)
     places = {(False, b): i for i, b in enumerate(bools)}
     places.update({(True, k): len(bools) + i for i, k in enumerate(keys)})
     start = sorted(places[s] for s in starts if s in places)
