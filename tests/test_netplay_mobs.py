@@ -701,6 +701,22 @@ static void dungeon_sets(void) {
     npm_reset(&cop, SCENE, VARIANT, 2);
     for (uint64_t k = 1; k <= NPM_SET_COPIES + 5; k++) made_event(&cop, NP_SERVER_ID, NP_EV_OBJ_OWNER, k * 0x100ULL, 1, 0, 1, NULL, 0, 0);
     CHECK(cop.n == NPM_SET_COPIES);
+    /* (one that dies with no copy of it made gives its place back: the next of theirs is still wanted) */
+    npm_reset(&cop, SCENE, VARIANT, 2);
+    for (uint64_t k = 1; k <= NPM_SET_COPIES + 5; k++) {
+        made_event(&cop, NP_SERVER_ID, NP_EV_OBJ_OWNER, k * 0x100ULL, 1, 0, 1, NULL, 0, 0);
+        made_event(&cop, 1, NP_EV_OBJ_REMOVE, k * 0x100ULL, 1, 0, NP_REMOVE_DEAD, &where, sizeof where, 0);
+    }
+    CHECK(cop.n == 0);
+    made_event(&cop, NP_SERVER_ID, NP_EV_OBJ_OWNER, K1, 1, 0, 1, NULL, 0, 0);
+    p.seq = 1;
+    made_event(&cop, 1, NP_EV_OBJ_SAMPLE, K1, 1, 0, 0, &p, sizeof p, 10 * MS);
+    CHECK(npm_wants(&cop, 10 * MS, w, 4) == 1 && w[0].key == theirs);
+    /* (one with a copy in our game dies as before: the copy's own death) */
+    r = rd(7.0f, 6, 1, "Wait"), r.maker = 1, r.placed = K1;
+    walk1(&cop, theirs, A2, r, 20 * MS);
+    made_event(&cop, 1, NP_EV_OBJ_REMOVE, K1, 1, 0, NP_REMOVE_DEAD, &where, sizeof where, 30 * MS);
+    CHECK(obj(&cop, theirs) && obj(&cop, theirs)->dead_at);
 }
 
 int main(void) {
@@ -1040,6 +1056,10 @@ def check_source():
     check("if (session && in_set(name, a, boss)) r.maker = (uint8_t)self, r.placed = key, key = npm_set_key(key, (uint8_t)self);" in frame and
           "npm_walk_seen(&sync, k->key, k->actor, k->name, &r, now);" in frame and "if (act && in_dungeon) set_copies_step(c, now, probe), hatch_step(c, session, scene, now, probe);" in frame,
           "netplay_mobs.c: our set not keyed as ours, our copies of the others' not walked, or made in the pause menu or an event")
+    copies = frame[frame.index("for (int i = 0; session && i < NPM_SET_COPIES; i++) {"):frame.index("npm_walk_seen(&sync, k->key, k->actor, k->name, &r, now);")]
+    check("if (npm_find(&sync, k->key) < 0) {" in copies and
+          copies[copies.index("if (npm_find(&sync, k->key) < 0) {"):].split("continue;")[0].count("call(c, DELETE_FN, k->actor, 0);") == 1,
+          "netplay_mobs.c: a copy whose maker's enemy died while it was being made is kept, following nobody")
     check("in_dungeon = dungeon_map();" in frame and "if (set_copies[i].phase == SC_LIVE && alive(set_copies[i].actor, 1)) call(c, DELETE_FN, set_copies[i].actor, 0);" in frame,
           "netplay_mobs.c: a dungeon not read at a new map, or our copies of the others' sets kept past another join in the same map")
     check("npm_set_key(h, sync.self) == key) || set_copy_is(a, key)" in mobs,
