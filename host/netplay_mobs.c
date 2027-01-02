@@ -1778,6 +1778,11 @@ void hos_netplay_mobs_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
                         k->phase = SC_FREE;
                         continue;
                     }
+                    if (npm_find(&sync, k->key) < 0) {   /* (its maker's died or left the map while ours was being made: nothing to follow) */
+                        call(c, DELETE_FN, k->actor, 0);
+                        k->phase = SC_FREE;
+                        continue;
+                    }
                     NpmRead r;
                     read_enemy(k->actor, &r);
                     k->dying = r.has_life && r.life <= 0;

@@ -60,7 +60,8 @@
      server never asks them over). Another's: its OWNER from the server wants a copy of ours (npm_wants, once a sample says
      where: the game side makes it with the game's create and walks it under that key), then a copy as any, its hits to its
      maker; never listed by us; NPM_SET_COPIES at most; its maker's set gone (REMOVE gone, the server's: its maker left the
-     map) takes our copy away (a delete) and forgets it.
+     map) takes our copy away (a delete) and forgets it; one that dies while no copy of it is in our game (REMOVE dead) is
+     forgotten at once, so its maker's kills in rooms we have not loaded use up none of those.
 
    Not yet (Squadala has them): made enemies outside a dungeon's sets (OBJECT_SPAWN, made ids), the rolled Stalchild, packs, the bosses' minions,
    verbs, cutscenes, heart and scaling, drops kept once, enemy shots, the kill count's gate, difficulty's scaling, the brain
@@ -429,6 +430,10 @@ void npm_event(NpmSync *s, uint8_t sender, unsigned kind, unsigned count, const 
         case NP_EV_OBJ_REMOVE:
             if (o->owner_known && older(e.epoch, o->epoch)) {
                 s->counts.stale++;
+                break;
+            }
+            if (e.who == NP_REMOVE_DEAD && o->want && !o->actor) {   /* (another's set's, no copy of it in our game: nothing to die, its place given back) */
+                forget(s, i);
                 break;
             }
             if (e.who == NP_REMOVE_DEAD) {   /* (dead in its owner's game, or before we came: ours dies too; nobody's now) */
