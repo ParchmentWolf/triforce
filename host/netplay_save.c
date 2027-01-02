@@ -27,7 +27,14 @@
    from then on, for this run. The netplay-flag-hunting branch (NETPLAY_FLAG_HUNTING 1) also writes it to
    netplay/lowered.txt, read again at the next start, for scripts/netplay/lowered_review.py to compare with the list's.
    Values by class: owned items (0 or 1; the bottles too, their contents apart), counts (tokens, heart pieces, the hearts'
-   and magic's most), and as the lobby's rules say: ammo, masks, rupees, the bottles' contents.
+   and magic's most), and as the lobby's rules say: ammo, masks, rupees; and as its host's row says now (NP_PLAY_BOTTLES, Share
+   Bottle Contents): what is in the bottles.
+
+   What is in a bottle is an Enum's value, told as what it became when play changes it, and what is heard of it set in ours, never
+   told back. The row turned on in play makes the host's everyone's: each other game forgets what it had heard of them (from when
+   it was on before) and keeps its own until his come, and he says each as none (0) first, since the server passes on only what
+   is another than it had last. Ruto's Letter in one of theirs is kept all the same and told over his: it is found once. A bottle
+   a revive borrows (host/hos_main.c) is shared with nobody until it is given back.
 
    A randomizer lobby shares no values at all and takes nothing back: its saves are merged (a flag up anywhere is up for all,
    a quest the furthest anyone is), so players can split up or play at different times. What each finds there is shared by
@@ -53,6 +60,7 @@ int hos_netplay_save_session(void);   /* host/netplay.c */
 int hos_netplay_save_out(int session, const uint8_t *items, size_t n);
 size_t hos_netplay_save_in(int session, uint8_t *out, size_t cap, int *lost);
 int hos_netplay_save_rules(int session, NpRules *out);
+int hos_netplay_save_bottles(int session);
 void hos_netplay_save_ask(int session);
 void hos_netplay_save_seeded(int session);
 int hos_netplay_save_state(int session);
@@ -73,10 +81,14 @@ int hos_netplay_flag_in(NpFlagEvent *e);
 #define MAX_PAGES 511
 #define MIRROR_STALL 120   /* (a mirror's passes in a row that took nothing more back: done, what is left held back) */
 #define PENDING_MOST 2000000000LL  /* (a value set and not read back by then: taken as it reads) */
+#define LENT_NS 500000000LL        /* (the bottles a revive borrowed: shared again this long after they are put back, read back by then) */
+#define LETTER 0x0f24e808u         /* (a bottle's "Letter": Ruto's) */
 
 enum { V_OWNED = 1, V_COUNT, V_AMMO, V_MASK, V_RUPEES, V_BOTTLE, V_TRADE, V_MOST };   /* (sync_list.py's VALUE_*; V_MOST a count that
                                                                                       only grows: a drop never told) */
 enum { P_IDLE, P_WAIT, P_SEED, P_MIRROR, P_LIVE };
+enum { BOTTLES_UNKNOWN = -1, BOTTLES_OWN, BOTTLES_SHARED, BOTTLES_HOST };   /* (hos_netplay_save_bottles: not heard yet, each player's own,
+                                                                             everyone's, everyone's and we are the host) */
 
 static struct {
     int tried, ok, pages;
@@ -113,6 +125,10 @@ static volatile uint64_t *vhandle;
 static volatile int64_t *vhandle_at;
 #define HANDLE_FRESH 1000000000LL
 static NpRules rules;
+static int bottles = BOTTLES_UNKNOWN, bottles_away;   /* (BOTTLES_*; a revive has them now) */
+static int bottles_lent;
+static int letter = -1, letter_ours;   /* (our bottle with Ruto's Letter as the host's row was turned on in play, -1 none; his for it has
+                                          come: ours to be told over it) */
 static int phase, session, prev_ok, started, applied;
 static int64_t prev_map;
 static int mirror_best, mirror_stall;   /* (the fewest differences a mirror has had, -1 none yet; its passes since) */
@@ -343,7 +359,7 @@ static int value_shared(uint32_t i) {
     case V_AMMO: return (rules.sync & NP_SYNC_AMMO) != 0;
     case V_MASK: return (rules.sync & NP_SYNC_MASKS) != 0;
     case V_RUPEES: return (rules.sync & NP_SYNC_RUPEES) != 0;
-    case V_BOTTLE: return (rules.sync & NP_SYNC_BOTTLES) != 0;
+    case V_BOTTLE: return bottles > BOTTLES_OWN && !bottles_away;
     default: return 0;
     }
 }
@@ -389,7 +405,12 @@ static void heard(void) {
                 if (k >= 0 && in[at + 5] > estep[k]) estep[k] = in[at + 5];
             } else if (kind == NP_SV_COUNT || kind == NP_SV_SET) {
                 const int32_t i = named(list.vname, list.nv, (uint32_t)v);
+                if (i >= 0 && i == letter && x) {   /* (the host's for the bottle our Letter is in: ours stays) */
+                    if ((uint32_t)vlocal[i] == LETTER && x != LETTER) letter_ours = 1, x = 0;
+                    else letter = -1;
+                }
                 if (i >= 0 && !(kind == NP_SV_COUNT && list.vcls[i] == V_MOST)) vlobby[i] = (int32_t)x, vhas[i] = 1;
+                if (i >= 0 && list.vtype[i]) vhas[i] = x != 0, vrefused[i] = INT32_MIN;   /* (0: none; one refused once, said again: tried again) */
             } else {
                 const int64_t g = place(kind == NP_SV_KEY, v);
                 if (g >= 0 && (list.cls[g] == 3) == (kind == NP_SV_DOWN)) SET(lobby, (uint32_t)g);
@@ -443,14 +464,18 @@ static int tell_lobby(const uint8_t offer[MAX_PAGES][PAGE], int all) {
             vlobby[i] = vlocal[i], vhas[i] = 1;
             continue;
         }
-        if (enm ? (vhas[i] && vlocal[i] == vlobby[i] && !all) || vlocal[i] == vhold[i] : !d) continue;
-        if (n + 9 > sizeof out) {
+        const int first = enm && !all && !vhas[i] && bottles == BOTTLES_HOST;   /* (the lobby has none of it: its host's) */
+        const int ours = (int)i == letter && letter_ours;
+        if (enm ? (vlocal[i] == vlast[i] && !all && !first && !ours) || vlocal[i] == vhold[i] : !d) continue;
+        if (n + 18 > sizeof out) {
             if (!hos_netplay_save_out(session, out, n)) return 0;
             n = 0;
         }
+        if (first) out[n] = NP_SV_SET, memcpy(out + n + 1, &list.vname[i], 4), memset(out + n + 5, 0, 4), n += 9;
         const uint32_t x = enm ? (uint32_t)vlocal[i] : (uint32_t)d;
         out[n] = enm ? NP_SV_SET : NP_SV_ADD, memcpy(out + n + 1, &list.vname[i], 4), memcpy(out + n + 5, &x, 4), n += 9;
         vlast[i] = vlocal[i], vlobby[i] = enm ? vlocal[i] : vlobby[i] + d, vhas[i] = 1;
+        if ((int)i == letter) letter = -1;
     }
     return !n || hos_netplay_save_out(session, out, n);
 }
@@ -556,6 +581,29 @@ static void holds_clear(void) {
 int hos_netplay_save_live(void) { return phase == P_LIVE ? session : 0; }
 int hos_netplay_save_rando(void) { return rules.type == NP_LOBBY_RANDOMIZER; }
 
+/* host/hos_main.c, Link's update: a revive borrows our bottles (1), and has put them back as they were (0) */
+void hos_netplay_bottles_lent(int on) { __atomic_store_n(&bottles_lent, on, __ATOMIC_RELEASE); }
+
+/* what is in the bottles, each frame before what was heard is taken: whether it is shared now; the host's row turned on in play
+   (known off before): what the lobby had of them is forgotten, so ours stay until the host's come, and he tells his */
+static void bottles_frame(int64_t now) {
+    static int64_t lent_at;
+    if (__atomic_load_n(&bottles_lent, __ATOMIC_ACQUIRE)) lent_at = now;
+    bottles_away = lent_at && now - lent_at < LENT_NS;
+    if (bottles_away) return;   /* (the row's change then, once they are back) */
+    const int is = hos_netplay_save_bottles(session);
+    if (is == bottles || is == BOTTLES_UNKNOWN) return;
+    letter = -1, letter_ours = 0;
+    if (bottles == BOTTLES_OWN && is > BOTTLES_OWN)
+        for (uint32_t i = 0; i < list.nv; i++) {
+            if (list.vcls[i] != V_BOTTLE) continue;
+            vhas[i] = 0, vlast[i] = vlocal[i], vhold[i] = INT32_MIN;
+            if (is == BOTTLES_SHARED && (uint32_t)vlocal[i] == LETTER) letter = (int)i;
+        }
+    bottles = is;
+    hos_log("netplay: what is in the bottles: %s", is == BOTTLES_HOST ? "everyone's, as ours" : is == BOTTLES_SHARED ? "everyone's" : "each player's own");
+}
+
 /* host/netplay_puppet.c: once a frame while Link is in a steady map (event: one plays; map: when that map began; scene: its
    place's np_scene_id; variant: the map's of its place, np_place) */
 void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsigned variant) {
@@ -587,7 +635,8 @@ void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
         vlocal[i] = (int32_t)ld32(e + 0x1c);
         if (vpend[i] && (vlocal[i] == vtarget[i] || now - vpend_at[i] > PENDING_MOST)) {   /* (one the game would not take: not again) */
             if (vlocal[i] != vtarget[i]) vrefused[i] = vtarget[i], hos_log("netplay: value 0x%08x kept %d, the game refused %d", list.vname[i], vlocal[i], vtarget[i]);
-            vpend[i] = 0, vlast[i] = vlocal[i];
+            vpend[i] = 0;
+            if (vlocal[i] == vtarget[i] || !list.vtype[i]) vlast[i] = vlocal[i];   /* (a bottle play changed meanwhile: told, as any change) */
         }
     }
     started = list.n_start > 0;   /* (past the intro: the down flags read) */
@@ -637,11 +686,12 @@ void hos_netplay_save_frame(Ctx *c, int event, int64_t map, uint32_t scene, unsi
         for (uint32_t k = 0; k < list.ne; k++) estep[k] = etold[k] = -1;
         for (uint32_t i = 0; i < list.nv; i++) vlast[i] = vlobby[i] = 0, vhas[i] = vpend[i] = 0, vrefused[i] = INT32_MIN;
         holds_clear();
-        memset(&rules, 0, sizeof rules);
+        memset(&rules, 0, sizeof rules), bottles = BOTTLES_UNKNOWN, letter = -1;
     }
     const int new_map = !(prev_map == map);
     prev_map = map;
     if (!session) return;
+    bottles_frame(now);
     heard();
     hos_netplay_save_rules(session, &rules);
     {   /* (what each has had: the player's own in a randomizer lobby, its items only its own seed's gets) */

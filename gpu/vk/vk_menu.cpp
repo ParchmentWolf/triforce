@@ -428,6 +428,8 @@ MENU_HINTS(hn_np_scale_mode, 0, "100% + v x 100%, whatever the players.",
            "100% + v x 100% for each player after the first; alone, the game's own.",
            "100% + v x 100% for every player, you included.")
 MENU_HINTS(hn_np_friendly_fire, 0, "Players' attacks don't hurt each other.", "Players' attacks hurt each other.")
+MENU_HINTS(hn_np_share_bottles, 0, "Each player's bottles keep their own contents. A bottle another player finds comes to you empty.",
+           "When one player fills or empties a bottle, it changes for everyone. Turned on in a session, everyone gets what is in the host's bottles.")
 /// (a modifier v alone (as it is: host/oot_difficulty.c) and as each count of NetPlay's players makes it, by its Scale row's mode:
 /// variant -1 the mode set, 0 to 2 each mode)
 const char* np_scale_hint(int v, int variant, int mode_now) {
@@ -3774,6 +3776,9 @@ Row rows[] = {
     {TAB_NETPLAY, kNetName, nullptr, 0, 0, 0, nullptr, "Your name, as the other players see it. Change it any time, in a session too."},
     {TAB_NETPLAY, "Friendly Fire", &opts.np_friendly_fire, 0, 1, 1, tx_onoff,
      "Whether players' attacks hurt each other. The host's choice: in another's session, theirs shows here.", hn_np_friendly_fire, false, true, -1, false, "np_friendly_fire"},
+    {TAB_NETPLAY, "Share Bottle Contents", &opts.np_share_bottles, 0, 1, 1, tx_onoff,
+     "Whether players share what is in their bottles, not only the bottles. Not used in a Randomizer lobby. The host's choice: in "
+     "another's session, theirs shows here.", hn_np_share_bottles, false, true, -1, false, "np_share_bottles"},
     {TAB_NETPLAY, kNpReviveRow, nullptr, 0, 0, 0, nullptr, "What happens when a player falls: how long they stay down, and their fairy."},
     {TAB_NETPLAY, kNpDiffRow, nullptr, 0, 0, 0, nullptr, "How much tougher, harder hitting and faster enemies, mini-bosses and bosses get with more players."},
     {TAB_NETPLAY, "Silent Receives", &opts.np_silent_receives, 0, 3, 1, tx_np_silent,
@@ -6750,7 +6755,7 @@ int net_tp_pick(int id, int way, std::string* name) {
 int net_play_value(const int* value, int* shown) {
     static int64_t asked_at = 0;
     static int have = -1;
-    static unsigned char p[18];
+    static unsigned char p[19];
     const int64_t now = prof_now();
     if (now - asked_at > 100000000LL) {
         asked_at = now;
@@ -6765,6 +6770,7 @@ int net_play_value(const int* value, int* shown) {
     for (int k = 0; k < 6; k++)
         if (value == modes[k]) return *shown = p[6 + k] & 3, 1;
     if (value == &opts.np_friendly_fire) return *shown = p[12] ? 1 : 0, 1;
+    if (value == &opts.np_share_bottles) return *shown = p[18] ? 1 : 0, 1;
     if (value == &opts.np_bleedout) {
         int16_t b;
         memcpy(&b, p + 13, 2);

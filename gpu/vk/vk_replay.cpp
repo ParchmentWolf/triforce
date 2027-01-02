@@ -12054,6 +12054,7 @@ void fill_replay_table(MkwVkRenderer& t) {
         if (id == HOS_OPT_RIGHT_HANDED) return opts.right_handed != 0;
         if (id == HOS_OPT_LEDGE_JUMP) return opts.ledge_jump;
         if (id == HOS_OPT_NP_FRIENDLY_FIRE) return opts.np_friendly_fire;
+        if (id == HOS_OPT_NP_BOTTLES) return opts.np_share_bottles;
         if (id == HOS_OPT_NP_SCALING) return opts.np_scaling;
         if (id == HOS_OPT_NP_ENEMY_DAMAGE) return opts.np_enemy_damage;
         if (id == HOS_OPT_NP_ENEMY_SPEED) return opts.np_enemy_speed;

@@ -295,6 +295,7 @@ struct Options {
     int child_big_shield = 0;   // (Triforce) Mechanics > Items: young Link guards standing with a big shield (host/oot_shield_button.c)
     int right_handed = 0;    // (Triforce) Link right-handed: his animation mirrored, what he holds in the other hand (host/vr_body.c)
     int np_friendly_fire = 0;   // (Triforce) NetPlay's Settings: the lobby we make (host/netplay.c NP_CREATE): 0 Off, 1 On
+    int np_share_bottles = 0;   // (Triforce) what is in the bottles is everyone's: 0 Off, 1 On (host/netplay_save.c)
     int np_scaling = 0;         // (Triforce) Enemy HP: a setting in hundredths, 0 to 1000 by 5 (0 Default, the game's own); its multiplier
                                 // by the Enemy Scale row's mode and the players in the map (host/netplay_mobs.c row_pct)
     int np_enemy_damage = 0;    // (Triforce) the same for the damage enemies deal, their speed, and a boss's HP, damage and speed

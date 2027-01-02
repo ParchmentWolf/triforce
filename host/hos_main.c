@@ -2505,7 +2505,7 @@ static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components
                fairy revives him), the slot put back as it was once he is up) */
             int hos_oot_death_revive_take(void), hos_oot_link_life(void);
             int hos_oot_bottle_plan(uint32_t item_key[5], uint32_t valid_key[5], int valid[5], uint32_t item[5], int *borrow, uint32_t *fairy);
-            void hos_oot_death_revive_go(void), oot_link_state_at(char out[48], uint32_t at);
+            void hos_oot_death_revive_go(void), oot_link_state_at(char out[48], uint32_t at), hos_netplay_bottles_lent(int on);
             static int phase, valid[5], borrow, kept;
             static uint32_t item_key[5], valid_key[5], item[5], fairy;
             static int64_t at, up_at;
@@ -2527,6 +2527,7 @@ static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components
             }
             if (!phase && hos_oot_death_revive_take()) {
                 kept = hos_oot_bottle_plan(item_key, valid_key, valid, item, &borrow, &fairy) && gdm && enum_set;
+                if (kept) hos_netplay_bottles_lent(1);   /* (none of it a change of theirs: host/netplay_save.c) */
                 if (kept && borrow >= 0) {
                     const Ctx saved = *c;
                     c->x[31] = (c->x[31] - 0x100) & ~0xfULL;
@@ -2555,6 +2556,7 @@ static void oot_update_player_cheats(Ctx *c, uint64_t actor, uint64_t components
                         oot_gd_set(c, gdm, valid_key[i], (uint32_t)valid[i], 1);
                     }
                     hos_log("netplay death: revive %s; the bottles put back as they were", up_at ? "done" : "timed out");
+                    hos_netplay_bottles_lent(0);
                     phase = 0;
                 }
             }
