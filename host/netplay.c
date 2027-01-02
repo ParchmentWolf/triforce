@@ -531,11 +531,11 @@ static void settings_path(char *out, size_t cap) {
 static const char *const keys[HOS_NETPLAY_FIELDS] = {"address", "port", "lobby", "password", "name", "join_code"};
 
 static int auto_connect;   /* (netplay.txt's connected: Connect sets it, Disconnect clears it; under lock) */
-/* the rules a lobby we make gets (netplay.txt: randomizer=0|1, sync_ammo, sync_bottles, sync_masks, sync_rupees, each 0|1;
-   the NetPlay tab's to come), under lock */
+/* the rules a lobby we make gets (netplay.txt: randomizer=0|1, sync_ammo, sync_masks, sync_rupees, each 0|1; the NetPlay tab's
+   to come; the bottles' contents are its row's, Share Bottle Contents: NP_PLAY_BOTTLES), under lock */
 static NpRules make_rules = {1, NP_LOBBY_VANILLA, 0};
 static const struct { const char *key; uint16_t bit; } rule_keys[] = {
-    {"sync_ammo", NP_SYNC_AMMO}, {"sync_bottles", NP_SYNC_BOTTLES}, {"sync_masks", NP_SYNC_MASKS}, {"sync_rupees", NP_SYNC_RUPEES}};
+    {"sync_ammo", NP_SYNC_AMMO}, {"sync_masks", NP_SYNC_MASKS}, {"sync_rupees", NP_SYNC_RUPEES}};
 
 static void load(void) {   /* (under lock) */
     snprintf(fields[HOS_NETPLAY_ADDRESS], 128, "%s", HOS_NETPLAY_DEFAULT_ADDRESS);   /* (the official server) */
@@ -752,6 +752,7 @@ static NpLobbyPlay make_play(void) {
         mine.fairy_heal = (uint8_t)(h < 1 ? 1 : h > 80 ? 80 : h);
     }
     if (rx_option(HOS_OPT_NP_FRIENDLY_FIRE, hos_ini_option("np_friendly_fire", 0)) == 1) mine.modes |= NP_PLAY_FRIENDLY_FIRE;
+    if (rx_option(HOS_OPT_NP_BOTTLES, hos_ini_option("np_share_bottles", 0)) == 1) mine.modes |= NP_PLAY_BOTTLES;
     return mine;
 }
 
@@ -924,10 +925,9 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
     case NP_RULES:
         if (n == sizeof(NpRules)) {
             AcquireSRWLockExclusive(&save_lock), memcpy(&rules_now, p, sizeof rules_now), rules_have = 1, ReleaseSRWLockExclusive(&save_lock);
-            hos_log("netplay: the lobby's rules: %s; it shares the ammo %s, the bottles' contents %s, the masks %s, the rupees %s",
+            hos_log("netplay: the lobby's rules: %s; it shares the ammo %s, the masks %s, the rupees %s",
                     rules_now.type == NP_LOBBY_RANDOMIZER ? "a randomizer's" : "vanilla", rules_now.sync & NP_SYNC_AMMO ? "yes" : "no",
-                    rules_now.sync & NP_SYNC_BOTTLES ? "yes" : "no", rules_now.sync & NP_SYNC_MASKS ? "yes" : "no",
-                    rules_now.sync & NP_SYNC_RUPEES ? "yes" : "no");
+                    rules_now.sync & NP_SYNC_MASKS ? "yes" : "no", rules_now.sync & NP_SYNC_RUPEES ? "yes" : "no");
             hos_log("netplay: the lobby's play: friendly fire %s, enemy scaling %s", rules_now.sync & NP_RULE_FRIENDLY_FIRE ? "on" : "off",
                     (const char *[]){"the game's own", "1x a player", "2x a player", "3x a player"}[(rules_now.sync & NP_RULE_SCALING) >> NP_RULE_SCALING_SHIFT]);
             /* (ours read: the lobby says its seed next. A Randomizer file in a lobby of the plain game: we leave it, and do not join
@@ -971,7 +971,7 @@ static int on_frame(uint8_t type, const uint8_t *p, size_t n) {   /* 0: the conn
                                      : lp.version == 2 ? NP_PLAY_MODE_TIMES_PLAYER : NP_PLAY_MODE_ADD_PER_PLAYER;   /* (version 1's 1x: 100% x P) */
                     np_set_row_mode(&lp, k, m <= 2 ? m : NP_PLAY_MODE_ADD_PER_PLAYER);
                 }
-                lp.modes &= NP_PLAY_FRIENDLY_FIRE;
+                lp.modes &= NP_PLAY_FRIENDLY_FIRE | NP_PLAY_BOTTLES;
                 if (lp.version < 5) lp.bleedout = NP_BLEEDOUT_NONE, lp.fairy_recharge = NP_FAIRY_RECHARGE_DEFAULT, lp.fairy_heal = NP_FAIRY_HEAL_DEFAULT;
                 lp.bleedout = lp.bleedout < -1 ? -1 : lp.bleedout > 2000 ? 2000 : lp.bleedout;
                 lp.fairy_recharge = lp.fairy_recharge < 5 ? 5 : lp.fairy_recharge > 600 ? 600 : lp.fairy_recharge;
@@ -1924,6 +1924,14 @@ int hos_netplay_save_rules(int session, NpRules *out) {
     ReleaseSRWLockShared(&save_lock);
     return has;
 }
+/* whether what is in the bottles is everyone's (the host's Share Bottle Contents, NP_PLAY_BOTTLES): -1 not heard yet, 0 no, 1 yes,
+   2 yes and we are the host */
+int hos_netplay_save_bottles(int session) {
+    AcquireSRWLockShared(&save_lock);
+    const int r = session != save_session || !play_have ? -1 : !(play_now.modes & NP_PLAY_BOTTLES) ? 0 : play_maker ? 2 : 1;
+    ReleaseSRWLockShared(&save_lock);
+    return r;
+}
 void hos_netplay_save_ask(int session) {
     AcquireSRWLockExclusive(&save_lock);
     if (session == save_session) save_ask = 1;
@@ -2599,10 +2607,12 @@ int hos_netplay(int op, int field, char *text, int capacity) {
         AcquireSRWLockShared(&save_lock);
         const int in = InterlockedCompareExchange(&state, 0, 0) == HOS_NETPLAY_IN_LOBBY;
         const int r = !in || (!play_maker && !play_have) ? -1 : play_maker ? 0 : 1;
-        if (r == 1 && text && capacity >= 18)
+        if (r == 1 && text && capacity >= 19) {
             memcpy(text, play_now.scaling, 6), text[12] = (char)((play_now.modes & NP_PLAY_FRIENDLY_FIRE) != 0);
             for (int k = 0; k < 6; k++) text[6 + k] = (char)np_row_mode(&play_now, k);
             memcpy(text + 13, &play_now.bleedout, 2), memcpy(text + 15, &play_now.fairy_recharge, 2), text[17] = (char)play_now.fairy_heal;
+            text[18] = (char)((play_now.modes & NP_PLAY_BOTTLES) != 0);
+        }
         ReleaseSRWLockShared(&save_lock);
         return r;
     }

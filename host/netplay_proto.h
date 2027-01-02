@@ -206,7 +206,7 @@ typedef struct {
                             #58): tenths, every row Times Player; 1 (12-11): whole settings 0 to 3 (x the players), taken as Add
                             Per Player) */
     uint8_t modes;       /* (NP_PLAY_MODE_*: the enemy rows' in bits 0-1, the boss rows' in bits 2-3; 0 in version 1 and 2; and
-                            NP_PLAY_FROM_HOST, NP_PLAY_FRIENDLY_FIRE: a build before reads bits 0-3 alone) */
+                            NP_PLAY_FROM_HOST, NP_PLAY_FRIENDLY_FIRE, NP_PLAY_BOTTLES: a build before reads bits 0-3 alone) */
     uint8_t scaling[6];  /* (NP_PLAY_*, in twentieths of a setting (the sliders' 0.00 to 10.00 by 0.05: 0 to 200); 0 the game's own) */
     uint8_t row_modes[2];   /* (version 4: each row's NP_PLAY_MODE_*, 2 bits a row from bit 0 of the first, NP_PLAY_* order) */
     int16_t bleedout;       /* (version 5: the seconds a fallen player stays down before their game over; -1 no end, 0 at once) */
@@ -233,6 +233,7 @@ enum { NP_PLAY_MODE_STATIC = 0, NP_PLAY_MODE_ADD_PER_PLAYER = 1, NP_PLAY_MODE_TI
 #define NP_PLAY_STEPS_MOST 200   /* (a setting past 10.00 taken as a mistake: the game's own) */
 #define NP_PLAY_FROM_HOST 0x10       /* (said by the lobby's maker, its host: the others' status names it; and its changes live) */
 #define NP_PLAY_FRIENDLY_FIRE 0x20   /* (the host's Friendly Fire, live: NpRules' bit is the lobby's first) */
+#define NP_PLAY_BOTTLES 0x40         /* (the host's Share Bottle Contents, live: what is in the bottles is everyone's) */
 typedef struct {
     uint64_t key;      /* (the boss's: its NpObj key, kind 0) */
     uint32_t seq;      /* (the sender's verbs of it, counted from 1 for each run of it it owns) */
@@ -480,6 +481,8 @@ typedef struct {
     uint16_t sync;     /* NP_SYNC_*: what is shared beyond the progress; and the lobby's play (NP_RULE_*) */
 } NpRules;
 enum { NP_LOBBY_VANILLA = 0, NP_LOBBY_RANDOMIZER = 1 };
+/* (NP_SYNC_BOTTLES: set by builds before NP_PLAY_BOTTLES alone, and read by none since: their games took what they heard for their
+   own change and sent the old contents back) */
 enum { NP_SYNC_AMMO = 1, NP_SYNC_BOTTLES = 2, NP_SYNC_MASKS = 4, NP_SYNC_RUPEES = 8 };
 /* (the lobby's play, its maker's Settings rows: players' hits hurt each other; enemies' strength by the players in their map,
    NP_RULE_SCALING's 0 the game's own, 1 to 3 that many times per player) */

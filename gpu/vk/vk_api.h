@@ -537,6 +537,9 @@ enum { HOS_OPT_NP_MINI_LOGIC = 4114, HOS_OPT_NP_MINI_SET = 4115 /* to 4120 */ };
    (host/netplay_coop.c): 0 None, 1 Garbage Items (ammo), 2 Lesser Items (and hearts, keys, maps, compasses, tokens), 3 All Items.
    Each player's own, not the lobby's */
 enum { HOS_OPT_NP_SILENT_RECEIVES = 4123 };
+/* ((Triforce) NetPlay's Share Bottle Contents row (below Friendly Fire), the host's: 0 Off, each player's bottles keep their own; 1 On,
+   what is in them is everyone's (host/netplay.c NP_PLAY_BOTTLES, host/netplay_save.c) */
+enum { HOS_OPT_NP_BOTTLES = 4124 };
 /* ((Triforce) 11-24) A bug capture's settings changed from the defaults (host/bug_capture.c, capture.txt; 286 to 289 the bug
    capture's). HOS_OPT_BUG_SETTINGS, option_set 1: the menu writes down its rows that are not at their defaults, as it shows
    them, "Name: value (default: value)" a line each, or one line that says none is; option: the next byte of that text,
@@ -768,7 +771,8 @@ enum { HOS_MAP_WHERE, HOS_MAP_VISITED, HOS_MAP_DUNGEON_ITEMS,
 enum { HOS_NETPLAY_GET, HOS_NETPLAY_SET, HOS_NETPLAY_CONNECT, HOS_NETPLAY_DISCONNECT, HOS_NETPLAY_STATUS, HOS_NETPLAY_SEED,
        HOS_NETPLAY_SEED_GET, HOS_NETPLAY_TP_PICK, HOS_NETPLAY_TP_GO, HOS_NETPLAY_TP_LINE,
        HOS_NETPLAY_PLAY,   /* ((Triforce) the lobby's settings: -1 none (not in a lobby), 0 ours (we are its host), 1 another's: text gets
-                              8 bytes, the six scaling rows in twentieths, the modes, Friendly Fire) */
+                              19 bytes, the six scaling rows in twentieths, their modes, Friendly Fire, the bleedout and the fairy's
+                              recharge (2 each), its heal, Share Bottle Contents) */
        /* ((Triforce) _HOST: host on the tab's port (the server inside the game) and join it, or stop; _HOSTING: 1 while we host;
           _NOTICE: the banner's count (a new one when it grows) and its text into text */
        HOS_NETPLAY_HOST, HOS_NETPLAY_HOSTING, HOS_NETPLAY_NOTICE,

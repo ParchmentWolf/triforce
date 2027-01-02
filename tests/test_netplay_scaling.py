@@ -145,7 +145,7 @@ def sources():
     check("make_play()" in create, "netplay.c: the lobby is not made with the Settings rows' play")
     for key in ("np_enemy_hp_scale", "np_enemy_damage_scale", "np_enemy_speed_scale", "np_boss_hp_scale", "np_boss_damage_scale",
                 "np_boss_speed_scale", "np_enemy_scale_mode", "np_boss_scale_mode", "np_enemy_damage_mode", "np_enemy_speed_mode",
-                "np_boss_damage_mode", "np_boss_speed_mode", "np_friendly_fire"):
+                "np_boss_damage_mode", "np_boss_speed_mode", "np_friendly_fire", "np_share_bottles"):
         check('"%s"' % key in make, "netplay.c: the lobby's play is made without its %s row" % key)
     check("play_making = 1" in create, "netplay.c: making a lobby does not make us its play's maker")
     joined = net[net.index("case NP_JOINED: {"):]
@@ -163,8 +163,8 @@ def sources():
           "(play_maker || now - play_heard_at >= quiet)" in say, "netplay.c: the play is not said every 3 s by its maker, or by one holder")
     check("look && play_maker && play_have && memcmp(&rows_now, &play_now, sizeof rows_now)" in say and "if (play_maker) lp.modes |= NP_PLAY_FROM_HOST;" in say,
           "netplay.c: the host's changed rows not said at once, or not marked as the host's")
-    check("(lp.modes & NP_PLAY_FROM_HOST)) play_host = p[0];" in recv and "lp.modes &= NP_PLAY_FRIENDLY_FIRE;" in recv,
-          "netplay.c: the host not learned from its play, or Friendly Fire dropped")
+    check("(lp.modes & NP_PLAY_FROM_HOST)) play_host = p[0];" in recv and "lp.modes &= NP_PLAY_FRIENDLY_FIRE | NP_PLAY_BOTTLES;" in recv,
+          "netplay.c: the host not learned from its play, or Friendly Fire or Share Bottle Contents dropped")
 
     mobs = (HOST / "netplay_mobs.c").read_text(encoding="utf-8")
     frame = mobs[mobs.index("static void scaling_frame(int event, int64_t now, int probe) {"):]
@@ -221,7 +221,7 @@ def sources():
                        ("HOS_OPT_NP_BOSS_SPEED", "np_boss_speed"), ("HOS_OPT_NP_ENEMY_SCALE_MODE", "np_enemy_scale_mode"),
                        ("HOS_OPT_NP_BOSS_SCALE_MODE", "np_boss_scale_mode"), ("HOS_OPT_NP_ENEMY_DMG_MODE", "np_enemy_dmg_mode"),
                        ("HOS_OPT_NP_ENEMY_SPEED_MODE", "np_enemy_speed_mode"), ("HOS_OPT_NP_BOSS_DMG_MODE", "np_boss_dmg_mode"),
-                       ("HOS_OPT_NP_BOSS_SPEED_MODE", "np_boss_speed_mode")):
+                       ("HOS_OPT_NP_BOSS_SPEED_MODE", "np_boss_speed_mode"), ("HOS_OPT_NP_BOTTLES", "np_share_bottles")):
         check("if (id == %s) return opts.%s;" % (opt, field) in replay, "vk_replay.cpp: %s not given" % opt)
 
 

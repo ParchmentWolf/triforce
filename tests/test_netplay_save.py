@@ -8,8 +8,13 @@ nothing of their own save past the lobby's reaches it (host/netplay_save.c; no g
     progress), and nothing of ours past the lobby's is told;
   - a mirror that cannot take something back (the game refuses it) ends once its passes take nothing more back, holds that
     back (never told while it stays as it is), and lets the hold go once another map's mirror takes it back, so a flag raised
-    in play is told again; a quest's step held the same way.
-- The sources: the mirror has no wall clock, the holds are let go before anything is told.
+    in play is told again; a quest's step held the same way;
+  - what is in a bottle, while the host's Share Bottle Contents is on: the lobby's taken at a join, another's change set in ours
+    and never told back (two games sent each other the old and the new eight times a second), ours told once; off, neither. The
+    row turned on in play: ours kept until the host's come, and told whole when we are the host (as none first: the server
+    passes on only what is another than it had last); Ruto's Letter in ours kept over his. What a revive borrows is told to
+    nobody, and what was heard meanwhile set after it.
+- The sources: the mirror has no wall clock, the holds are let go before anything is told, a revive says when it has the bottles.
 """
 import argparse
 import os
@@ -97,6 +102,9 @@ static int failures;
 #define NSTEPS 30
 #define ROOM 64
 #define QUEST 0x5000u
+#define BOTTLE 0x6000u                   /* (what is in a bottle: the second Enum) */
+#define INSIDE (EENT + 0x38 + 0x1c)
+enum { EMPTY = 0xe0, POTION, FAIRY, BUG };
 static uint32_t bhash(int k) { return 0x1000u + 7u * (uint32_t)k; }
 static uint64_t key_of(int k) { return 0x100000000ULL + 13ULL * (uint64_t)k; }
 static uint32_t step_hash(int i) { return 0x9000u + (uint32_t)i; }
@@ -124,6 +132,7 @@ static void key_set(Ctx *c) {
 static void enum_set(Ctx *c) {
     queued(c->x[0] + ENUMS + 0x40);
     if (!refuse_enum && (uint32_t)c->x[2] == QUEST) put32(EENT + 0x1c, (uint32_t)c->x[1]);
+    if ((uint32_t)c->x[2] == BOTTLE) put32(INSIDE, (uint32_t)c->x[1]);
 }
 static void int_set(Ctx *c) { queued(c->x[0] + INTS + 0x40); }
 A64Fn a64_lookup(uint64_t fn) {
@@ -135,6 +144,9 @@ static int sess, state_now;
 static uint8_t lobby_in[64 << 10];
 static size_t lobby_n, lobby_at;
 static int told_bool[NB], told_key[NK], told_steps, told_step_last;
+static uint32_t told_set[16];   /* (what was told of the bottle, in order) */
+static int told_sets, row = BOTTLES_OWN;
+int hos_netplay_save_bottles(int s) { (void)s; return row; }
 int hos_netplay_save_session(void) { return sess; }
 size_t hos_netplay_save_in(int s, uint8_t *out, size_t cap, int *lost) {
     (void)s;
@@ -152,6 +164,7 @@ int hos_netplay_save_out(int s, const uint8_t *items, size_t n) {
         if (items[at] == NP_SV_FLAG) memcpy(&h, items + at + 1, 4), told_bool[(h - 0x1000u) / 7u]++;
         else if (items[at] == NP_SV_KEY) memcpy(&key, items + at + 1, 8), told_key[(key - 0x100000000ULL) / 13ULL]++;
         else if (items[at] == NP_SV_STEP) told_steps++, told_step_last = items[at + 5];
+        else if (items[at] == NP_SV_SET) memcpy(&told_set[told_sets++ % 16], items + at + 5, 4);
     }
     return 1;
 }
@@ -173,8 +186,8 @@ static void game_data(void) {
     for (int k = 0; k < NB; k++) table_put(BTAB, TSIZE, bhash(k), (uint32_t)k);
     put32(GDM + 0xc58, NK), put64(GDM + 0xc60, KENT), put32(GDM + 0xc68, ROOM * 4);
     for (int k = 0; k < NK; k++) put64(KENT + 16ULL * (uint64_t)k, key_of(k));
-    put64(GDM + ENUMS + 0x18, EENT), put64(GDM + ENUMS + 0x20, ETAB), put32(GDM + ENUMS + 0x2c, 64), put32(GDM + ENUMS + 0x10, 1);
-    put32(GDM + ENUMS + 0x30, ROOM * 4), table_put(ETAB, 64, QUEST, 0);
+    put64(GDM + ENUMS + 0x18, EENT), put64(GDM + ENUMS + 0x20, ETAB), put32(GDM + ENUMS + 0x2c, 64), put32(GDM + ENUMS + 0x10, 2);
+    put32(GDM + ENUMS + 0x30, ROOM * 4), table_put(ETAB, 64, QUEST, 0), table_put(ETAB, 64, BOTTLE, 1);
     put32(EENT + 0x28, NSTEPS), put64(EENT + 0x30, EVALS);
     for (int i = 0; i < NSTEPS; i++) put32(EVALS + 4ULL * (uint64_t)i, step_hash(i));
     put64(GDM + INTS + 0x18, IENT), put64(GDM + INTS + 0x20, ITAB), put32(GDM + INTS + 0x2c, 64), put32(GDM + INTS + 0x30, ROOM * 4);
@@ -189,8 +202,10 @@ static void the_list(void) {
     list.ename[0] = QUEST, list.en[0] = NSTEPS;
     for (int i = 0; i < NSTEPS; i++) list.evals[i] = step_hash(i);
     list.eat = calloc(1, 4), elevel = calloc(1, 4), estep = calloc(1, 4), etold = calloc(1, 4), ehold = calloc(1, 4);
-    list.nv = 0, list.vname = calloc(1, 4), list.vtype = calloc(1, 1), list.vcls = calloc(1, 1), list.vat = calloc(1, 4);
+    list.nv = 1, list.vname = calloc(1, 4), list.vtype = calloc(1, 1), list.vcls = calloc(1, 1), list.vat = calloc(1, 4);
+    list.vname[0] = BOTTLE, list.vtype[0] = 1, list.vcls[0] = V_BOTTLE;
     vlocal = calloc(1, 4), vlobby = calloc(1, 4), vlast = calloc(1, 4), vtarget = calloc(1, 4), vhold = calloc(1, 4);
+    vrefused = calloc(1, 4);
     vread = calloc(1, 1), vhas = calloc(1, 1), vpend = calloc(1, 1), vpend_at = calloc(1, 8);
     vhandle = calloc(1, 8), vhandle_at = calloc(1, 8);
 }
@@ -236,7 +251,13 @@ static int told_total(void) {
     for (int i = 0; i < NK; i++) n += told_key[i];
     return n;
 }
-static void untold(void) { memset(told_bool, 0, sizeof told_bool), memset(told_key, 0, sizeof told_key), told_steps = 0; }
+static void untold(void) { memset(told_bool, 0, sizeof told_bool), memset(told_key, 0, sizeof told_key), told_steps = told_sets = 0; }
+/* (said by another: what is in the bottle now) */
+static void says(uint32_t v) {
+    const uint32_t h = BOTTLE;
+    if (lobby_at == lobby_n) lobby_n = lobby_at = 0;
+    lobby_in[lobby_n] = NP_SV_SET, memcpy(lobby_in + lobby_n + 1, &h, 4), memcpy(lobby_in + lobby_n + 5, &v, 4), lobby_n += 9;
+}
 /* a join: the lobby's save asked for and given whole (ALL) */
 static void join(int s, int64_t map) {
     sess = s, state_now = 0, lobby_save();
@@ -288,6 +309,60 @@ int main(void) {
     put32(EENT + 0x1c, step_hash(2));   /* (a step on in play) */
     for (int i = 0; i < 5; i++) frame(0, 600);
     CHECK(told_steps == 1 && told_step_last == 2);
+    /* 4. what is in a bottle, the host's row on: the lobby's at a join, another's change, ours */
+    untold(), our_save(100, 20, 1), put32(INSIDE, POTION), row = BOTTLES_SHARED;
+    join(4, 700), says(FAIRY);
+    for (int i = 0; i < 300 && phase != P_LIVE; i++) frame(0, 700);
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(phase == P_LIVE && get32(INSIDE) == FAIRY && told_sets == 0);
+    says(BUG);
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == BUG && told_sets == 0);   /* (taken, and not told back) */
+    put32(INSIDE, EMPTY);
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == EMPTY && told_sets == 1 && told_set[0] == EMPTY);
+    /* (off: ours are ours) */
+    untold(), row = BOTTLES_OWN, frame(0, 700), put32(INSIDE, POTION), says(FAIRY);
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == POTION && told_sets == 0);
+    /* (on again, in play: neither ours told nor what was heard before taken; then the host's) */
+    row = BOTTLES_SHARED;
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == POTION && told_sets == 0);
+    says(0);
+    for (int i = 0; i < 20; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == POTION);   /* (none yet: ours stays) */
+    says(FAIRY);
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == FAIRY && told_sets == 0);
+    /* (the same when we are the host: ours told, whatever the lobby had) */
+    row = BOTTLES_OWN, frame(0, 700), put32(INSIDE, BUG), frame(0, 700), row = BOTTLES_HOST;
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == BUG && told_sets == 2 && told_set[0] == 0 && told_set[1] == BUG);
+    /* (a revive's: a Fairy borrowed, used and the bottle put back, told to nobody; what was heard meanwhile after it) */
+    untold(), hos_netplay_bottles_lent(1), put32(INSIDE, FAIRY), frame(0, 700), put32(INSIDE, EMPTY), frame(0, 700), says(POTION);
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == EMPTY && told_sets == 0);
+    put32(INSIDE, BUG), hos_netplay_bottles_lent(0);
+    for (int i = 0; i < 20; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == BUG && told_sets == 0);
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == POTION && told_sets == 0);
+    /* (the row turned on while a revive has it: what was borrowed is no change of ours then either) */
+    row = BOTTLES_OWN, frame(0, 700), hos_netplay_bottles_lent(1), put32(INSIDE, FAIRY), frame(0, 700), row = BOTTLES_SHARED, frame(0, 700);
+    put32(INSIDE, POTION), hos_netplay_bottles_lent(0);
+    for (int i = 0; i < 80; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == POTION && told_sets == 0);
+    /* (Ruto's Letter in ours as the row is turned on: kept over the host's, a map's load between, and told; then a content as any) */
+    row = BOTTLES_OWN, frame(0, 700), put32(INSIDE, LETTER), frame(0, 700), row = BOTTLES_SHARED;
+    for (int i = 0; i < 60; i++) frame(0, 700);
+    CHECK(get32(INSIDE) == LETTER && told_sets == 0);
+    says(0), says(EMPTY);
+    for (int i = 0; i < 300; i++) frame(0, 800);
+    CHECK(phase == P_LIVE && get32(INSIDE) == LETTER && told_sets == 1 && told_set[0] == LETTER);
+    says(EMPTY);
+    for (int i = 0; i < 60; i++) frame(0, 800);
+    CHECK(get32(INSIDE) == EMPTY && told_sets == 1);
     printf("SAVE %d\n", failures);
     return failures != 0;
 }
@@ -312,6 +387,11 @@ def check_source():
     check("hos_netplay_coop_owns(g >= list.nb" in sav, "netplay_save.c: the co-op's location flags are shared as world flags")
     check("!BIT(held, g)" in sav and "elevel[k] != ehold[k]" in sav and "vlocal[i] == vhold[i]" in sav,
           "netplay_save.c: tell_lobby tells what a mirror left held")
+    main = (HOST / "hos_main.c").read_text(encoding="utf-8")
+    revive = main[main.index("if (!phase && hos_oot_death_revive_take()) {"):main.index("the bottles put back as they were")]
+    check(revive.index("hos_netplay_bottles_lent(1);") < revive.index("enum_set(c);") and
+          "hos_netplay_bottles_lent(0);" in main[main.index("the bottles put back as they were"):][:200],
+          "hos_main.c: a revive's borrowed bottle is told to the lobby")
 
 
 def cc_command(cc):
@@ -345,7 +425,9 @@ def main():
         print("FAILED: %d" % len(failures))
         sys.exit(1)
     print("PASS: netplay save: a join's mirror taken through a load and an event, nothing of ours past the lobby's told; what a "
-          "mirror cannot take back held, not told, and let go once taken back; a quest's step the same")
+          "mirror cannot take back held, not told, and let go once taken back; a quest's step the same; what is in a bottle taken "
+          "and told once while the host's row is on, never told back, his when it is turned on but for Ruto's Letter, a revive's "
+          "told to nobody")
 
 
 if __name__ == "__main__":
